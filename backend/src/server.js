@@ -47,6 +47,7 @@ app.use((req, res, next) => {
       cleanOrigin.includes('localhost') ||
       cleanOrigin.includes('127.0.0.1') ||
       cleanOrigin.includes('leabridgecycles.co.uk') ||
+      cleanOrigin.includes('pixxtech.com') ||
       configuredOrigins.includes('*') ||
       configuredOrigins.includes(cleanOrigin)
     ) {
@@ -76,7 +77,8 @@ app.use(
         cleanOrigin.endsWith('.vercel.app') ||
         cleanOrigin.includes('localhost') ||
         cleanOrigin.includes('127.0.0.1') ||
-        cleanOrigin.includes('leabridgecycles.co.uk')
+        cleanOrigin.includes('leabridgecycles.co.uk') ||
+        cleanOrigin.includes('pixxtech.com')
       ) {
         return callback(null, true);
       }
