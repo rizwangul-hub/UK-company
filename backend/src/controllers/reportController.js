@@ -7,7 +7,7 @@ import RentSchedule from '../models/RentSchedule.js';
 import MortgagePayment from '../models/MortgagePayment.js';
 import { round2 } from '../services/ledgerService.js';
 import { apiSuccess, apiError } from '../utils/apiResponse.js';
-import { getCompanyById } from '../config/companies.js';
+import { getCompanyById, normalizeCompanyId } from '../config/companies.js';
 import {
   buildLedgerReportData,
   generateExcelReport,
@@ -203,7 +203,12 @@ export const getPropertyProfitability = async (req, res) => {
 
     const dateFilter = {};
     if (startDate) dateFilter.$gte = new Date(startDate);
-    if (endDate) dateFilter.$lte = new Date(endDate);
+    if (endDate) {
+      // Include every transaction on the end date itself, not just those at midnight.
+      const inclusiveEnd = new Date(endDate);
+      inclusiveEnd.setUTCHours(23, 59, 59, 999);
+      dateFilter.$lte = inclusiveEnd;
+    }
 
     const txQuery = { companyId: req.companyId, status: 'POSTED', isDeleted: { $ne: true } };
     if (startDate || endDate) txQuery.transactionDate = dateFilter;
@@ -216,7 +221,7 @@ export const getPropertyProfitability = async (req, res) => {
     const report = properties.map((prop) => {
       const propIdStr = prop._id.toString();
       const propTxns = txns.filter((t) => t.propertyId?.toString() === propIdStr);
-      const propMortgages = mortgages.filter((m) => m.propertyId.toString() === propIdStr);
+      const propMortgages = mortgages.filter((m) => m.propertyId?.toString() === propIdStr);
 
       const rentalIncome = propTxns
         .filter((t) => t.transactionType === 'INCOME')
@@ -234,6 +239,9 @@ export const getPropertyProfitability = async (req, res) => {
       const netCashFlow = round2(rentalIncome - operatingExpenses - mortgagePayments);
       const valuation = prop.currentValuation || prop.purchasePrice || 0;
       const totalDebt = propMortgages.reduce((sum, m) => sum + (m.outstandingPrincipalBalance || 0), 0);
+      // Gross yield = annual contractual rent / valuation. It must not depend on the
+      // selected date range: multiplying all-time receipts by 12 overstated it badly.
+      const annualContractualRent = (prop.contractualRent || 0) * 12;
 
       return {
         propertyId: prop._id,
@@ -246,7 +254,7 @@ export const getPropertyProfitability = async (req, res) => {
         netOperatingIncome,
         mortgagePayments: round2(mortgagePayments),
         netCashFlow,
-        grossYield: valuation > 0 ? round2(((rentalIncome * 12) / valuation) * 100) : 0,
+        grossYield: valuation > 0 ? round2((annualContractualRent / valuation) * 100) : 0,
       };
     });
 
@@ -259,8 +267,11 @@ export const getPropertyProfitability = async (req, res) => {
 export const getFinancialYearReport = async (req, res) => {
   try {
     const { taxYear = '2026-2027' } = req.query;
+    if (!/^\d{4}-\d{4}$/.test(String(taxYear))) {
+      return apiError(res, 'Tax year must look like 2026-2027.', 400);
+    }
     // Standard UK Tax Year runs from 6 April to 5 April
-    const [startYear] = taxYear.split('-').map(Number);
+    const [startYear] = String(taxYear).split('-').map(Number);
     const startDate = new Date(Date.UTC(startYear, 3, 6)); // 6 April
     const endDate = new Date(Date.UTC(startYear + 1, 3, 5, 23, 59, 59)); // 5 April
 
@@ -268,10 +279,14 @@ export const getFinancialYearReport = async (req, res) => {
       Transaction.find({
         companyId: req.companyId,
         status: 'POSTED',
+        isDeleted: { $ne: true },
         transactionDate: { $gte: startDate, $lte: endDate },
       }).populate('categoryId', 'name type isAllowableTaxDeduction').lean(),
+      // Voided / deleted mortgage payments must not count as finance costs.
       MortgagePayment.find({
         companyId: req.companyId,
+        status: { $ne: 'VOID' },
+        isDeleted: { $ne: true },
         paymentDate: { $gte: startDate, $lte: endDate },
       }).lean(),
     ]);
@@ -428,7 +443,8 @@ export const exportLedgerPdf = async (req, res) => {
  */
 export const exportLandlordRentStatementExcel = async (req, res) => {
   try {
-    const buffer = await generateLandlordRentStatementExcel(req.companyId);
+    // Optional ?month=YYYY-MM picks the statement's last month; default is the current UK month.
+    const buffer = await generateLandlordRentStatementExcel(req.companyId, { endMonth: req.query.month });
     const dateStr = new Date().toISOString().slice(0, 10);
     const filename = `Landlord_Report_${req.companyId || 'company'}_${dateStr}.xlsx`;
 
@@ -448,11 +464,20 @@ export const exportLandlordRentStatementExcel = async (req, res) => {
 };
 
 /**
+ * Companies the signed-in user may see in group reports.
+ * Users with no allowedCompanies list keep full access (unchanged behaviour).
+ */
+const allowedCompanyIdsFor = (user) => {
+  if (!Array.isArray(user?.allowedCompanies) || user.allowedCompanies.length === 0) return null;
+  return user.allowedCompanies.map((c) => normalizeCompanyId(c)).filter(Boolean);
+};
+
+/**
  * Master Group Portfolio Overview (All 6 Companies)
  */
 export const getConsolidatedOverview = async (req, res) => {
   try {
-    const data = await getConsolidatedGroupOverviewData();
+    const data = await getConsolidatedGroupOverviewData({ companyIds: allowedCompanyIdsFor(req.user) });
     return apiSuccess(res, data, 'Consolidated group portfolio overview retrieved successfully');
   } catch (error) {
     return apiError(res, 'Failed to fetch consolidated overview', 500, error);
@@ -465,7 +490,10 @@ export const getConsolidatedOverview = async (req, res) => {
  */
 export const exportConsolidatedExcel = async (req, res) => {
   try {
-    const buffer = await generateConsolidatedGroupExcelReport();
+    const buffer = await generateConsolidatedGroupExcelReport({
+      companyIds: allowedCompanyIdsFor(req.user),
+      endMonth: req.query.month,
+    });
     const dateStr = new Date().toISOString().slice(0, 10);
     const filename = `Consolidated_Rent_Details_All_Companies_${dateStr}.xlsx`;
 
@@ -495,7 +523,11 @@ export const exportConsolidatedPdf = async (req, res) => {
       return apiError(res, 'Select a valid company for the portfolio report.', 400);
     }
     const companyId = company?.id;
-    const buffer = await generateConsolidatedGroupPdfReport({ companyId });
+    const allowedIds = allowedCompanyIdsFor(req.user);
+    if (companyId && allowedIds && !allowedIds.includes(companyId)) {
+      return apiError(res, 'You do not have access to this company.', 403);
+    }
+    const buffer = await generateConsolidatedGroupPdfReport({ companyId, companyIds: allowedIds });
     const dateStr = new Date().toISOString().slice(0, 10);
     const filename = companyId
       ? `${companyId.toUpperCase()}_Single_Company_Report_${dateStr}.pdf`

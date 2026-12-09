@@ -10,7 +10,7 @@ import Account from '../models/Account.js';
 import RentSchedule from '../models/RentSchedule.js';
 import { COMPANIES, getCompanyById, normalizeCompanyId } from '../config/companies.js';
 import { round2 } from './ledgerService.js';
-import { OLD_STREET_PROPERTIES } from '../scripts/generateLandlordReportFile.js';
+import { buildLandlordStatementData } from './landlordStatementService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -64,11 +64,16 @@ export const formatUKDate = (date) => {
 /**
  * Fetch and assemble consolidated data across all 6 companies
  */
-export async function getConsolidatedGroupOverviewData() {
+export async function getConsolidatedGroupOverviewData({ companyIds = null } = {}) {
+  // companyIds limits the group view to the companies a user may see (null = all six).
+  const visibleCompanies = Array.isArray(companyIds) && companyIds.length > 0
+    ? COMPANIES.filter((c) => companyIds.includes(c.id))
+    : COMPANIES;
+  const companyFilter = { companyId: { $in: visibleCompanies.map((c) => c.id) } };
   const [allProperties, allMortgages, allAccounts] = await Promise.all([
-    Property.find({ isActive: true }).lean(),
-    Mortgage.find({ status: 'ACTIVE' }).lean(),
-    Account.find({ isActive: true }).lean(),
+    Property.find({ ...companyFilter, isActive: true }).lean(),
+    Mortgage.find({ ...companyFilter, status: 'ACTIVE' }).lean(),
+    Account.find({ ...companyFilter, isActive: true }).lean(),
   ]);
 
   // Aggregate metrics
@@ -79,7 +84,7 @@ export async function getConsolidatedGroupOverviewData() {
   let totalMonthlyDebtService = 0;
   let totalLiquidity = allAccounts.reduce((sum, a) => sum + (a.currentBalance || 0), 0);
 
-  const companySummaries = COMPANIES.map((comp) => {
+  const companySummaries = visibleCompanies.map((comp) => {
     const compProps = allProperties.filter((p) => p.companyId === comp.id);
     const compMorts = allMortgages.filter((m) => m.companyId === comp.id);
     const compAccounts = allAccounts.filter((a) => a.companyId === comp.id);
@@ -132,7 +137,7 @@ export async function getConsolidatedGroupOverviewData() {
       totalMonthlyDebtService: round2(totalMonthlyDebtService),
       netEquity: round2(netEquity),
       totalLiquidity: round2(totalLiquidity),
-      totalCompanies: COMPANIES.length,
+      totalCompanies: visibleCompanies.length,
     },
     companySummaries,
     allProperties,
@@ -144,8 +149,12 @@ export async function getConsolidatedGroupOverviewData() {
  * Generate Consolidated Group Excel Report
  * Exactly matches the structure of "Rent Deails for Software (1).xlsx"
  */
-export async function generateConsolidatedGroupExcelReport() {
-  const data = await getConsolidatedGroupOverviewData();
+export async function generateConsolidatedGroupExcelReport({ companyIds = null, endMonth } = {}) {
+  const data = await getConsolidatedGroupOverviewData({ companyIds });
+  const visibleCompanies = COMPANIES.filter((c) => data.companySummaries.some((s) => s.companyId === c.id));
+  // Live rent statement rows (replaces the old fixed Jul–Sep 2026 snapshot).
+  const statement = await buildLandlordStatementData(visibleCompanies.map((c) => c.id), { endMonth });
+  const [label1, label2, label3] = statement.labels;
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Pixx Technologies UK';
   wb.lastModifiedBy = 'Pixx Technologies UK';
@@ -206,7 +215,7 @@ export async function generateConsolidatedGroupExcelReport() {
 
   ws1.mergeCells('A2:L2');
   const mSub = ws1.getCell('A2');
-  mSub.value = 'ALL SIX CORPORATE PROPERTY PORTFOLIOS • Q3 STATEMENT (JUL-26 TO SEP-26)';
+  mSub.value = `${visibleCompanies.length === COMPANIES.length ? 'ALL SIX' : visibleCompanies.length} CORPORATE PROPERTY PORTFOLIOS • STATEMENT (${label1} TO ${label3})`.toUpperCase();
   mSub.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF047857' } };
   mSub.alignment = { horizontal: 'center', vertical: 'middle' };
   ws1.getRow(2).height = 20;
@@ -215,19 +224,10 @@ export async function generateConsolidatedGroupExcelReport() {
   const companyTotalRows = [];
 
   // Iterate over each company in standard corporate order
-  for (const comp of COMPANIES) {
-    const compProps = comp.id === 'old-street'
-      ? OLD_STREET_PROPERTIES
-      : data.allProperties.filter((p) => p.companyId === comp.id).map((p, idx) => ({
-          no: idx + 1,
-          name: p.name || p.address?.line1 || `Property ${idx + 1}`,
-          rent: p.contractualRent || 0,
-          mFee: (p.contractualRent || 0) > 0 ? -50 : 0,
-          dueDate: '1st',
-          jul: { date: '-', amt: 0 },
-          aug: { date: '-', amt: 0 },
-          sep: { date: '-', amt: 0 },
-        }));
+  let statementPropertyCount = 0;
+  for (const comp of visibleCompanies) {
+    const compProps = statement.byCompany.get(comp.id) || [];
+    statementPropertyCount += compProps.length;
 
     // Company Header Banner
     ws1.mergeCells(`A${currentRow}:L${currentRow}`);
@@ -274,17 +274,17 @@ export async function generateConsolidatedGroupExcelReport() {
     ws1.getCell(`F${hR1}`).value = 'Net Rent\nReceivable';
 
     ws1.mergeCells(`G${hR1}:H${hR1}`);
-    ws1.getCell(`G${hR1}`).value = 'Jul-26';
+    ws1.getCell(`G${hR1}`).value = label1;
     ws1.getCell(`G${hR2}`).value = 'Date';
     ws1.getCell(`H${hR2}`).value = 'Amount';
 
     ws1.mergeCells(`I${hR1}:J${hR1}`);
-    ws1.getCell(`I${hR1}`).value = 'Aug-26';
+    ws1.getCell(`I${hR1}`).value = label2;
     ws1.getCell(`I${hR2}`).value = 'Date';
     ws1.getCell(`J${hR2}`).value = 'Amount';
 
     ws1.mergeCells(`K${hR1}:L${hR1}`);
-    ws1.getCell(`K${hR1}`).value = 'Sep-26';
+    ws1.getCell(`K${hR1}`).value = label3;
     ws1.getCell(`K${hR2}`).value = 'Date';
     ws1.getCell(`L${hR2}`).value = 'Amount';
 
@@ -441,7 +441,7 @@ export async function generateConsolidatedGroupExcelReport() {
 
   ws1.mergeCells(`A${masterTotR}:B${masterTotR}`);
   const mTotLabel = ws1.getCell(`A${masterTotR}`);
-  mTotLabel.value = 'MASTER GROUP GRAND TOTAL (ALL 6 COMPANIES • 48 DIRECT PROPERTIES)';
+  mTotLabel.value = `MASTER GROUP GRAND TOTAL (${visibleCompanies.length} COMPANIES • ${statementPropertyCount} DIRECT PROPERTIES)`;
   mTotLabel.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
   mTotLabel.alignment = { horizontal: 'center', vertical: 'middle' };
 
@@ -799,11 +799,11 @@ export async function generateConsolidatedGroupExcelReport() {
 }
 
 /** Generate the group overview or a single company's portfolio PDF. */
-export async function generateConsolidatedGroupPdfReport({ companyId } = {}) {
+export async function generateConsolidatedGroupPdfReport({ companyId, companyIds = null } = {}) {
   const company = companyId && companyId !== 'all' ? getCompanyById(companyId) : null;
   if (companyId && companyId !== 'all' && !company) throw new RangeError('Select a valid company for the portfolio report.');
 
-  const data = await getConsolidatedGroupOverviewData();
+  const data = await getConsolidatedGroupOverviewData({ companyIds });
   const title = company ? 'Company portfolio report' : 'Group portfolio report';
   const details = [`As at ${formatUKDate(data.generatedAt)} | GBP`];
   const money = (label, width, tone = 'ink') => ({ label, width, align: 'right', tone: () => tone });

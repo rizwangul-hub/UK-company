@@ -14,8 +14,17 @@ import {
   Printer,
 } from 'lucide-react';
 import { formatGBP } from '../utils/formatters.js';
-import { reportsAPI, getApiCache } from '../services/api.js';
+import { reportsAPI, getApiCache, triggerBlobDownload } from '../services/api.js';
 import ReportExportModal from '../components/ReportExportModal.jsx';
+
+// Quote every cell so commas, quotes or "#" in names cannot break the CSV,
+// and add a BOM so Excel reads "£" correctly.
+const downloadCsv = (rows, filename) => {
+  const csv = rows
+    .map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(','))
+    .join('\r\n');
+  triggerBlobDownload(new Blob(['﻿', csv], { type: 'text/csv;charset=utf-8' }), filename);
+};
 
 export function ReportsPage({ selectedCompany }) {
   const [activeTab, setActiveTab] = useState('tax'); // 'tax' | 'profitability'
@@ -93,13 +102,7 @@ export function ReportsPage({ selectedCompany }) {
       ['Carried Forward Finance Costs', Number(taxData.carriedForwardFinanceCosts || 0).toFixed(2)],
     ];
 
-    const csvContent = 'data:text/csv;charset=utf-8,' + rows.map((r) => r.join(',')).join('\n');
-    const link = document.createElement('a');
-    link.href = encodeURI(csvContent);
-    link.download = `${companySlug}_Tax_Schedule_S24_${taxYear}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    downloadCsv(rows, `${companySlug}_Tax_Schedule_S24_${taxYear}.csv`);
   };
 
   // Export Yields & P&L CSV
@@ -126,8 +129,8 @@ export function ReportsPage({ selectedCompany }) {
     ];
 
     const rows = profitabilityData.map((p) => [
-      `"${p.name || ''}"`,
-      `"${p.postcode || ''}"`,
+      p.name || '',
+      p.postcode || '',
       Number(p.valuation || 0).toFixed(2),
       Number(p.totalMortgageDebt || 0).toFixed(2),
       Number(p.rentalIncome || 0).toFixed(2),
@@ -138,13 +141,10 @@ export function ReportsPage({ selectedCompany }) {
       `${p.grossYield || 0}%`,
     ]);
 
-    const csvContent = 'data:text/csv;charset=utf-8,' + [...metaRows.map((r) => r.join(',')), headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-    const link = document.createElement('a');
-    link.href = encodeURI(csvContent);
-    link.download = `${companySlug}_Property_Yields_Profitability_${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    downloadCsv(
+      [...metaRows, headers, ...rows],
+      `${companySlug}_Property_Yields_Profitability_${new Date().toISOString().slice(0, 10)}.csv`
+    );
   };
 
   return (

@@ -1,0 +1,147 @@
+import Property from '../models/Property.js';
+import RentPayment from '../models/RentPayment.js';
+import RentSchedule from '../models/RentSchedule.js';
+import { round2 } from './ledgerService.js';
+
+/**
+ * Live data for the Landlord Rent Statement (Excel).
+ *
+ * Replaces the old fixed Jul–Sep 2026 snapshot: every figure now comes from the
+ * database for the three billing months ending at `endMonth` (default: the
+ * current month in UK time).
+ *
+ *  - Monthly date/amount columns: posted, non-deleted RentPayments per billing month.
+ *  - Total rent due / received: RentSchedules up to and including `endMonth`.
+ */
+
+// Management fee shown in the "M. Fee" column, per property with rent.
+// Kept at the value the statement has always printed; change here if it differs.
+export const LANDLORD_MANAGEMENT_FEE = -50;
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+export function currentUkMonth(now = new Date()) {
+  // en-CA formats as YYYY-MM
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit' }).format(now);
+}
+
+function shiftMonth(month, delta) {
+  const [y, m] = month.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+export function monthLabel(month) {
+  const [y, m] = month.split('-').map(Number);
+  return `${MONTH_NAMES[m - 1]}-${String(y).slice(-2)}`;
+}
+
+function formatUkDate(date) {
+  const d = new Date(date);
+  if (Number.isNaN(d.getTime())) return '-';
+  return new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', day: '2-digit', month: '2-digit', year: 'numeric' }).format(d);
+}
+
+function prettyType(type) {
+  if (!type) return 'Residential';
+  return String(type)
+    .toLowerCase()
+    .split(/[_\s]+/)
+    .filter(Boolean)
+    .map((w) => w[0].toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
+/** Resolve the three statement months ending at endMonth (YYYY-MM). */
+export function resolveStatementMonths(endMonth) {
+  const end = endMonth && MONTH_RE.test(endMonth) ? endMonth : currentUkMonth();
+  const months = [shiftMonth(end, -2), shiftMonth(end, -1), end];
+  const labels = months.map(monthLabel);
+  return {
+    months,
+    labels,
+    periodTitle: `${labels[2]} (Statement: ${labels[0]} to ${labels[2]})`,
+  };
+}
+
+/**
+ * Build statement rows for one or more companies.
+ * Returns { months, labels, periodTitle, byCompany: Map<companyId, rows[]> }.
+ * Each row matches what createOfficialLandlordWorkbook expects
+ * (jul/aug/sep are the three statement-month slots, oldest first).
+ */
+export async function buildLandlordStatementData(companyIds, { endMonth } = {}) {
+  const ids = Array.isArray(companyIds) ? companyIds : [companyIds];
+  const period = resolveStatementMonths(endMonth);
+  const [m1, m2, m3] = period.months;
+
+  const [properties, payments, schedules] = await Promise.all([
+    Property.find({ companyId: { $in: ids }, isActive: true }).sort({ createdAt: 1, _id: 1 }).lean(),
+    RentPayment.find({
+      companyId: { $in: ids },
+      billingMonth: { $in: period.months },
+      status: { $ne: 'VOID' },
+      isDeleted: { $ne: true },
+    })
+      .select('propertyId billingMonth amount paymentDate')
+      .lean(),
+    RentSchedule.find({ companyId: { $in: ids }, billingMonth: { $lte: m3 } })
+      .select('propertyId expectedAmount paidAmount')
+      .lean(),
+  ]);
+
+  // propertyId -> month -> { amt, lastDate }
+  const paid = new Map();
+  for (const p of payments) {
+    const key = String(p.propertyId);
+    if (!paid.has(key)) paid.set(key, new Map());
+    const byMonth = paid.get(key);
+    const slot = byMonth.get(p.billingMonth) || { amt: 0, lastDate: null };
+    slot.amt = round2(slot.amt + (p.amount || 0));
+    if (!slot.lastDate || new Date(p.paymentDate) > slot.lastDate) slot.lastDate = new Date(p.paymentDate);
+    byMonth.set(p.billingMonth, slot);
+  }
+
+  // propertyId -> { due, received }
+  const totals = new Map();
+  for (const s of schedules) {
+    const key = String(s.propertyId);
+    const t = totals.get(key) || { due: 0, received: 0 };
+    t.due = round2(t.due + (s.expectedAmount || 0));
+    t.received = round2(t.received + (s.paidAmount || 0));
+    totals.set(key, t);
+  }
+
+  const slotFor = (key, month) => {
+    const s = paid.get(key)?.get(month);
+    return s && s.amt > 0 ? { date: formatUkDate(s.lastDate), amt: s.amt } : { date: '-', amt: 0 };
+  };
+
+  const byCompany = new Map(ids.map((id) => [id, []]));
+  for (const p of properties) {
+    const key = String(p._id);
+    const list = byCompany.get(p.companyId);
+    if (!list) continue;
+    const rent = p.contractualRent || 0;
+    const status = p.status || (p.tenantName ? 'Occupied' : 'Available');
+    const t = totals.get(key) || { due: 0, received: 0 };
+    list.push({
+      no: list.length + 1,
+      name: p.name || `Property ${list.length + 1}`,
+      rent,
+      mFee: rent > 0 ? LANDLORD_MANAGEMENT_FEE : 0,
+      dueDate: '1st',
+      type: prettyType(p.propertyType),
+      status,
+      tenant: p.tenantName || '— (Direct Asset Available)',
+      jul: slotFor(key, m1),
+      aug: slotFor(key, m2),
+      sep: slotFor(key, m3),
+      dueHistorical: t.due,
+      received: t.received,
+    });
+  }
+
+  return { ...period, byCompany };
+}

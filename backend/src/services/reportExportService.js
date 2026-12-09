@@ -17,6 +17,7 @@ import RentPayment from '../models/RentPayment.js';
 import { round2 } from './ledgerService.js';
 import { getCompanyById, normalizeCompanyId } from '../config/companies.js';
 import { createOfficialLandlordWorkbook } from '../scripts/generateLandlordReportFile.js';
+import { buildLandlordStatementData } from './landlordStatementService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -126,7 +127,8 @@ export const parseReportingDateRange = (datePreset, startDate, endDate) => {
       if (startDate) periodStart = new Date(startDate);
       if (endDate) {
         periodEnd = new Date(endDate);
-        periodEnd.setHours(23, 59, 59, 999);
+        // UTC, like every other preset, so the server's own time zone cannot cut off the last day.
+        periodEnd.setUTCHours(23, 59, 59, 999);
       }
       break;
     }
@@ -406,8 +408,9 @@ export const buildLedgerReportData = async (filters = {}) => {
     query.$or = [{ accountId }, { counterAccountId: accountId }];
   }
 
-  if (voucherNo) query.voucherNo = new RegExp(voucherNo.trim(), 'i');
-  if (reference) query.reference = new RegExp(reference.trim(), 'i');
+  // Escape user text so characters like "(" or "+" search literally instead of crashing the report.
+  if (voucherNo) query.voucherNo = new RegExp(escapeRegex(String(voucherNo).trim()), 'i');
+  if (reference) query.reference = new RegExp(escapeRegex(String(reference).trim()), 'i');
 
   if (minAmount !== undefined && minAmount !== '' && !isNaN(Number(minAmount))) {
     query.amount = query.amount || {};
@@ -418,8 +421,8 @@ export const buildLedgerReportData = async (filters = {}) => {
     query.amount.$lte = Number(maxAmount);
   }
 
-  if (search && search.trim()) {
-    const sRegex = new RegExp(search.trim(), 'i');
+  if (search && String(search).trim()) {
+    const sRegex = new RegExp(escapeRegex(String(search).trim()), 'i');
     query.$and = query.$and || [];
     query.$and.push({
       $or: [{ voucherNo: sRegex }, { narration: sRegex }, { reference: sRegex }],
@@ -438,6 +441,23 @@ export const buildLedgerReportData = async (filters = {}) => {
     .populate('unitId', 'unitName unitType')
     .populate('mortgageId', 'lenderName accountReference outstandingPrincipalBalance')
     .lean();
+
+  // Interest / principal / fee split for mortgage payments lives on MortgagePayment.
+  const mortgageTxIds = rawTransactions
+    .filter((tx) => tx.transactionType === 'MORTGAGE_PAYMENT')
+    .map((tx) => tx._id);
+  const mortgageSplitByTx = new Map();
+  if (mortgageTxIds.length > 0) {
+    const splits = await MortgagePayment.find({
+      companyId,
+      transactionId: { $in: mortgageTxIds },
+      status: { $ne: 'VOID' },
+      isDeleted: { $ne: true },
+    })
+      .select('transactionId interestAmount principalAmount feeAmount')
+      .lean();
+    for (const s of splits) mortgageSplitByTx.set(String(s.transactionId), s);
+  }
 
   // 5. Authoritatively Process Rows & Running Balances
   let runningBalance = openingBalance;
@@ -495,8 +515,18 @@ export const buildLedgerReportData = async (filters = {}) => {
     let principalComponent = 0;
     let feeComponent = 0;
     if (tx.transactionType === 'MORTGAGE_PAYMENT') {
-      totalMortgagePrincipal += tx.amount;
-      principalComponent = tx.amount;
+      const split = mortgageSplitByTx.get(String(tx._id));
+      if (split) {
+        interestComponent = split.interestAmount || 0;
+        principalComponent = split.principalAmount || 0;
+        feeComponent = split.feeAmount || 0;
+      } else {
+        // No split recorded: treat the whole payment as capital (previous behaviour).
+        principalComponent = tx.amount;
+      }
+      totalMortgageInterest += interestComponent;
+      totalMortgagePrincipal += principalComponent;
+      totalMortgageFees += feeComponent;
     }
 
     // Track Category / Nominal Head summary
@@ -1554,33 +1584,17 @@ export const generatePdfReport = (reportData) => {
 /**
  * Generate Official Landlord Rent Statement Excel (Direct Property Model - No Inside Units)
  */
-export const generateLandlordRentStatementExcel = async (companyId) => {
+export const generateLandlordRentStatementExcel = async (companyId, { endMonth } = {}) => {
   const comp = getCompanyById(companyId);
   const companyName = comp ? comp.legalName || comp.name : 'Old Street Holdings Ltd';
 
-  if (companyId === 'old-street') {
-    const wb = await createOfficialLandlordWorkbook(companyName);
-    return await wb.xlsx.writeBuffer();
-  }
+  // Live data for every company (the old fixed Jul–Sep 2026 snapshot is no longer used).
+  const statement = await buildLandlordStatementData(companyId, { endMonth });
+  const propertyList = statement.byCompany.get(companyId) || [];
 
-  // Dynamic direct property portfolio for any other company
-  const properties = await Property.find({ companyId, isActive: true }).lean();
-  const propertyList = properties.map((p, idx) => ({
-    no: idx + 1,
-    name: p.name || p.address?.line1 || `Property ${idx + 1}`,
-    rent: p.contractualRent || p.expectedRent || 0,
-    mFee: -50,
-    dueDate: '1st',
-    type: p.propertyType || 'Residential',
-    status: p.currentStatus || (p.tenantName ? 'Occupied' : 'Available'),
-    tenant: p.tenantName || '— (Direct Asset Available)',
-    jul: { date: '-', amt: 0 },
-    aug: { date: '-', amt: 0 },
-    sep: { date: '-', amt: 0 },
-    dueHistorical: (p.contractualRent || 0) * 3,
-    received: 0,
-  }));
-
-  const wb = await createOfficialLandlordWorkbook(companyName, propertyList);
+  const wb = await createOfficialLandlordWorkbook(companyName, propertyList, {
+    periodTitle: statement.periodTitle,
+    labels: statement.labels,
+  });
   return await wb.xlsx.writeBuffer();
 };

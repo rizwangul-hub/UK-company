@@ -35,7 +35,8 @@ export const OLD_STREET_PROPERTIES = [
 
 export async function createOfficialLandlordWorkbook(
   companyName = 'Old Street Holdings Ltd',
-  properties = OLD_STREET_PROPERTIES
+  properties = OLD_STREET_PROPERTIES,
+  { periodTitle = 'Sep-26 (Q3 Statement: Jul-26 to Sep-26)', labels = ['Jul-26', 'Aug-26', 'Sep-26'] } = {}
 ) {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Pixx Property Finance';
@@ -103,7 +104,7 @@ export async function createOfficialLandlordWorkbook(
 
   ws1.mergeCells('A3:L3');
   const r3 = ws1.getCell('A3');
-  r3.value = 'Sep-26 (Q3 Statement: Jul-26 to Sep-26)';
+  r3.value = periodTitle;
   r3.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF64748B' } };
   r3.alignment = { horizontal: 'center', vertical: 'middle' };
   ws1.getRow(3).height = 18;
@@ -133,17 +134,17 @@ export async function createOfficialLandlordWorkbook(
   ws1.getCell('F5').value = 'Net Rent\nReceivable';
 
   ws1.mergeCells('G5:H5');
-  ws1.getCell('G5').value = 'Jul-26';
+  ws1.getCell('G5').value = labels[0];
   ws1.getCell('G6').value = 'Date';
   ws1.getCell('H6').value = 'Amount';
 
   ws1.mergeCells('I5:J5');
-  ws1.getCell('I5').value = 'Aug-26';
+  ws1.getCell('I5').value = labels[1];
   ws1.getCell('I6').value = 'Date';
   ws1.getCell('J6').value = 'Amount';
 
   ws1.mergeCells('K5:L5');
-  ws1.getCell('K5').value = 'Sep-26';
+  ws1.getCell('K5').value = labels[2];
   ws1.getCell('K6').value = 'Date';
   ws1.getCell('L6').value = 'Amount';
 
