@@ -5,6 +5,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import mongoose from 'mongoose';
+import crypto from 'crypto';
 import { connectDB } from './config/db.js';
 import { configureCloudinary, isCloudinaryConfigured } from './config/cloudinary.js';
 
@@ -183,6 +184,32 @@ app.get('/api/health', async (req, res) => {
   });
 });
 
+// Email alert system run for a cPanel cron job (no login; needs ALERTS_CRON_SECRET).
+// Runs only if the alert system has been started in Settings.
+app.all('/api/alerts/run', async (req, res) => {
+  const secret = String(process.env.ALERTS_CRON_SECRET || '');
+  const given = String(req.get('x-cron-key') || req.query.key || '');
+  const a = Buffer.from(given);
+  const b = Buffer.from(secret);
+  if (secret.length < 16 || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(403).json({ success: false, message: 'Forbidden' });
+  }
+  try {
+    const { runScheduledAlerts } = await import('./services/alertSystemService.js');
+    const result = await runScheduledAlerts({ source: 'cron' });
+    return res.json({
+      success: true,
+      ran: result.ran,
+      reason: result.reason || null,
+      documentEmailsSent: result.documents?.emailsSent ?? 0,
+      rentEmailsSent: result.rent?.emailsSent ?? 0,
+    });
+  } catch (error) {
+    console.error('[Alerts Cron] Error:', error.message);
+    return res.status(500).json({ success: false, message: 'Alert run failed' });
+  }
+});
+
 // Mount UK Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/reports', reportRoutes); // Mount reportRoutes first so it is never intercepted
@@ -237,19 +264,15 @@ if (process.env.NODE_ENV !== 'test' && !process.env.VERCEL) {
       await checkAndGenerateDemandReminders().catch((remErr) => {
         console.warn('  [Demand Reminders Check Notice]:', remErr.message);
       });
-      const { evaluateAndSendExpiryEmails } = await import('./services/documentExpiryEmailEngine.js');
-      await evaluateAndSendExpiryEmails().catch((emailErr) => {
-        console.warn('  [Document Expiry Email Notice]:', emailErr.message);
-      });
-      const { evaluateAndSendRentDueEmails } = await import('./services/rentDueEmailEngine.js');
-      await evaluateAndSendRentDueEmails().catch((rentEmailErr) => {
-        console.warn('  [Rent Due Email Notice]:', rentEmailErr.message);
+      // Automatic emails run only when the alert system has been started in Settings.
+      const { runScheduledAlerts } = await import('./services/alertSystemService.js');
+      await runScheduledAlerts({ source: 'startup' }).catch((alertErr) => {
+        console.warn('  [Email Alert System Notice]:', alertErr.message);
       });
       setInterval(() => {
         checkAndGenerateComplianceReminders().catch(() => {});
         checkAndGenerateDemandReminders().catch(() => {});
-        evaluateAndSendExpiryEmails().catch(() => {});
-        evaluateAndSendRentDueEmails().catch(() => {});
+        runScheduledAlerts({ source: 'timer' }).catch(() => {});
       }, 12 * 60 * 60 * 1000);
     } catch (dbErr) {
       console.error(`  [Database Connection Failed]: ${dbErr.message}`);

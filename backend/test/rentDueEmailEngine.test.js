@@ -12,9 +12,24 @@ test('RENT DUE ENGINE: disabled by default when env is false or config is false'
     isRentDueEmailingActive({ rentDueEmailEnabled: true }, { AUTO_RENT_DUE_EMAIL_ENABLED: 'false' }),
     false
   );
+  // Rent toggle alone is not enough: the master alert system must also be started.
   assert.equal(
     isRentDueEmailingActive({ rentDueEmailEnabled: true }, { AUTO_RENT_DUE_EMAIL_ENABLED: 'true' }),
+    false
+  );
+  assert.equal(
+    isRentDueEmailingActive(
+      { alertsSystemActive: true, rentDueEmailEnabled: true },
+      { AUTO_RENT_DUE_EMAIL_ENABLED: 'true' }
+    ),
     true
+  );
+  assert.equal(
+    isRentDueEmailingActive(
+      { alertsSystemActive: true, rentDueEmailEnabled: true },
+      { AUTO_RENT_DUE_EMAIL_ENABLED: 'false' }
+    ),
+    false
   );
 });
 

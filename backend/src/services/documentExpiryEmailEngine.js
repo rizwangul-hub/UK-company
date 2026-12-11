@@ -12,8 +12,12 @@ import { sendDocumentExpiryAlertEmail } from './emailService.js';
  * Evaluates all documents across all properties and sends expiry alert emails
  * to the attached recipient email address.
  */
-export const evaluateAndSendExpiryEmails = async ({ targetCompanyId = null, forceSend = false } = {}) => {
+export const evaluateAndSendExpiryEmails = async ({ targetCompanyId = null, forceSend = false, dryRun = false } = {}) => {
   const results = {
+    dryRun,
+    wouldSendCount: 0,
+    preview: [],
+    skippedDisabled: false,
     evaluatedCount: 0,
     emailsSent: 0,
     alreadyNotifiedCount: 0,
@@ -25,7 +29,9 @@ export const evaluateAndSendExpiryEmails = async ({ targetCompanyId = null, forc
   try {
     // 1. Get or create notification config
     let config = await EmailNotificationConfig.findOne({ companyId: 'GLOBAL' });
-    if (!config) {
+    if (!config && dryRun) {
+      config = new EmailNotificationConfig({ companyId: 'GLOBAL' });
+    } else if (!config) {
       // Find operator user email as default
       const defaultUser = await User.findOne({ isActive: true }).lean();
       config = await EmailNotificationConfig.create({
@@ -36,17 +42,30 @@ export const evaluateAndSendExpiryEmails = async ({ targetCompanyId = null, forc
       });
     }
 
-    if (!config.enabled && !forceSend) {
+    // Master switch: no bulk/automatic emails at all until the alert system is started.
+    if (!dryRun && !config.alertsSystemActive) {
+      results.skippedDisabled = true;
+      return { ...results, message: 'The email alert system is OFF. Start it in Settings to send alerts.' };
+    }
+
+    if (!dryRun && !config.enabled && !forceSend) {
+      results.skippedDisabled = true;
       return { ...results, message: 'Expiry email alerts are disabled in settings.' };
     }
 
     const recipientEmail = config.recipientEmail?.trim();
-    if (!recipientEmail) {
+    if (!recipientEmail && !dryRun) {
       return { ...results, message: 'No recipient email attached to receive alerts.' };
     }
 
-    results.recipient = recipientEmail;
+    results.recipient = recipientEmail || '';
     const now = new Date();
+    // In preview mode: count what would be emailed, send and save nothing.
+    const previewInstead = (item) => {
+      results.wouldSendCount++;
+      if (results.preview.length < 50) results.preview.push(item);
+    };
+    const sentComplianceKeys = new Set(config.complianceAlertKeys || []);
     const todayMs = now.getTime();
     const thresholdDays = (config.alertDays && config.alertDays.length > 0) ? config.alertDays : [60, 45, 30, 14, 7, 0];
     const maxThreshold = Math.max(...thresholdDays);
@@ -91,6 +110,11 @@ export const evaluateAndSendExpiryEmails = async ({ targetCompanyId = null, forc
 
       const propName = doc.propertyId?.name || 'Property';
       const propAddress = doc.propertyId?.addressLine1 ? `${doc.propertyId.addressLine1}${doc.propertyId.postcode ? ` (${doc.propertyId.postcode})` : ''}` : '';
+
+      if (dryRun) {
+        previewInstead({ type: 'Property document', title: doc.title, property: propName, expiryDate: doc.expiryDate, daysRemaining: diffDays });
+        continue;
+      }
 
       // Send the warning email
       const emailRes = await sendDocumentExpiryAlertEmail({
@@ -167,16 +191,21 @@ export const evaluateAndSendExpiryEmails = async ({ targetCompanyId = null, forc
         else if (diffD <= 7 && thresholdDays.includes(7)) m = '7_DAYS';
         else if (diffD <= 14 && thresholdDays.includes(14)) m = '14_DAYS';
         else if (diffD <= 30 && thresholdDays.includes(30)) m = '30_DAYS';
+        else if (diffD <= 45 && thresholdDays.includes(45)) m = '45_DAYS';
         else if (diffD <= 60 && thresholdDays.includes(60)) m = '60_DAYS';
 
         if (!m) continue;
 
-        // Check if recorded in sent history recently (within past 3 days for same milestone & property)
-        const recentDuplicate = config.sentAlertsHistory.find(
-          (h) => h.propertyName === prop.name && h.documentTitle === check.title && h.milestone === m && (now.getTime() - new Date(h.sentAt).getTime()) < 3 * 24 * 60 * 60 * 1000
-        );
-        if (!forceSend && recentDuplicate) {
+        // One email per certificate, expiry date and milestone. A renewed certificate
+        // (new expiry date) starts a fresh set of reminders.
+        const certKey = `${prop._id}:${check.key}:${new Date(check.date).toISOString().slice(0, 10)}:${m}`;
+        if (!forceSend && sentComplianceKeys.has(certKey)) {
           results.alreadyNotifiedCount++;
+          continue;
+        }
+
+        if (dryRun) {
+          previewInstead({ type: 'Safety certificate', title: check.title, property: prop.name, expiryDate: check.date, daysRemaining: diffD });
           continue;
         }
 
@@ -192,6 +221,7 @@ export const evaluateAndSendExpiryEmails = async ({ targetCompanyId = null, forc
         });
 
         if (emailRes.success) {
+          sentComplianceKeys.add(certKey);
           config.sentAlertsHistory.unshift({
             propertyName: prop.name,
             documentTitle: check.title,
@@ -243,6 +273,11 @@ export const evaluateAndSendExpiryEmails = async ({ targetCompanyId = null, forc
       const emailMilestoneTag = `EMAIL_${milestone}`;
       if (!forceSend && tDoc.remindersTriggered && tDoc.remindersTriggered.includes(emailMilestoneTag)) {
         results.alreadyNotifiedCount++;
+        continue;
+      }
+
+      if (dryRun) {
+        previewInstead({ type: 'Tenant document', title: tDoc.documentName, property: tDoc.tenantId?.fullName || 'Tenant', expiryDate: tDoc.expiryDate, daysRemaining: diffDays });
         continue;
       }
 
@@ -346,6 +381,7 @@ export const evaluateAndSendExpiryEmails = async ({ targetCompanyId = null, forc
       else if (diffD <= 7 && thresholdDays.includes(7)) m = '7_DAYS';
       else if (diffD <= 14 && thresholdDays.includes(14)) m = '14_DAYS';
       else if (diffD <= 30 && thresholdDays.includes(30)) m = '30_DAYS';
+      else if (diffD <= 45 && thresholdDays.includes(45)) m = '45_DAYS';
       else if (diffD <= 60 && thresholdDays.includes(60)) m = '60_DAYS';
 
       if (!m) continue;
@@ -359,6 +395,11 @@ export const evaluateAndSendExpiryEmails = async ({ targetCompanyId = null, forc
       const tenantName = ten.tenantId?.fullName || 'Tenant';
       const propName = ten.propertyId?.name || 'Property';
       const unitName = ten.unitId?.unitName || '';
+
+      if (dryRun) {
+        previewInstead({ type: 'Tenancy agreement', title: `Tenancy Agreement (${ten.agreementRef || ten.leaseType || 'AST'})`, property: `${tenantName} · ${propName}`, expiryDate: ten.endDate, daysRemaining: diffD });
+        continue;
+      }
 
       const emailRes = await sendDocumentExpiryAlertEmail({
         toEmail: recipientEmail,
@@ -399,6 +440,14 @@ export const evaluateAndSendExpiryEmails = async ({ targetCompanyId = null, forc
         results.errors.push(`Failed for tenancy agreement "${ten.agreementRef}": ${emailRes.error}`);
       }
     }
+
+    if (dryRun) {
+      results.message = `${results.wouldSendCount} document alert email(s) would be sent now.`;
+      return results;
+    }
+
+    // Keep the newest 2000 certificate keys (plenty for every property's certificates).
+    config.complianceAlertKeys = Array.from(sentComplianceKeys).slice(-2000);
 
     // Limit sent history to last 50 records
     if (config.sentAlertsHistory.length > 50) {

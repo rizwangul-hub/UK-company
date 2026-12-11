@@ -104,6 +104,10 @@ export const uploadTenantDocument = async (req, res) => {
         existingDoc.originalFileName = req.file.originalname;
         existingDoc.fileType = req.file.mimetype;
         existingDoc.fileSize = req.file.size;
+        if (String(existingDoc.expiryDate || '') !== String(parsedExpiryDate || '')) {
+          // New expiry date = renewed document: restart its expiry reminders.
+          existingDoc.remindersTriggered = [];
+        }
         existingDoc.expiryDate = parsedExpiryDate;
         existingDoc.notes = notes !== undefined ? notes : existingDoc.notes;
         existingDoc.uploadedAt = new Date();
@@ -150,7 +154,12 @@ export const updateTenantDocument = async (req, res) => {
     }
 
     if (expiryDate !== undefined) {
-      doc.expiryDate = expiryDate ? new Date(expiryDate) : null;
+      const newExpiry = expiryDate ? new Date(expiryDate) : null;
+      if (String(doc.expiryDate || '') !== String(newExpiry || '')) {
+        // New expiry date = renewed document: restart its expiry reminders.
+        doc.remindersTriggered = [];
+      }
+      doc.expiryDate = newExpiry;
     }
     if (notes !== undefined) doc.notes = notes;
     if (documentName !== undefined && doc.documentType === 'custom') {

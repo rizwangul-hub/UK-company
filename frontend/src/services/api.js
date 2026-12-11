@@ -816,6 +816,23 @@ export const complianceAPI = {
     const res = await api.post('/compliance/email-settings/check-now', data);
     return res.data;
   },
+  // Email alert system master switch (rent due + document expiry emails)
+  getAlertSystem: async () => {
+    const res = await api.get('/compliance/alert-system');
+    return res.data;
+  },
+  previewAlertSystem: async () => {
+    const res = await api.post('/compliance/alert-system/preview');
+    return res.data;
+  },
+  startAlertSystem: async () => {
+    const res = await api.post('/compliance/alert-system/start');
+    return res.data;
+  },
+  stopAlertSystem: async () => {
+    const res = await api.post('/compliance/alert-system/stop');
+    return res.data;
+  },
 };
 
 export const propertyChargesAPI = {

@@ -83,6 +83,21 @@ const emailNotificationConfigSchema = new mongoose.Schema(
       type: [sentAlertSchema],
       default: [],
     },
+    // MASTER SWITCH for all automatic emails (rent due + document expiry).
+    // OFF by default: nothing is emailed automatically until someone presses
+    // "Start alert system" in Settings.
+    alertsSystemActive: {
+      type: Boolean,
+      default: false,
+    },
+    alertsActivatedAt: { type: Date, default: null },
+    alertsActivatedBy: { type: String, trim: true, default: '' },
+    alertsDeactivatedAt: { type: Date, default: null },
+    // Prevents two server processes from emailing at the same time.
+    alertsRunLockUntil: { type: Date, default: null },
+    // Statutory certificate alerts already sent: "<propertyId>:<cert>:<expiry>:<milestone>".
+    // Replaces a 3-day window that let the same alert repeat every few days.
+    complianceAlertKeys: { type: [String], default: [] },
     // Automatic Tenant Rent Due Emailing (OFF by default until explicitly enabled)
     rentDueEmailEnabled: {
       type: Boolean,

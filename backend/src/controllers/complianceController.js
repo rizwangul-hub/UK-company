@@ -10,6 +10,13 @@ import EmailNotificationConfig from '../models/EmailNotificationConfig.js';
 import User from '../models/User.js';
 import { sendTestEmail } from '../services/emailService.js';
 import { evaluateAndSendExpiryEmails } from '../services/documentExpiryEmailEngine.js';
+import {
+  getAlertConfig,
+  describeAlertSystem,
+  previewAlerts,
+  activateAlertSystem,
+  deactivateAlertSystem,
+} from '../services/alertSystemService.js';
 import ExcelJS from 'exceljs';
 import { configureReportSheet, renderReportPdf, styleReportBand, styleReportRows, styleStatusCell } from '../services/reportPresentation.js';
 import { formatGBP, formatUKDate, getCompanyLogoPath } from '../services/reportExportService.js';
@@ -1070,6 +1077,7 @@ export const getEmailSettings = async (req, res) => {
       lastEmailSentAt: config.lastEmailSentAt,
       sentAlertsHistory: config.sentAlertsHistory || [],
       rentDueEmailEnabled: Boolean(config.rentDueEmailEnabled),
+      alertsSystemActive: Boolean(config.alertsSystemActive),
       rentDueEnvKillSwitch: String(process.env.AUTO_RENT_DUE_EMAIL_ENABLED || '').trim().toLowerCase() === 'false',
       rentDueReplyTo: config.rentDueReplyTo || process.env.RENT_DUE_REPLY_TO || 'ftaccountants@hotmail.com',
       rentDueLastCheckedAt: config.rentDueLastCheckedAt,
@@ -1135,6 +1143,7 @@ export const updateEmailSettings = async (req, res) => {
       lastEmailSentAt: config.lastEmailSentAt,
       sentAlertsHistory: config.sentAlertsHistory || [],
       rentDueEmailEnabled: Boolean(config.rentDueEmailEnabled),
+      alertsSystemActive: Boolean(config.alertsSystemActive),
       rentDueEnvKillSwitch: String(process.env.AUTO_RENT_DUE_EMAIL_ENABLED || '').trim().toLowerCase() === 'false',
       rentDueReplyTo: config.rentDueReplyTo || process.env.RENT_DUE_REPLY_TO || 'ftaccountants@hotmail.com',
       rentDueLastCheckedAt: config.rentDueLastCheckedAt,
@@ -1195,5 +1204,41 @@ export const triggerExpiryEmailCheckNow = async (req, res) => {
     return apiSuccess(res, results, 'Document expiry email check completed');
   } catch (error) {
     return apiError(res, 'Failed to execute expiry email check', 500, error);
+  }
+};
+
+/**
+ * 19. Email Alert System (master switch for rent-due + document expiry emails)
+ */
+export const getAlertSystemStatus = async (req, res) => {
+  try {
+    return apiSuccess(res, describeAlertSystem(await getAlertConfig()));
+  } catch (error) {
+    return apiError(res, 'Failed to load alert system status', 500, error);
+  }
+};
+
+export const previewAlertSystem = async (req, res) => {
+  try {
+    return apiSuccess(res, await previewAlerts(), 'Preview only: no emails were sent.');
+  } catch (error) {
+    return apiError(res, 'Failed to preview alerts', 500, error);
+  }
+};
+
+export const startAlertSystem = async (req, res) => {
+  try {
+    const result = await activateAlertSystem({ userEmail: req.user?.email || '' });
+    return apiSuccess(res, result, 'Email alert system started.');
+  } catch (error) {
+    return apiError(res, 'Failed to start the alert system', 500, error);
+  }
+};
+
+export const stopAlertSystem = async (req, res) => {
+  try {
+    return apiSuccess(res, await deactivateAlertSystem(), 'Email alert system stopped.');
+  } catch (error) {
+    return apiError(res, 'Failed to stop the alert system', 500, error);
   }
 };

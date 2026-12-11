@@ -12,7 +12,8 @@ export const isRentDueEmailingActive = (config, env = process.env) => {
   if (String(env.AUTO_RENT_DUE_EMAIL_ENABLED || '').trim().toLowerCase() === 'false') {
     return false;
   }
-  return Boolean(config?.rentDueEmailEnabled);
+  // Both the master "alert system" switch and the rent-due toggle must be on.
+  return Boolean(config?.alertsSystemActive) && Boolean(config?.rentDueEmailEnabled);
 };
 
 /**
@@ -117,9 +118,13 @@ export const ensureCurrentMonthRentSchedules = async ({ targetCompanyId = null, 
 export const evaluateAndSendRentDueEmails = async ({
   targetCompanyId = null,
   forceSend = false,
+  dryRun = false, // preview only: send nothing, change nothing
   now = new Date(),
 } = {}) => {
   const results = {
+    dryRun,
+    wouldSendCount: 0,
+    preview: [],
     skippedDisabled: false,
     evaluatedCount: 0,
     emailsSent: 0,
@@ -131,7 +136,9 @@ export const evaluateAndSendRentDueEmails = async ({
 
   try {
     let config = await EmailNotificationConfig.findOne({ companyId: 'GLOBAL' });
-    if (!config) {
+    if (!config && dryRun) {
+      config = new EmailNotificationConfig({ companyId: 'GLOBAL' });
+    } else if (!config) {
       config = await EmailNotificationConfig.create({
         companyId: 'GLOBAL',
         rentDueEmailEnabled: false,
@@ -139,7 +146,7 @@ export const evaluateAndSendRentDueEmails = async ({
       });
     }
 
-    if (!forceSend && !isRentDueEmailingActive(config)) {
+    if (!dryRun && !forceSend && !isRentDueEmailingActive(config)) {
       results.skippedDisabled = true;
       return {
         ...results,
@@ -148,8 +155,10 @@ export const evaluateAndSendRentDueEmails = async ({
     }
 
     // Ensure current month's schedules exist for active tenancy agreements
-    const ensured = await ensureCurrentMonthRentSchedules({ targetCompanyId, now });
-    results.createdSchedulesCount = ensured.createdCount;
+    if (!dryRun) {
+      const ensured = await ensureCurrentMonthRentSchedules({ targetCompanyId, now });
+      results.createdSchedulesCount = ensured.createdCount;
+    }
 
     const endOfTodayUTC = new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 23, 59, 59, 999)
@@ -194,6 +203,14 @@ export const evaluateAndSendRentDueEmails = async ({
       const paymentReference = `RENT-${(schedule.billingMonth || '').replace('-', '')}-${tenantName
         .slice(0, 4)
         .toUpperCase()}`;
+
+      if (dryRun) {
+        results.wouldSendCount++;
+        if (results.preview.length < 50) {
+          results.preview.push({ tenantName, tenantEmail, propertyName, amountDue, dueDate: schedule.dueDate });
+        }
+        continue;
+      }
 
       const emailConfig = {
         smtpHost: config.smtpHost,
@@ -255,6 +272,13 @@ export const evaluateAndSendRentDueEmails = async ({
         results.failedCount++;
         results.errors.push(`${tenantEmail}: ${sendRes.error}`);
       }
+    }
+
+    if (dryRun) {
+      return {
+        ...results,
+        message: `${results.wouldSendCount} tenant rent email(s) would be sent now.`,
+      };
     }
 
     if (config.rentDueSentHistory.length > 100) {

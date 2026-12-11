@@ -22,6 +22,10 @@ import {
   updateEmailSettings,
   sendTestNotificationEmail,
   triggerExpiryEmailCheckNow,
+  getAlertSystemStatus,
+  previewAlertSystem,
+  startAlertSystem,
+  stopAlertSystem,
 } from '../controllers/complianceController.js';
 import { protect } from '../middleware/auth.js';
 import { requireCompanyContext } from '../middleware/companyContext.js';
@@ -49,6 +53,12 @@ router.get('/email-settings', getEmailSettings);
 router.put('/email-settings', updateEmailSettings);
 router.post('/email-settings/test', sendTestNotificationEmail);
 router.post('/email-settings/check-now', triggerExpiryEmailCheckNow);
+
+// Email Alert System master switch (OFF until started)
+router.get('/alert-system', getAlertSystemStatus);
+router.post('/alert-system/preview', previewAlertSystem);
+router.post('/alert-system/start', startAlertSystem);
+router.post('/alert-system/stop', stopAlertSystem);
 
 // Council Applications & Correspondence
 router.get('/council-applications', getCouncilApplications);

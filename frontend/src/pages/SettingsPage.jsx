@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { authAPI, ledgerAPI, complianceAPI } from '../services/api.js';
 import { formatUKDate } from '../utils/formatters.js';
+import AlertSystemControl from '../components/AlertSystemControl.jsx';
 
 export function SettingsPage({ user }) {
   const [currentPassword, setCurrentPassword] = useState('');
@@ -401,6 +402,9 @@ export function SettingsPage({ user }) {
         </form>
       </div>
 
+      {/* Master switch for all automatic emails (OFF until started) */}
+      <AlertSystemControl onChange={loadEmailSettings} />
+
       {/* Property Document Expiry & Statutory Email Alert Center */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
@@ -414,11 +418,17 @@ export function SettingsPage({ user }) {
                   Property Document Expiry &amp; Statutory Email Alerts
                 </h2>
                 <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
-                  emailSettings.enabled && emailSettings.recipientEmail
+                  emailSettings.alertsSystemActive && emailSettings.enabled && emailSettings.recipientEmail
                     ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
                     : 'bg-amber-500/10 text-amber-300 border-amber-500/20'
                 }`}>
-                  {emailSettings.enabled && emailSettings.recipientEmail ? 'Active & Monitoring' : 'Setup Required'}
+                  {!emailSettings.recipientEmail
+                    ? 'Setup Required'
+                    : !emailSettings.alertsSystemActive
+                      ? 'Off: start the alert system above'
+                      : emailSettings.enabled
+                        ? 'Active & Monitoring'
+                        : 'Document alerts paused'}
                 </span>
               </div>
               <p className="text-xs text-slate-400 mt-1">
