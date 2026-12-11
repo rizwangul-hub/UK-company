@@ -221,3 +221,8 @@ html.light .login-screen button.bg-gradient-to-br.text-white { color: #fff !impo
   .workspace-breadcrumb > svg { display: none; }
   .workspace-breadcrumb button, .workspace-mobile-close, .workspace-profile button, .hub-signout { min-width: 40px; min-height: 40px; }
 }
+
+/* Record a transaction: tighter page header (kept last so it wins over the responsive rules above) */
+.workspace-page-intro.workspace-page-intro--compact { padding-top: 16px; padding-bottom: 8px; }
+.workspace-page-intro.workspace-page-intro--compact h1 { margin: 2px 0 2px; }
+.workspace-page-intro.workspace-page-intro--compact .workspace-primary-action { padding-top: 9px; padding-bottom: 9px; }

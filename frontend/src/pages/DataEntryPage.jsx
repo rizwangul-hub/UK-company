@@ -13,7 +13,6 @@ import {
   RefreshCw,
   Search,
   Wallet,
-  Sparkles,
   Plus,
   Zap,
   Flame,
@@ -935,44 +934,28 @@ export function DataEntryPage({ selectedCompany }) {
   });
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
-      {/* Header Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl dashboard-header-banner">
-        <div className="flex items-center gap-4">
-          <div className="h-12 w-12 rounded-2xl bg-slate-900/90 border border-slate-700/60 flex items-center justify-center p-1.5 shadow-sm shrink-0 overflow-hidden">
+    <div className="px-4 sm:px-6 lg:px-8 pt-2 pb-6 space-y-4 max-w-7xl mx-auto">
+      {/* Compact company bar (the page title already comes from the layout header) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5 sm:px-4 rounded-2xl dashboard-header-banner">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="h-9 w-9 rounded-xl bg-slate-900/90 border border-slate-700/60 flex items-center justify-center p-1 shadow-sm shrink-0 overflow-hidden">
             <img src={selectedCompany?.logo || pixxLogo} alt={selectedCompany?.name || "Company Logo"} className="h-full w-full object-contain" />
           </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2 mb-1">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-[11px] font-black uppercase tracking-wider">
-                <Sparkles className="w-3.5 h-3.5" />
-                Operational Workspace
-              </span>
-              {selectedCompany && (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  {selectedCompany.name} ({selectedCompany.legalName})
-                </span>
-              )}
-            </div>
-            <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight">
-              Data Entry Desk
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-400 max-w-3xl">
-              Fast daily transaction entry for Rent Collection, Expense Vouchers, Transfers, Other Receipts, and Mortgages for {selectedCompany?.name || 'the active portfolio'}.
-            </p>
-          </div>
+          {selectedCompany && (
+            <span className="inline-flex min-w-0 items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold">
+              <span className="w-1.5 h-1.5 shrink-0 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="truncate">{selectedCompany.name} ({selectedCompany.legalName})</span>
+            </span>
+          )}
         </div>
-        <div className="flex items-center gap-3">
-          <button
-            onClick={loadData}
-            disabled={loading}
-            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700/60 text-slate-300 hover:text-white hover:bg-slate-800 text-xs font-bold transition cursor-pointer shadow-sm"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh Ledger</span>
-          </button>
-        </div>
+        <button
+          onClick={loadData}
+          disabled={loading}
+          className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700/60 text-slate-300 hover:text-white hover:bg-slate-800 text-xs font-bold transition cursor-pointer shadow-sm"
+        >
+          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          <span>Refresh Ledger</span>
+        </button>
       </div>
 
       {/* Live Bank Accounts Strip */}

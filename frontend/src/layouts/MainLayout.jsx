@@ -241,7 +241,7 @@ export function MainLayout({ user, selectedCompany, onSwitchCompany, onOpenMaste
           id="workspace-content"
           key={selectedCompany?.id || 'workspace'}
         >
-          <div className="workspace-page-intro">
+          <div className={`workspace-page-intro${currentView === 'data-entry' ? ' workspace-page-intro--compact' : ''}`}>
             <div>
               <span className="workspace-eyebrow">{selectedCompany?.name || 'YOUR WORKSPACE'}</span>
               <h1>{active?.[1] || 'Dashboard'}</h1>

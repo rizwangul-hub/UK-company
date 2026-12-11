@@ -1,4 +1,8 @@
-const CACHE_NAME = 'uk-company-pwa-v6';
+// v7: drop caches that may hold app-route HTML stored by the old cache-first rule.
+const CACHE_NAME = 'uk-company-pwa-v7';
+
+// Real static files that are safe to serve cache-first.
+const STATIC_FILE_RE = /\.(?:png|jpe?g|gif|webp|svg|ico|woff2?|ttf|otf|json|webmanifest)$/i;
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
@@ -84,44 +88,58 @@ self.addEventListener('fetch', (event) => {
   // 2. Navigation requests: Network-first, fallback to /index.html for SPA routing
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).catch(async () => {
-        const cachedIndex = await caches.match('/index.html');
-        return cachedIndex || caches.match('/');
+      fetch(request).catch(async (error) => {
+        const cachedIndex = (await caches.match('/index.html')) || (await caches.match('/'));
+        if (cachedIndex) return cachedIndex;
+        throw error;
       })
     );
     return;
   }
 
-  // 3. Static assets: Cache-First for instant 0ms local response without network round-trips
-  event.respondWith(
-    caches.match(request).then((cachedResponse) => {
-      if (cachedResponse) {
-        return cachedResponse;
-      }
-      return fetch(request)
-        .then((networkResponse) => {
-          // Cache successful responses for same-origin static assets
-          if (
-            networkResponse &&
-            networkResponse.status === 200 &&
-            url.origin === self.location.origin
-          ) {
+  // Leave other sites (Cloudinary, fonts, etc.) to the browser.
+  if (url.origin !== self.location.origin) {
+    return;
+  }
+
+  // 3. Real static files (images, icons, fonts, manifest): cache-first.
+  const isStaticFile =
+    ['image', 'font', 'manifest'].includes(request.destination) || STATIC_FILE_RE.test(url.pathname);
+  if (isStaticFile) {
+    event.respondWith(
+      caches.match(request).then((cachedResponse) => {
+        if (cachedResponse) {
+          return cachedResponse;
+        }
+        // On failure the real network error reaches the page (no fake 408).
+        return fetch(request).then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
             const responseToCache = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(request, responseToCache);
-            });
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, responseToCache));
           }
           return networkResponse;
-        })
-        .catch(() => {
-          // Return empty response or fall back gracefully instead of unhandled rejection
-          return new Response('', { status: 408, statusText: 'Request timeout or offline' });
         });
-    })
-  );
+      })
+    );
+    return;
+  }
+
+  // 4. Background requests for app pages (e.g. /company/old-street): network-first,
+  //    falling back to the cached app shell offline. Never cached per route, so a
+  //    deploy can't leave users on an old page.
+  if ((request.headers.get('accept') || '').includes('text/html')) {
+    event.respondWith(
+      fetch(request).catch(async (error) => {
+        const cachedIndex = (await caches.match('/index.html')) || (await caches.match('/'));
+        if (cachedIndex) return cachedIndex;
+        throw error;
+      })
+    );
+  }
+  // Anything else goes straight to the network as normal.
 });
 
-// 4. PWA Push Notifications & Expiry Alerts
+// 5. PWA Push Notifications & Expiry Alerts
 self.addEventListener('push', (event) => {
   let payload = {
     title: 'UK Compliance Alert',
