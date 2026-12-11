@@ -1,9 +1,15 @@
 ---
+# The repository is cloned in its own folder (REPO_PATH), separate from the
+# live sites, so deploying never leaves the clone with untracked files and
+# cPanel's "Deploy HEAD Commit" button stays enabled.
+# "/." copies hidden files too (e.g. frontend/dist/.htaccess).
+# The server's backend .env is not in git, so it is never overwritten.
 deployment:
   tasks:
+    - export REPO_PATH=/home/leabridg/repositories/UK-company
     - export BACKEND_PATH=/home/leabridg/uk-api.leabridgecycles.co.uk
     - export FRONTEND_PATH=/home/leabridg/uk.leabridgecycles.co.uk
-    - /bin/cp -rf $BACKEND_PATH/backend/* $BACKEND_PATH/
-    - /bin/cp -rf $BACKEND_PATH/frontend/dist/* $FRONTEND_PATH/
+    - /bin/cp -rf $REPO_PATH/backend/. $BACKEND_PATH/
+    - /bin/cp -rf $REPO_PATH/frontend/dist/. $FRONTEND_PATH/
     - /bin/mkdir -p $BACKEND_PATH/tmp
     - /bin/touch $BACKEND_PATH/tmp/restart.txt
