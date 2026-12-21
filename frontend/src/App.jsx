@@ -164,7 +164,7 @@ export function App() {
   // Initialize application and authentication state
   const initApp = useCallback(async () => {
     setSplashError(null);
-    let authenticatedUser = user;
+    let authenticatedUser = getInitialAuthState();
 
     try {
       const token = localStorage.getItem('token');
@@ -173,7 +173,7 @@ export function App() {
       if (token && cachedUser) {
         try {
           const parsedUser = authenticatedUser || JSON.parse(cachedUser);
-          if (!user) setUser(parsedUser);
+          setUser((prev) => prev || parsedUser);
 
           // Silently verify or refresh session in the background
           const res = await authAPI.getMe();
@@ -207,7 +207,7 @@ export function App() {
       console.error('App initialization error:', err);
       setSplashError(err?.message || 'Failed to initialize application.');
     }
-  }, [user, syncRouteWithState]);
+  }, [syncRouteWithState]);
 
   useEffect(() => {
     initApp();

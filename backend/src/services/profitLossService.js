@@ -420,6 +420,7 @@ export async function calculateProfitAndLoss({
   endDate = null,
   taxYear = null,
   basis = 'CASH', // 'CASH' | 'ACCRUAL'
+  includeComparison = true,
 }) {
   if (!companyId) {
     throw new Error('companyId is required for Profit and Loss calculation');
@@ -434,14 +435,68 @@ export async function calculateProfitAndLoss({
     previousLabel,
   } = parsePnLDateRange(datePreset, startDate, endDate, taxYear);
 
-  // 1. Fetch properties belonging strictly to this company
+  // 1. Fetch properties, mortgage payments, primary transactions, and optional previous transactions in parallel
   const propertyFilter = { companyId, isActive: true };
   if (propertyId) {
     propertyFilter._id = propertyId;
   }
-  const properties = await Property.find(propertyFilter)
-    .select('_id name title addressLine1 postcode purchasePrice currentValuation')
-    .lean();
+
+  const mortgagePaymentFilter = { companyId, status: { $ne: 'VOID' }, isDeleted: { $ne: true } };
+  if (periodStart && periodEnd) {
+    mortgagePaymentFilter.paymentDate = { $gte: periodStart, $lte: periodEnd };
+  } else if (periodStart) {
+    mortgagePaymentFilter.paymentDate = { $gte: periodStart };
+  } else if (periodEnd) {
+    mortgagePaymentFilter.paymentDate = { $lte: periodEnd };
+  }
+
+  const txQuery = {
+    companyId,
+    status: 'POSTED',
+    isDeleted: { $ne: true },
+  };
+  if (propertyId) {
+    txQuery.propertyId = propertyId;
+  }
+  if (periodStart && periodEnd) {
+    txQuery.transactionDate = { $gte: periodStart, $lte: periodEnd };
+  } else if (periodStart) {
+    txQuery.transactionDate = { $gte: periodStart };
+  } else if (periodEnd) {
+    txQuery.transactionDate = { $lte: periodEnd };
+  }
+
+  const shouldCompare = Boolean(includeComparison && previousStart && previousEnd);
+  const prevTxQuery = shouldCompare
+    ? {
+        companyId,
+        status: 'POSTED',
+        isDeleted: { $ne: true },
+        transactionDate: { $gte: previousStart, $lte: previousEnd },
+        ...(propertyId ? { propertyId } : {}),
+      }
+    : null;
+
+  const [properties, mortgagePayments, transactions, prevTransactions] = await Promise.all([
+    Property.find(propertyFilter)
+      .select('_id name title addressLine1 postcode purchasePrice currentValuation')
+      .lean(),
+    MortgagePayment.find(mortgagePaymentFilter)
+      .select('transactionId paymentReference interestAmount principalAmount totalAmountPaid')
+      .lean(),
+    Transaction.find(txQuery)
+      .sort({ transactionDate: 1, createdAt: 1 })
+      .populate('propertyId', 'name title addressLine1 postcode')
+      .populate('categoryId', 'name type isRentalHead')
+      .populate('accountId', 'name bankName accountType')
+      .lean(),
+    prevTxQuery
+      ? Transaction.find(prevTxQuery)
+          .select('amount direction transactionType head subHead narration accountingClassification transactionDate propertyId categoryId counterAccountId periodMonth')
+          .populate('categoryId', 'type')
+          .lean()
+      : Promise.resolve(null),
+  ]);
 
   const propertyMap = new Map();
   properties.forEach((p) => {
@@ -452,17 +507,6 @@ export async function calculateProfitAndLoss({
     });
   });
 
-  // 2. Fetch Mortgage Payments for exact interest vs principal split
-  const mortgagePaymentFilter = { companyId, status: { $ne: 'VOID' }, isDeleted: { $ne: true } };
-  if (periodStart && periodEnd) {
-    mortgagePaymentFilter.paymentDate = { $gte: periodStart, $lte: periodEnd };
-  } else if (periodStart) {
-    mortgagePaymentFilter.paymentDate = { $gte: periodStart };
-  } else if (periodEnd) {
-    mortgagePaymentFilter.paymentDate = { $lte: periodEnd };
-  }
-
-  const mortgagePayments = await MortgagePayment.find(mortgagePaymentFilter).lean();
   const mortgagePaymentMap = new Map();
   mortgagePayments.forEach((mp) => {
     if (mp.transactionId) {
@@ -472,32 +516,6 @@ export async function calculateProfitAndLoss({
       mortgagePaymentMap.set(String(mp.paymentReference), mp);
     }
   });
-
-  // 3. Build Transaction Query for Primary Period
-  const txQuery = {
-    companyId,
-    status: 'POSTED',
-    isDeleted: { $ne: true },
-  };
-
-  if (propertyId) {
-    txQuery.propertyId = propertyId;
-  }
-
-  if (periodStart && periodEnd) {
-    txQuery.transactionDate = { $gte: periodStart, $lte: periodEnd };
-  } else if (periodStart) {
-    txQuery.transactionDate = { $gte: periodStart };
-  } else if (periodEnd) {
-    txQuery.transactionDate = { $lte: periodEnd };
-  }
-
-  const transactions = await Transaction.find(txQuery)
-    .sort({ transactionDate: 1, createdAt: 1 })
-    .populate('propertyId', 'name title addressLine1 postcode')
-    .populate('categoryId', 'name type isRentalHead')
-    .populate('accountId', 'name bankName accountType')
-    .lean();
 
   // 4. Process Classification & Categorized Buckets
   const incomeCategories = new Map();
@@ -760,18 +778,8 @@ export async function calculateProfitAndLoss({
 
   // 6. Comparative Calculation for Previous Period
   let comparison = null;
-  if (previousStart && previousEnd) {
+  if (prevTransactions) {
     try {
-      const prevTxQuery = {
-        companyId,
-        status: 'POSTED',
-        isDeleted: { $ne: true },
-        transactionDate: { $gte: previousStart, $lte: previousEnd },
-      };
-      if (propertyId) {
-        prevTxQuery.propertyId = propertyId;
-      }
-      const prevTransactions = await Transaction.find(prevTxQuery).lean();
 
       let prevInc = 0;
       let prevOpex = 0;

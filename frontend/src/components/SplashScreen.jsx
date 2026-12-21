@@ -1,5 +1,5 @@
 import React from 'react';
-import splashImage from '../assets/loading.png';
+import splashImage from '../assets/loading.jpg';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 
 /**

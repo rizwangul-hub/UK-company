@@ -59,6 +59,9 @@ app.use((req, res, next) => {
     }
   }
   if (req.method === 'OPTIONS') {
+    // Let browsers cache the preflight (Chrome caps at 2h) so each API call
+    // is not preceded by an extra OPTIONS round trip.
+    res.setHeader('Access-Control-Max-Age', '7200');
     return res.status(204).end();
   }
   next();

@@ -72,20 +72,21 @@ export const getProfitLossSummary = async (req, res) => {
       endDate = new Date(Date.UTC(y, m, 0, 23, 59, 59, 999)).toISOString();
     }
 
-    const currentReport = await calculateProfitAndLoss({
-      companyId: req.companyId,
-      datePreset,
-      startDate,
-      endDate,
-      basis: 'CASH',
-    });
-
-    // Also get YTD
-    const ytdReport = await calculateProfitAndLoss({
-      companyId: req.companyId,
-      datePreset: 'THIS_YEAR',
-      basis: 'CASH',
-    });
+    const [currentReport, ytdReport] = await Promise.all([
+      calculateProfitAndLoss({
+        companyId: req.companyId,
+        datePreset,
+        startDate,
+        endDate,
+        basis: 'CASH',
+      }),
+      calculateProfitAndLoss({
+        companyId: req.companyId,
+        datePreset: 'THIS_YEAR',
+        basis: 'CASH',
+        includeComparison: false,
+      }),
+    ]);
 
     return apiSuccess(res, {
       companyId: req.companyId,

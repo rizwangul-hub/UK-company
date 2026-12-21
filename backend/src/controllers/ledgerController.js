@@ -372,7 +372,9 @@ export const queryEntityLedger = async (req, res) => {
             isDeleted: { $ne: true },
             $or: [{ accountId: effectiveId }, { counterAccountId: effectiveId }],
             transactionDate: { $lt: periodStart },
-          }).lean();
+          })
+            .select('accountId counterAccountId direction amount')
+            .lean();
 
           for (const tx of priorTxs) {
             const txAcc = (tx.accountId?._id || tx.accountId)?.toString();

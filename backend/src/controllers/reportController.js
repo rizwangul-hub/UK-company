@@ -25,12 +25,98 @@ export const getDashboardStats = async (req, res) => {
     const { month } = req.query;
     const selectedMonth = month || `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
 
-    // 1. Portfolio & Mortgage Debt for active company
-    const [properties, totalUnits, mortgages, accounts] = await Promise.all([
-      Property.find({ companyId: req.companyId, isActive: true }).lean(),
+    const [year, mNum] = selectedMonth.split('-').map(Number);
+    const startOfMonth = new Date(Date.UTC(year, mNum - 1, 1, 0, 0, 0, 0));
+    const nextMonth = new Date(Date.UTC(year, mNum, 1, 0, 0, 0, 0));
+
+    // 6-month trend window (single batch instead of 18 per-month queries)
+    const monthOffsets = [5, 4, 3, 2, 1, 0];
+    const trendMonths = monthOffsets.map((offset) => {
+      const d = new Date(Date.UTC(year, mNum - 1 - offset, 1));
+      return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    });
+    const sixMonthStart = new Date(Date.UTC(year, mNum - 1 - 5, 1, 0, 0, 0, 0));
+
+    // Fetch all required dashboard data in parallel with minimal field projections
+    const [
+      properties,
+      totalUnits,
+      mortgages,
+      accounts,
+      rentSchedules,
+      expenseTxns,
+      otherIncomeTxns,
+      recentTransactionsRaw,
+      mortgagePayments,
+      trendSchedules,
+      trendTxns,
+    ] = await Promise.all([
+      Property.find({ companyId: req.companyId, isActive: true })
+        .select('currentValuation purchasePrice contractualRent')
+        .lean(),
       Unit.countDocuments({ companyId: req.companyId, isActive: { $ne: false } }),
-      Mortgage.find({ companyId: req.companyId, status: 'ACTIVE' }).lean(),
-      Account.find({ companyId: req.companyId, isActive: true }).lean(),
+      Mortgage.find({ companyId: req.companyId, status: 'ACTIVE' })
+        .select('outstandingPrincipalBalance')
+        .lean(),
+      Account.find({ companyId: req.companyId, isActive: true })
+        .select('currentBalance')
+        .lean(),
+      RentSchedule.find({ companyId: req.companyId, billingMonth: selectedMonth })
+        .select('expectedAmount paidAmount outstandingAmount')
+        .lean(),
+      Transaction.find({
+        companyId: req.companyId,
+        status: 'POSTED',
+        isDeleted: { $ne: true },
+        transactionType: 'EXPENSE',
+        transactionDate: { $gte: startOfMonth, $lt: nextMonth },
+      })
+        .select('amount')
+        .lean(),
+      Transaction.find({
+        companyId: req.companyId,
+        status: 'POSTED',
+        isDeleted: { $ne: true },
+        transactionType: 'INCOME',
+        transactionDate: { $gte: startOfMonth, $lt: nextMonth },
+      })
+        .select('amount periodMonth')
+        .lean(),
+      Transaction.find({
+        companyId: req.companyId,
+        status: 'POSTED',
+        isDeleted: { $ne: true },
+      })
+        .sort({ transactionDate: -1, createdAt: -1 })
+        .limit(6)
+        .select('transactionDate voucherNo narration amount direction transactionType accountId categoryId propertyId')
+        .populate('accountId', 'name bankName accountType')
+        .populate('categoryId', 'name type')
+        .populate('propertyId', 'name postcode')
+        .lean(),
+      MortgagePayment.find({
+        companyId: req.companyId,
+        status: { $ne: 'VOID' },
+        isDeleted: { $ne: true },
+        paymentDate: { $gte: startOfMonth, $lt: nextMonth },
+      })
+        .select('interestAmount principalAmount totalAmountPaid')
+        .lean(),
+      RentSchedule.find({
+        companyId: req.companyId,
+        billingMonth: { $in: trendMonths },
+      })
+        .select('billingMonth paidAmount')
+        .lean(),
+      Transaction.find({
+        companyId: req.companyId,
+        status: 'POSTED',
+        isDeleted: { $ne: true },
+        transactionType: { $in: ['EXPENSE', 'INCOME'] },
+        transactionDate: { $gte: sixMonthStart, $lt: nextMonth },
+      })
+        .select('transactionDate transactionType amount periodMonth')
+        .lean(),
     ]);
 
     const totalPortfolioValue = properties.reduce(
@@ -46,7 +132,6 @@ export const getDashboardStats = async (req, res) => {
     const totalLiquidity = accounts.reduce((sum, a) => sum + (a.currentBalance || 0), 0);
 
     // 2. Monthly Rent Billings & Collections for active company
-    const rentSchedules = await RentSchedule.find({ companyId: req.companyId, billingMonth: selectedMonth }).lean();
     const scheduledRent = rentSchedules.reduce((sum, s) => sum + (s.expectedAmount || 0), 0);
     const contractualMonthlyRent = properties.reduce((sum, p) => sum + (p.contractualRent || 0), 0);
     const expectedRent = scheduledRent > 0 ? scheduledRent : contractualMonthlyRent;
@@ -57,51 +142,12 @@ export const getDashboardStats = async (req, res) => {
     const collectionRate = expectedRent > 0 ? Math.round((rentCollected / expectedRent) * 100) : 0;
 
     // 3. Operating Expenses & Other Income in selected month
-    const [year, mNum] = selectedMonth.split('-').map(Number);
-    const startOfMonth = new Date(Date.UTC(year, mNum - 1, 1, 0, 0, 0, 0));
-    const nextMonth = new Date(Date.UTC(year, mNum, 1, 0, 0, 0, 0));
-
-    const [expenseTxns, otherIncomeTxns, recentTransactionsRaw] = await Promise.all([
-      Transaction.find({
-        companyId: req.companyId,
-        status: 'POSTED',
-        isDeleted: { $ne: true },
-        transactionType: 'EXPENSE',
-        transactionDate: { $gte: startOfMonth, $lt: nextMonth },
-      }).lean(),
-      Transaction.find({
-        companyId: req.companyId,
-        status: 'POSTED',
-        isDeleted: { $ne: true },
-        transactionType: 'INCOME',
-        transactionDate: { $gte: startOfMonth, $lt: nextMonth },
-      }).lean(),
-      Transaction.find({
-        companyId: req.companyId,
-        status: 'POSTED',
-        isDeleted: { $ne: true },
-      })
-        .sort({ transactionDate: -1, createdAt: -1 })
-        .limit(6)
-        .populate('accountId', 'name bankName accountType')
-        .populate('categoryId', 'name type')
-        .populate('propertyId', 'name postcode')
-        .lean(),
-    ]);
-
     const operatingExpenses = expenseTxns.reduce((sum, tx) => sum + (tx.amount || 0), 0);
     const otherIncome = otherIncomeTxns
       .filter((tx) => !tx.periodMonth)
       .reduce((sum, tx) => sum + (tx.amount || 0), 0);
 
     // 4. Mortgage Payments in selected month
-    const mortgagePayments = await MortgagePayment.find({
-      companyId: req.companyId,
-      status: { $ne: 'VOID' },
-      isDeleted: { $ne: true },
-      paymentDate: { $gte: startOfMonth, $lt: nextMonth },
-    }).lean();
-
     const mortgageInterestPaid = mortgagePayments.reduce((sum, p) => sum + (p.interestAmount || 0), 0);
     const mortgagePrincipalPaid = mortgagePayments.reduce((sum, p) => sum + (p.principalAmount || 0), 0);
     const totalMortgagePaid = mortgagePayments.reduce((sum, p) => sum + (p.totalAmountPaid || 0), 0);
@@ -123,46 +169,35 @@ export const getDashboardStats = async (req, res) => {
       accountName: tx.accountId?.name || '-',
     }));
 
-    // 7. Monthly Trends (Past 6 Months)
-    const monthOffsets = [5, 4, 3, 2, 1, 0];
-    const monthlyTrends = await Promise.all(
-      monthOffsets.map(async (offset) => {
-        const d = new Date(Date.UTC(year, mNum - 1 - offset, 1));
-        const mStr = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
-        const mStart = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1, 0, 0, 0, 0));
-        const mEnd = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1, 0, 0, 0, 0));
+    // 7. Monthly Trends (Past 6 Months aggregated in memory from single-range queries)
+    const trendBuckets = new Map(trendMonths.map((mStr) => [mStr, { rentRec: 0, sundryInc: 0, expTotal: 0 }]));
+    for (const s of trendSchedules) {
+      const bucket = trendBuckets.get(s.billingMonth);
+      if (bucket) bucket.rentRec += s.paidAmount || 0;
+    }
+    for (const tx of trendTxns) {
+      if (!tx.transactionDate) continue;
+      const d = new Date(tx.transactionDate);
+      const mStr = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+      const bucket = trendBuckets.get(mStr);
+      if (!bucket) continue;
+      if (tx.transactionType === 'EXPENSE') {
+        bucket.expTotal += tx.amount || 0;
+      } else if (tx.transactionType === 'INCOME' && !tx.periodMonth) {
+        bucket.sundryInc += tx.amount || 0;
+      }
+    }
 
-        const [mSchedules, mExp, mInc] = await Promise.all([
-          RentSchedule.find({ companyId: req.companyId, billingMonth: mStr }).lean(),
-          Transaction.find({
-            companyId: req.companyId,
-            status: 'POSTED',
-            isDeleted: { $ne: true },
-            transactionType: 'EXPENSE',
-            transactionDate: { $gte: mStart, $lt: mEnd },
-          }).lean(),
-          Transaction.find({
-            companyId: req.companyId,
-            status: 'POSTED',
-            isDeleted: { $ne: true },
-            transactionType: 'INCOME',
-            transactionDate: { $gte: mStart, $lt: mEnd },
-          }).lean(),
-        ]);
-
-        const rentRec = mSchedules.reduce((sum, s) => sum + (s.paidAmount || 0), 0);
-        const sundryInc = mInc.filter((t) => !t.periodMonth).reduce((sum, t) => sum + (t.amount || 0), 0);
-        const expTotal = mExp.reduce((sum, t) => sum + (t.amount || 0), 0);
-        const totalInc = round2(rentRec + sundryInc);
-
-        return {
-          month: mStr,
-          income: totalInc,
-          expenses: round2(expTotal),
-          net: round2(totalInc - expTotal),
-        };
-      })
-    );
+    const monthlyTrends = trendMonths.map((mStr) => {
+      const bucket = trendBuckets.get(mStr);
+      const totalInc = round2(bucket.rentRec + bucket.sundryInc);
+      return {
+        month: mStr,
+        income: totalInc,
+        expenses: round2(bucket.expTotal),
+        net: round2(totalInc - bucket.expTotal),
+      };
+    });
 
     return apiSuccess(res, {
       companyId: req.companyId,

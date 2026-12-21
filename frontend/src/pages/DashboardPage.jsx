@@ -68,27 +68,22 @@ export function DashboardPage({
   const fetchStats = async () => {
     setLoading(true);
     try {
-      const [res, compRes, chargesRes, pnlRes] = await Promise.all([
-        reportsAPI.getDashboardStats({ month: selectedMonth }, { forceRefresh: true }),
-        complianceAPI.getOverview({ forceRefresh: true }).catch(() => null),
-        propertyChargesAPI.getOverview({ forceRefresh: true }).catch(() => null),
-        pnlAPI.getSummary({ month: selectedMonth }, { forceRefresh: true }).catch(() => null),
+      const mainPromise = reportsAPI
+        .getDashboardStats({ month: selectedMonth }, { forceRefresh: true })
+        .then((res) => {
+          if (res?.success) setData(res.data);
+        })
+        .finally(() => setLoading(false));
+
+      const sidePromises = Promise.all([
+        complianceAPI.getOverview({ forceRefresh: true }).then((r) => { if (r?.success) setComplianceData(r.data); }).catch(() => null),
+        propertyChargesAPI.getOverview({ forceRefresh: true }).then((r) => { if (r?.success) setChargesOverview(r.data); }).catch(() => null),
+        pnlAPI.getSummary({ month: selectedMonth }, { forceRefresh: true }).then((r) => { if (r?.success) setPnlSummary(r.data); }).catch(() => null),
       ]);
-      if (res?.success) {
-        setData(res.data);
-      }
-      if (compRes?.success) {
-        setComplianceData(compRes.data);
-      }
-      if (chargesRes?.success) {
-        setChargesOverview(chargesRes.data);
-      }
-      if (pnlRes?.success) {
-        setPnlSummary(pnlRes.data);
-      }
+
+      await Promise.all([mainPromise, sidePromises]);
     } catch (err) {
       console.error('Failed to load dashboard stats:', err);
-    } finally {
       setLoading(false);
     }
   };
@@ -108,25 +103,14 @@ export function DashboardPage({
     }
 
     const loadStats = async () => {
+      // Fire secondary widgets in parallel without blocking the primary dashboard spinner
+      complianceAPI.getOverview().then((r) => { if (isCurrent && r?.success) setComplianceData(r.data); }).catch(() => null);
+      propertyChargesAPI.getOverview().then((r) => { if (isCurrent && r?.success) setChargesOverview(r.data); }).catch(() => null);
+      pnlAPI.getSummary({ month: selectedMonth }).then((r) => { if (isCurrent && r?.success) setPnlSummary(r.data); }).catch(() => null);
+
       try {
-        const [res, compRes, chargesRes, pnlRes] = await Promise.all([
-          reportsAPI.getDashboardStats({ month: selectedMonth }),
-          complianceAPI.getOverview().catch(() => null),
-          propertyChargesAPI.getOverview().catch(() => null),
-          pnlAPI.getSummary({ month: selectedMonth }).catch(() => null),
-        ]);
-        if (isCurrent && res?.success) {
-          setData(res.data);
-        }
-        if (isCurrent && compRes?.success) {
-          setComplianceData(compRes.data);
-        }
-        if (isCurrent && chargesRes?.success) {
-          setChargesOverview(chargesRes.data);
-        }
-        if (isCurrent && pnlRes?.success) {
-          setPnlSummary(pnlRes.data);
-        }
+        const res = await reportsAPI.getDashboardStats({ month: selectedMonth });
+        if (isCurrent && res?.success) setData(res.data);
       } catch (err) {
         if (isCurrent) console.error('Failed to load dashboard stats:', err);
       } finally {
