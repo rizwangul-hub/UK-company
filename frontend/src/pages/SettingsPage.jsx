@@ -472,7 +472,7 @@ export function SettingsPage({ user }) {
               <div className="relative flex-1">
                 <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
                 <input
-                  type="email"
+                  type="text"
                   required
                   value={emailSettings.recipientEmail}
                   onChange={(e) => setEmailSettings({ ...emailSettings, recipientEmail: e.target.value })}
