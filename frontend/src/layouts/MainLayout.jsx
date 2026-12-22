@@ -28,30 +28,21 @@ import { ThemeToggle } from '../components/ThemeToggle.jsx';
 import { BackToPortalButton } from '../components/BackToPortalButton.jsx';
 import pixxLogo from '../assets/logo.png';
 
-const GROUPS = [
-  {
-    label: 'Main menu',
-    items: [
-      ['dashboard', 'Dashboard', LayoutDashboard],
-      ['ledger', 'Transaction ledger', Layers],
-      ['data-entry', 'Record a transaction', FileEdit],
-      ['properties', 'Properties & units', Building2],
-      ['tenants', 'Tenants & leases', Users],
-      ['profit-loss', 'Profit & loss', TrendingUp],
-      ['accounts', 'Bank accounts', CreditCard],
-      ['statement-import', 'Statement imports', FileUp],
-      ['mortgages', 'Mortgages', Landmark],
-    ],
-  },
-  {
-    label: 'More',
-    items: [
-      ['appliances', 'Appliances & care', Wrench],
-      ['chart-of-accounts', 'Chart of accounts', ListTree],
-      ['reports', 'Reports & exports', FileSpreadsheet],
-    ],
-  },
-  { label: 'Workspace', items: [['recycle-bin', 'Recycle bin', Trash2], ['settings', 'Settings', Settings]] },
+const NAV_ITEMS = [
+  ['dashboard', 'Dashboard', LayoutDashboard],
+  ['ledger', 'Transaction ledger', Layers],
+  ['data-entry', 'Record a transaction', FileEdit],
+  ['properties', 'Properties & units', Building2],
+  ['tenants', 'Tenants & leases', Users],
+  ['profit-loss', 'Profit & loss', TrendingUp],
+  ['accounts', 'Bank accounts', CreditCard],
+  ['statement-import', 'Statement imports', FileUp],
+  ['mortgages', 'Mortgages', Landmark],
+  ['appliances', 'Appliances & care', Wrench],
+  ['chart-of-accounts', 'Chart of accounts', ListTree],
+  ['reports', 'Reports & exports', FileSpreadsheet],
+  ['recycle-bin', 'Recycle bin', Trash2],
+  ['settings', 'Settings', Settings],
 ];
 
 // Pages that are reachable but not listed in the sidebar
@@ -141,7 +132,7 @@ export function MainLayout({ user, selectedCompany, onSwitchCompany, onOpenMaste
   }, [mobileOpen]);
 
   const pageTitle =
-    GROUPS.flatMap((group) => group.items).find((item) => item[0] === currentView)?.[1] ||
+    NAV_ITEMS.find((item) => item[0] === currentView)?.[1] ||
     UNLISTED_TITLES[currentView] ||
     'Dashboard';
   const navigate = (id) => {
@@ -192,25 +183,22 @@ export function MainLayout({ user, selectedCompany, onSwitchCompany, onOpenMaste
           </button>
         </div>
 
-        {/* Sidebar Nav: Full Height for all groups and tabs */}
+        {/* Sidebar Nav: full-height list of pages */}
         <nav className="workspace-nav">
-          {GROUPS.map((group) => (
-            <div className="workspace-nav-group" key={group.label}>
-              <p>{group.label}</p>
-              {group.items.map(([id, label, Icon]) => (
-                <button
-                  key={id}
-                  onClick={() => navigate(id)}
-                  className={currentView === id ? 'is-active' : ''}
-                  aria-current={currentView === id ? 'page' : undefined}
-                >
-                  <Icon size={18} />
-                  <span>{label}</span>
-                  {currentView === id && <ChevronRight size={14} />}
-                </button>
-              ))}
-            </div>
-          ))}
+          <div className="workspace-nav-group">
+            {NAV_ITEMS.map(([id, label, Icon]) => (
+              <button
+                key={id}
+                onClick={() => navigate(id)}
+                className={currentView === id ? 'is-active' : ''}
+                aria-current={currentView === id ? 'page' : undefined}
+              >
+                <Icon size={20} />
+                <span>{label}</span>
+                {currentView === id && <ChevronRight size={16} />}
+              </button>
+            ))}
+          </div>
         </nav>
       </aside>
 
