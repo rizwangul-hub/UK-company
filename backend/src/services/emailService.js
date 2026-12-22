@@ -9,15 +9,24 @@ export const createTransporter = (config = {}) => {
 
   const userLower = user.toLowerCase();
   let host = (config.smtpHost || process.env.SMTP_HOST || '').trim();
-  if (!host) {
-    if (userLower.endsWith('@gmail.com') || userLower.endsWith('@googlemail.com')) {
+  const isHotmailUser = /@(hotmail|outlook|live|msn)\./i.test(userLower);
+  const isGmailUser = userLower.endsWith('@gmail.com') || userLower.endsWith('@googlemail.com');
+
+  // Guard against stale mismatched host when switching providers (e.g. Hotmail user with old smtp.gmail.com)
+  if (!host || (isHotmailUser && host.toLowerCase().includes('gmail.com'))) {
+    if (isGmailUser) {
       host = 'smtp.gmail.com';
-    } else if (/@(hotmail|outlook|live|msn)\./i.test(userLower)) {
+    } else if (isHotmailUser) {
       host = 'smtp-mail.outlook.com';
     }
+  } else if (isGmailUser && (host.toLowerCase().includes('outlook.com') || host.toLowerCase().includes('office365.com'))) {
+    host = 'smtp.gmail.com';
   }
 
-  const port = Number(config.smtpPort || process.env.SMTP_PORT || (host === 'smtp.gmail.com' ? 465 : 587));
+  let port = Number(config.smtpPort || process.env.SMTP_PORT || (host === 'smtp.gmail.com' ? 465 : 587));
+  if (host === 'smtp-mail.outlook.com' || host === 'smtp.office365.com') {
+    if (port === 465) port = 587;
+  }
   // Port 465 uses implicit TLS (secure: true); port 587 uses STARTTLS (secure: false).
   // Enforce this for standard ports so switching from Gmail (465) to Hotmail/Office365 (587)
   // doesn't carry over a stale smtpSecure=true flag.
@@ -107,9 +116,12 @@ export const sendEmail = async ({ to, subject, html, text, config = {} }) => {
     };
   } catch (err) {
     console.error('[EmailService] Failed to send email:', err);
+    const smtpMeta = transporter?.options
+      ? `[${transporter.options.host}:${transporter.options.port} | ${transporter.options.auth?.user || 'no-user'}] `
+      : '';
     return {
       success: false,
-      error: err.message || 'Failed to dispatch email via SMTP server.',
+      error: `${smtpMeta}${err.message || 'Failed to dispatch email via SMTP server.'}`,
     };
   }
 };
