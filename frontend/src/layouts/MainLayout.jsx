@@ -3,7 +3,6 @@ import {
   Building2,
   LayoutDashboard,
   Users,
-  Receipt,
   Landmark,
   CreditCard,
   Layers,
@@ -23,18 +22,40 @@ import {
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
-  Bot,
+  Wrench,
 } from 'lucide-react';
 import { ThemeToggle } from '../components/ThemeToggle.jsx';
 import { BackToPortalButton } from '../components/BackToPortalButton.jsx';
 import pixxLogo from '../assets/logo.png';
 
 const GROUPS = [
-  { label: 'Overview', items: [['dashboard', 'Dashboard', LayoutDashboard], ['profit-loss', 'Profit & loss', TrendingUp], ['ai-assistant', 'PIXX AI ASSISTANT', Bot]] },
-  { label: 'Property management', items: [['properties', 'Properties & units', Building2], ['tenants', 'Tenants & leases', Users], ['rent', 'Rent collection', Receipt], ['appliances', 'Appliances & care', Sparkles]] },
-  { label: 'Finance & accounting', items: [['data-entry', 'Record a transaction', FileEdit], ['accounts', 'Bank accounts', CreditCard], ['statement-import', 'Statement imports', FileUp], ['mortgages', 'Mortgages', Landmark], ['ledger', 'Transaction ledger', Layers], ['chart-of-accounts', 'Chart of accounts', ListTree], ['reports', 'Reports & exports', FileSpreadsheet]] },
+  {
+    label: 'Main menu',
+    items: [
+      ['dashboard', 'Dashboard', LayoutDashboard],
+      ['ledger', 'Transaction ledger', Layers],
+      ['data-entry', 'Record a transaction', FileEdit],
+      ['properties', 'Properties & units', Building2],
+      ['tenants', 'Tenants & leases', Users],
+      ['profit-loss', 'Profit & loss', TrendingUp],
+      ['accounts', 'Bank accounts', CreditCard],
+      ['statement-import', 'Statement imports', FileUp],
+      ['mortgages', 'Mortgages', Landmark],
+    ],
+  },
+  {
+    label: 'More',
+    items: [
+      ['appliances', 'Appliances & care', Wrench],
+      ['chart-of-accounts', 'Chart of accounts', ListTree],
+      ['reports', 'Reports & exports', FileSpreadsheet],
+    ],
+  },
   { label: 'Workspace', items: [['recycle-bin', 'Recycle bin', Trash2], ['settings', 'Settings', Settings]] },
 ];
+
+// Pages that are reachable but not listed in the sidebar
+const UNLISTED_TITLES = { 'ai-assistant': 'PIXX AI Assistant', rent: 'Rent collection' };
 
 const HELP = {
   dashboard: 'Your properties, cash flow and priorities in one place.',
@@ -119,7 +140,10 @@ export function MainLayout({ user, selectedCompany, onSwitchCompany, onOpenMaste
     };
   }, [mobileOpen]);
 
-  const active = GROUPS.flatMap((group) => group.items).find((item) => item[0] === currentView);
+  const pageTitle =
+    GROUPS.flatMap((group) => group.items).find((item) => item[0] === currentView)?.[1] ||
+    UNLISTED_TITLES[currentView] ||
+    'Dashboard';
   const navigate = (id) => {
     onViewChange(id);
     setMobileOpen(false);
@@ -213,7 +237,7 @@ export function MainLayout({ user, selectedCompany, onSwitchCompany, onOpenMaste
             </button>
             <span>Workspace</span>
             <ChevronRight size={13} />
-            <strong>{active?.[1] || 'Dashboard'}</strong>
+            <strong>{pageTitle}</strong>
           </div>
 
           <div className="workspace-top-actions">
@@ -244,7 +268,7 @@ export function MainLayout({ user, selectedCompany, onSwitchCompany, onOpenMaste
           <div className={`workspace-page-intro${currentView === 'data-entry' ? ' workspace-page-intro--compact' : ''}`}>
             <div>
               <span className="workspace-eyebrow">{selectedCompany?.name || 'YOUR WORKSPACE'}</span>
-              <h1>{active?.[1] || 'Dashboard'}</h1>
+              <h1>{pageTitle}</h1>
               <p>{HELP[currentView]}</p>
             </div>
             <button
@@ -261,6 +285,20 @@ export function MainLayout({ user, selectedCompany, onSwitchCompany, onOpenMaste
             <span>{selectedCompany?.legalName || 'Property finance workspace'}</span>
           </footer>
         </main>
+
+        {/* Floating assistant launcher, available on every page except the assistant itself */}
+        {currentView !== 'ai-assistant' && (
+          <button
+            type="button"
+            className="assistant-fab"
+            onClick={() => navigate('ai-assistant')}
+            aria-label="Open PIXX AI Assistant"
+            title="PIXX AI Assistant"
+          >
+            <span className="assistant-fab-label">Assistant</span>
+            <span className="assistant-fab-icon"><Sparkles size={26} /></span>
+          </button>
+        )}
       </div>
     </div>
   );
