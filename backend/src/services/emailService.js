@@ -7,15 +7,25 @@ export const createTransporter = (config = {}) => {
   const user = (config.smtpUser || process.env.SMTP_USER || process.env.EMAIL_USER || '').trim();
   const pass = (config.smtpPass || process.env.SMTP_PASS || process.env.EMAIL_PASS || '').trim();
 
+  const userLower = user.toLowerCase();
   let host = (config.smtpHost || process.env.SMTP_HOST || '').trim();
-  if (!host && user.toLowerCase().endsWith('@gmail.com')) {
-    host = 'smtp.gmail.com';
+  if (!host) {
+    if (userLower.endsWith('@gmail.com') || userLower.endsWith('@googlemail.com')) {
+      host = 'smtp.gmail.com';
+    } else if (/@(hotmail|outlook|live|msn)\./i.test(userLower)) {
+      host = 'smtp-mail.outlook.com';
+    }
   }
 
   const port = Number(config.smtpPort || process.env.SMTP_PORT || (host === 'smtp.gmail.com' ? 465 : 587));
-  const secure = config.smtpSecure !== undefined
-    ? Boolean(config.smtpSecure)
-    : (port === 465 || process.env.SMTP_SECURE === 'true');
+  // Port 465 uses implicit TLS (secure: true); port 587 uses STARTTLS (secure: false).
+  // Enforce this for standard ports so switching from Gmail (465) to Hotmail/Office365 (587)
+  // doesn't carry over a stale smtpSecure=true flag.
+  const secure = port === 465
+    ? true
+    : port === 587 || port === 25
+      ? false
+      : (config.smtpSecure !== undefined ? Boolean(config.smtpSecure) : process.env.SMTP_SECURE === 'true');
 
   if (!host || !user || !pass) {
     return null;

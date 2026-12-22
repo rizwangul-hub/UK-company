@@ -610,14 +610,48 @@ export function SettingsPage({ user }) {
 
             {showSmtpConfig && (
               <div className="p-4 pt-0 space-y-3.5 border-t border-slate-800/80 mt-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-3">
+                  <span className="text-[11px] font-semibold text-slate-400">Quick Provider Presets:</span>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEmailSettings((prev) => ({
+                          ...prev,
+                          smtpHost: 'smtp-mail.outlook.com',
+                          smtpPort: 587,
+                          smtpSecure: false,
+                        }))
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 text-[11px] font-semibold transition cursor-pointer"
+                    >
+                      Hotmail / Outlook (Port 587)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEmailSettings((prev) => ({
+                          ...prev,
+                          smtpHost: 'smtp.gmail.com',
+                          smtpPort: 465,
+                          smtpSecure: true,
+                        }))
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-indigo-300 text-[11px] font-semibold transition cursor-pointer"
+                    >
+                      Gmail (Port 465)
+                    </button>
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="sm:col-span-2">
                     <label className="block text-slate-300 font-medium mb-1">SMTP Server Host</label>
                     <input
                       type="text"
-                      value={emailSettings.smtpHost}
+                      value={emailSettings.smtpHost || ''}
                       onChange={(e) => setEmailSettings({ ...emailSettings, smtpHost: e.target.value })}
-                      placeholder="e.g. smtp.gmail.com or smtp.office365.com"
+                      placeholder="e.g. smtp-mail.outlook.com or smtp.gmail.com"
                       className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-slate-100 focus:outline-none focus:border-indigo-500"
                     />
                   </div>
@@ -625,8 +659,15 @@ export function SettingsPage({ user }) {
                     <label className="block text-slate-300 font-medium mb-1">Port</label>
                     <input
                       type="number"
-                      value={emailSettings.smtpPort}
-                      onChange={(e) => setEmailSettings({ ...emailSettings, smtpPort: Number(e.target.value) || 587 })}
+                      value={emailSettings.smtpPort || 587}
+                      onChange={(e) => {
+                        const port = Number(e.target.value) || 587;
+                        setEmailSettings({
+                          ...emailSettings,
+                          smtpPort: port,
+                          smtpSecure: port === 465,
+                        });
+                      }}
                       placeholder="587"
                       className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-slate-100 focus:outline-none focus:border-indigo-500"
                     />
@@ -638,9 +679,25 @@ export function SettingsPage({ user }) {
                     <label className="block text-slate-300 font-medium mb-1">SMTP Username / Email</label>
                     <input
                       type="text"
-                      value={emailSettings.smtpUser}
-                      onChange={(e) => setEmailSettings({ ...emailSettings, smtpUser: e.target.value })}
-                      placeholder="your-email@gmail.com"
+                      value={emailSettings.smtpUser || ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const lower = val.trim().toLowerCase();
+                        setEmailSettings((prev) => {
+                          const next = { ...prev, smtpUser: val };
+                          if (/@(hotmail|outlook|live|msn)\./i.test(lower) && (!prev.smtpHost || prev.smtpHost === 'smtp.gmail.com')) {
+                            next.smtpHost = 'smtp-mail.outlook.com';
+                            next.smtpPort = 587;
+                            next.smtpSecure = false;
+                          } else if ((lower.endsWith('@gmail.com') || lower.endsWith('@googlemail.com')) && (!prev.smtpHost || prev.smtpHost === 'smtp-mail.outlook.com' || prev.smtpHost === 'smtp.office365.com')) {
+                            next.smtpHost = 'smtp.gmail.com';
+                            next.smtpPort = 465;
+                            next.smtpSecure = true;
+                          }
+                          return next;
+                        });
+                      }}
+                      placeholder="ftaccountants@hotmail.com"
                       className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-slate-100 focus:outline-none focus:border-indigo-500"
                     />
                   </div>
@@ -650,7 +707,7 @@ export function SettingsPage({ user }) {
                     </label>
                     <input
                       type="password"
-                      value={emailSettings.smtpPass}
+                      value={emailSettings.smtpPass || ''}
                       onChange={(e) => setEmailSettings({ ...emailSettings, smtpPass: e.target.value })}
                       placeholder={emailSettings.hasSmtpPass ? '•••••••• (leave blank to keep current)' : 'App Password'}
                       className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-slate-100 focus:outline-none focus:border-indigo-500"
@@ -663,9 +720,9 @@ export function SettingsPage({ user }) {
                     <label className="block text-slate-300 font-medium mb-1">From Sender Name</label>
                     <input
                       type="text"
-                      value={emailSettings.fromName}
+                      value={emailSettings.fromName || ''}
                       onChange={(e) => setEmailSettings({ ...emailSettings, fromName: e.target.value })}
-                      placeholder="UK Property Management Alerts"
+                      placeholder="FT Accountants - UK Property Management"
                       className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-slate-100 focus:outline-none focus:border-indigo-500"
                     />
                   </div>
@@ -673,16 +730,16 @@ export function SettingsPage({ user }) {
                     <label className="block text-slate-300 font-medium mb-1">From Email Address</label>
                     <input
                       type="email"
-                      value={emailSettings.fromEmail}
+                      value={emailSettings.fromEmail || ''}
                       onChange={(e) => setEmailSettings({ ...emailSettings, fromEmail: e.target.value })}
-                      placeholder="alerts@pixxtechnologies.co.uk"
+                      placeholder="ftaccountants@hotmail.com"
                       className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-slate-100 focus:outline-none focus:border-indigo-500"
                     />
                   </div>
                 </div>
 
-                <div className="p-3 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-[11px] text-slate-300 leading-relaxed">
-                  💡 <strong>Gmail Tip:</strong> If using Gmail, go to Google Account &gt; Security &gt; 2-Step Verification &gt; App Passwords, generate a 16-character App Password, and paste it here. Use host: <code>smtp.gmail.com</code> and port: <code>587</code>.
+                <div className="p-3 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-[11px] text-slate-300 leading-relaxed space-y-1">
+                  <div>💡 <strong>Hotmail / Outlook:</strong> Use host <code>smtp-mail.outlook.com</code> (or <code>smtp.office365.com</code>), port <code>587</code>, and an App Password. Note: Microsoft has disabled Basic SMTP Auth on many personal <code>@hotmail.com</code> accounts — if Outlook returns <code>535 5.7.139 Authentication unsuccessful</code>, use Gmail SMTP (<code>smtp.gmail.com</code>, port <code>465</code>/<code>587</code>) with Reply-To set to <code>ftaccountants@hotmail.com</code>.</div>
                 </div>
               </div>
             )}
