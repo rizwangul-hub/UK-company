@@ -1,3 +1,4 @@
+import { escapeRegex } from '../../utils/queryHelpers.js';
 import { Type } from '@google/genai';
 import Property from '../../models/Property.js';
 import Unit from '../../models/Unit.js';
@@ -572,8 +573,8 @@ export const createToolExecutor = ({ user, activeCompanyId, conversationId }) =>
         const query = { companyId: { $in: scope.companyIds }, isActive: true };
         if (args.search) {
           query.$or = [
-            { name: { $regex: args.search, $options: 'i' } },
-            { postcode: { $regex: args.search, $options: 'i' } },
+            { name: { $regex: escapeRegex(args.search), $options: 'i' } },
+            { postcode: { $regex: escapeRegex(args.search), $options: 'i' } },
           ];
         }
         const props = await Property.find(query)
@@ -595,7 +596,7 @@ export const createToolExecutor = ({ user, activeCompanyId, conversationId }) =>
         } else if (args.propertyName) {
           prop = await Property.findOne({
             companyId,
-            name: { $regex: args.propertyName, $options: 'i' },
+            name: { $regex: escapeRegex(args.propertyName), $options: 'i' },
           }).lean();
         }
         if (!prop) return metaEnvelope(company.name, 'Current', 0, { error: 'Property not found.' });
@@ -640,7 +641,7 @@ export const createToolExecutor = ({ user, activeCompanyId, conversationId }) =>
         const scope = resolveScope(args.companyId);
         const query = { companyId: { $in: scope.companyIds }, isActive: true };
         if (args.search) {
-          query.fullName = { $regex: args.search, $options: 'i' };
+          query.fullName = { $regex: escapeRegex(args.search), $options: 'i' };
         }
         const tenants = await Tenant.find(query).select('companyId fullName email phone status').lean();
         return metaEnvelope(
@@ -659,7 +660,7 @@ export const createToolExecutor = ({ user, activeCompanyId, conversationId }) =>
         } else if (args.tenantName) {
           tenant = await Tenant.findOne({
             companyId,
-            fullName: { $regex: args.tenantName, $options: 'i' },
+            fullName: { $regex: escapeRegex(args.tenantName), $options: 'i' },
           }).lean();
         }
         if (!tenant) return metaEnvelope(company.name, 'Current', 0, { error: 'Tenant not found.' });
@@ -1014,8 +1015,8 @@ export const createToolExecutor = ({ user, activeCompanyId, conversationId }) =>
         const q = { companyId: { $in: scope.companyIds }, isActive: true };
         if (args.query) {
           q.$or = [
-            { title: { $regex: args.query, $options: 'i' } },
-            { category: { $regex: args.query, $options: 'i' } },
+            { title: { $regex: escapeRegex(args.query), $options: 'i' } },
+            { category: { $regex: escapeRegex(args.query), $options: 'i' } },
           ];
         }
         const [propDocs, tenDocs] = await Promise.all([

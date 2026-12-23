@@ -1,3 +1,4 @@
+import { escapeRegex } from '../utils/queryHelpers.js';
 import PropertyDocument, { DOCUMENT_CATEGORIES } from '../models/PropertyDocument.js';
 import CouncilApplication from '../models/CouncilApplication.js';
 import ComplianceNotification from '../models/ComplianceNotification.js';
@@ -61,10 +62,10 @@ export const getPropertyDocuments = async (req, res) => {
 
     if (search) {
       filter.$or = [
-        { title: { $regex: search, $options: 'i' } },
-        { provider: { $regex: search, $options: 'i' } },
-        { referenceNumber: { $regex: search, $options: 'i' } },
-        { notes: { $regex: search, $options: 'i' } },
+        { title: { $regex: escapeRegex(search), $options: 'i' } },
+        { provider: { $regex: escapeRegex(search), $options: 'i' } },
+        { referenceNumber: { $regex: escapeRegex(search), $options: 'i' } },
+        { notes: { $regex: escapeRegex(search), $options: 'i' } },
       ];
     }
 

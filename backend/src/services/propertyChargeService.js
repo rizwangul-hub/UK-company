@@ -1,3 +1,4 @@
+import { endOfDayUtc } from '../utils/queryHelpers.js';
 import mongoose from 'mongoose';
 import PropertyChargeConfig from '../models/PropertyChargeConfig.js';
 import ServiceChargePayee from '../models/ServiceChargePayee.js';
@@ -269,6 +270,24 @@ export const recordDemandPayment = async (companyId, propertyId, demandId, payme
     });
   }
 
+  const paymentFields = {
+    companyId,
+    propertyId,
+    demandId: demand._id,
+    chargeType: demand.chargeType,
+    paymentDate: new Date(paymentDate),
+    amountPaid: numPayment,
+    paymentMethod,
+    accountId: accountId || null,
+    bankReference,
+    notes,
+    proofFileUrl,
+    proofFileName,
+    proofPublicId,
+  };
+  // Check the payment before any money is posted, so a bad value cannot leave a half-saved payment.
+  await new PropertyChargePayment(paymentFields).validate();
+
   let transactionId = null;
   let voucherId = null;
 
@@ -301,23 +320,7 @@ export const recordDemandPayment = async (companyId, propertyId, demandId, payme
   }
 
   // Create payment record
-  const payment = await PropertyChargePayment.create({
-    companyId,
-    propertyId,
-    demandId: demand._id,
-    chargeType: demand.chargeType,
-    paymentDate: new Date(paymentDate),
-    amountPaid: numPayment,
-    paymentMethod,
-    accountId: accountId || null,
-    bankReference,
-    notes,
-    proofFileUrl,
-    proofFileName,
-    proofPublicId,
-    transactionId,
-    voucherId,
-  });
+  const payment = await PropertyChargePayment.create({ ...paymentFields, transactionId, voucherId });
 
   // Update demand totals and status
   demand.totalPaid = round2((demand.totalPaid || 0) + numPayment);
@@ -396,8 +399,8 @@ export const getPropertyChargeLedger = async (companyId, propertyId, options = {
       paymentQuery.paymentDate.$gte = new Date(startDate);
     }
     if (endDate) {
-      demandQuery.issueDate.$lte = new Date(endDate);
-      paymentQuery.paymentDate.$lte = new Date(endDate);
+      demandQuery.issueDate.$lte = endOfDayUtc(endDate);
+      paymentQuery.paymentDate.$lte = endOfDayUtc(endDate);
     }
   }
 

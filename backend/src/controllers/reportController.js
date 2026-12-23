@@ -2,10 +2,13 @@ import Property from '../models/Property.js';
 import Unit from '../models/Unit.js';
 import Mortgage from '../models/Mortgage.js';
 import Account from '../models/Account.js';
+import Category from '../models/Category.js';
 import Transaction from '../models/Transaction.js';
 import RentSchedule from '../models/RentSchedule.js';
 import MortgagePayment from '../models/MortgagePayment.js';
 import { round2 } from '../services/ledgerService.js';
+import { rentReceiptTransactionIds } from '../services/ledgerScopes.js';
+import { calculateProfitAndLoss, classifyTransaction } from '../services/profitLossService.js';
 import { apiSuccess, apiError } from '../utils/apiResponse.js';
 import { getCompanyById, normalizeCompanyId } from '../config/companies.js';
 import {
@@ -50,6 +53,7 @@ export const getDashboardStats = async (req, res) => {
       mortgagePayments,
       trendSchedules,
       trendTxns,
+      rentTransactionIds,
     ] = await Promise.all([
       Property.find({ companyId: req.companyId, isActive: true })
         .select('currentValuation purchasePrice contractualRent')
@@ -80,7 +84,7 @@ export const getDashboardStats = async (req, res) => {
         transactionType: 'INCOME',
         transactionDate: { $gte: startOfMonth, $lt: nextMonth },
       })
-        .select('amount periodMonth')
+        .select('amount')
         .lean(),
       Transaction.find({
         companyId: req.companyId,
@@ -115,9 +119,13 @@ export const getDashboardStats = async (req, res) => {
         transactionType: { $in: ['EXPENSE', 'INCOME'] },
         transactionDate: { $gte: sixMonthStart, $lt: nextMonth },
       })
-        .select('transactionDate transactionType amount periodMonth')
+        .select('transactionDate transactionType amount')
         .lean(),
+      rentReceiptTransactionIds(req.companyId),
     ]);
+    // Rent receipts are counted from the rent schedules; every other receipt is other income.
+    const rentIds = new Set(rentTransactionIds.map(String));
+    const isOtherIncome = (tx) => !rentIds.has(String(tx._id));
 
     const totalPortfolioValue = properties.reduce(
       (sum, p) => sum + (p.currentValuation || p.purchasePrice || 0),
@@ -144,7 +152,7 @@ export const getDashboardStats = async (req, res) => {
     // 3. Operating Expenses & Other Income in selected month
     const operatingExpenses = expenseTxns.reduce((sum, tx) => sum + (tx.amount || 0), 0);
     const otherIncome = otherIncomeTxns
-      .filter((tx) => !tx.periodMonth)
+      .filter(isOtherIncome)
       .reduce((sum, tx) => sum + (tx.amount || 0), 0);
 
     // 4. Mortgage Payments in selected month
@@ -183,7 +191,7 @@ export const getDashboardStats = async (req, res) => {
       if (!bucket) continue;
       if (tx.transactionType === 'EXPENSE') {
         bucket.expTotal += tx.amount || 0;
-      } else if (tx.transactionType === 'INCOME' && !tx.periodMonth) {
+      } else if (tx.transactionType === 'INCOME' && isOtherIncome(tx)) {
         bucket.sundryInc += tx.amount || 0;
       }
     }
@@ -258,17 +266,20 @@ export const getPropertyProfitability = async (req, res) => {
       const propTxns = txns.filter((t) => t.propertyId?.toString() === propIdStr);
       const propMortgages = mortgages.filter((m) => m.propertyId?.toString() === propIdStr);
 
-      const rentalIncome = propTxns
-        .filter((t) => t.transactionType === 'INCOME')
-        .reduce((sum, t) => sum + t.amount, 0);
-
-      const operatingExpenses = propTxns
-        .filter((t) => t.transactionType === 'EXPENSE')
-        .reduce((sum, t) => sum + t.amount, 0);
-
-      const mortgagePayments = propTxns
-        .filter((t) => t.transactionType === 'MORTGAGE_PAYMENT')
-        .reduce((sum, t) => sum + t.amount, 0);
+      // Same rules as Profit & loss, so loans and purchases are never shown as rent or running costs.
+      let rentalIncome = 0;
+      let operatingExpenses = 0;
+      let mortgagePayments = 0;
+      for (const t of propTxns) {
+        if (t.transactionType === 'MORTGAGE_PAYMENT') {
+          mortgagePayments += t.amount;
+          continue;
+        }
+        const { classification } = classifyTransaction(t);
+        if (classification === 'INCOME') rentalIncome += t.amount;
+        else if (classification === 'OPERATING_EXPENSE') operatingExpenses += t.amount;
+        else if (classification === 'FINANCE_COST') mortgagePayments += t.amount;
+      }
 
       const netOperatingIncome = round2(rentalIncome - operatingExpenses);
       const netCashFlow = round2(rentalIncome - operatingExpenses - mortgagePayments);
@@ -310,45 +321,40 @@ export const getFinancialYearReport = async (req, res) => {
     const startDate = new Date(Date.UTC(startYear, 3, 6)); // 6 April
     const endDate = new Date(Date.UTC(startYear + 1, 3, 5, 23, 59, 59)); // 5 April
 
-    const [transactions, mortgagePayments] = await Promise.all([
-      Transaction.find({
+    // Built from the same engine as Profit & loss, so the two reports always agree.
+    const [pnl, disallowedCategories] = await Promise.all([
+      calculateProfitAndLoss({
         companyId: req.companyId,
-        status: 'POSTED',
-        isDeleted: { $ne: true },
-        transactionDate: { $gte: startDate, $lte: endDate },
-      }).populate('categoryId', 'name type isAllowableTaxDeduction').lean(),
-      // Voided / deleted mortgage payments must not count as finance costs.
-      MortgagePayment.find({
-        companyId: req.companyId,
-        status: { $ne: 'VOID' },
-        isDeleted: { $ne: true },
-        paymentDate: { $gte: startDate, $lte: endDate },
-      }).lean(),
+        datePreset: 'UK_TAX_YEAR',
+        taxYear,
+        includeComparison: false,
+      }),
+      Category.find({ companyId: req.companyId, isAllowableTaxDeduction: false }).select('_id').lean(),
     ]);
-
-    const grossRentalIncome = transactions
-      .filter((t) => t.transactionType === 'INCOME')
-      .reduce((sum, t) => sum + t.amount, 0);
-
-    const allowableExpenses = transactions
-      .filter((t) => t.transactionType === 'EXPENSE' && t.categoryId?.isAllowableTaxDeduction !== false)
-      .reduce((sum, t) => sum + t.amount, 0);
-
-    // Exact finance costs from mortgage payments (excluding principal repayments)
-    const mortgageInterestFinanceCosts = mortgagePayments.reduce(
-      (sum, p) => sum + (p.interestAmount || 0),
-      0
+    const disallowedIds = disallowedCategories.map((c) => c._id);
+    const expenseIds = pnl.breakdown.operatingExpenses.flatMap((c) =>
+      c.transactions.filter((t) => t.transactionType !== 'MORTGAGE_PAYMENT').map((t) => t._id)
     );
-    const mortgagePrincipalRepaid = mortgagePayments.reduce(
-      (sum, p) => sum + (p.principalAmount || 0),
-      0
-    );
-    const allowableLenderFees = mortgagePayments.reduce(
-      (sum, p) => sum + (p.feeAmount || 0),
-      0
-    );
+    const disallowed = disallowedIds.length
+      ? await Transaction.find({
+          companyId: req.companyId,
+          _id: { $in: expenseIds },
+          categoryId: { $in: disallowedIds },
+        })
+          .select('amount')
+          .lean()
+      : [];
 
-    const netTaxableProfitBeforeFinanceCosts = round2(grossRentalIncome - allowableExpenses - allowableLenderFees);
+    const grossRentalIncome = pnl.summary.totalIncome;
+    // Includes lender fees, which Profit & loss also counts as an operating cost.
+    const allowableExpenses = round2(
+      pnl.summary.operatingExpenses - disallowed.reduce((sum, t) => sum + (t.amount || 0), 0)
+    );
+    const mortgageInterestFinanceCosts = pnl.summary.financeCosts;
+    const mortgagePrincipalRepaid =
+      pnl.breakdown.excluded.find((e) => e.classification === 'EXCLUDED_PRINCIPAL')?.total || 0;
+
+    const netTaxableProfitBeforeFinanceCosts = round2(grossRentalIncome - allowableExpenses);
 
     // Section 24 HMRC statutory basic-rate (20%) tax reducer
     const qualifyingFinanceCosts = Math.min(
@@ -364,7 +370,7 @@ export const getFinancialYearReport = async (req, res) => {
       taxYear,
       period: { startDate, endDate },
       grossRentalIncome: round2(grossRentalIncome),
-      allowableExpenses: round2(allowableExpenses + allowableLenderFees),
+      allowableExpenses: round2(allowableExpenses),
       netTaxableProfitBeforeFinanceCosts,
       mortgageInterestFinanceCosts: round2(mortgageInterestFinanceCosts),
       mortgagePrincipalRepaid: round2(mortgagePrincipalRepaid),
@@ -413,7 +419,7 @@ export const getLedgerReportPreview = async (req, res) => {
     });
   } catch (error) {
     console.error('Error generating ledger report preview:', error);
-    return apiError(res, 'Failed to generate ledger report preview', 500, error);
+    return apiError(res, error.status ? error.message : 'Failed to generate ledger report preview', error.status || 500, error);
   }
 };
 
@@ -442,7 +448,7 @@ export const exportLedgerExcel = async (req, res) => {
     return res.end(buffer);
   } catch (error) {
     console.error('Error exporting Excel ledger report:', error);
-    return apiError(res, 'Failed to export Excel ledger report', 500, error);
+    return apiError(res, error.status ? error.message : 'Failed to export Excel ledger report', error.status || 500, error);
   }
 };
 
@@ -468,7 +474,7 @@ export const exportLedgerPdf = async (req, res) => {
     return res.end(buffer);
   } catch (error) {
     console.error('Error exporting PDF ledger report:', error);
-    return apiError(res, 'Failed to export PDF ledger report', 500, error);
+    return apiError(res, error.status ? error.message : 'Failed to export PDF ledger report', error.status || 500, error);
   }
 };
 

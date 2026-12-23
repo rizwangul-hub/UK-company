@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { endOfDayUtc, escapeRegex } from '../utils/queryHelpers.js';
 import Transaction from '../models/Transaction.js';
 import Account from '../models/Account.js';
 import Voucher from '../models/Voucher.js';
@@ -90,6 +91,33 @@ export const recordAuditLog = async ({
     }
   } catch (err) {
     console.error('AuditLog writing notice:', err.message);
+  }
+};
+
+/**
+ * Effect of one transaction on one account's balance.
+ * In a transfer the second (counter) account always moves the opposite way.
+ */
+export const accountMovement = (tx, accountId) => {
+  const id = String(accountId);
+  const idOf = (ref) => String(ref?._id || ref || '');
+  const primary = tx.direction === 'IN' ? tx.amount : -tx.amount;
+  if (idOf(tx.accountId) === id) return primary;
+  if (idOf(tx.counterAccountId) === id) return -primary;
+  return 0;
+};
+
+/**
+ * Apply (sign = 1) or undo (sign = -1) a transaction on the stored account balances.
+ * Only the difference is applied, so a balance set by hand to match a bank statement is kept.
+ */
+const applyAccountMovements = async (tx, companyId, sign) => {
+  const accountIds = [tx.accountId, tx.transactionType === 'TRANSFER' ? tx.counterAccountId : null].filter(Boolean);
+  for (const accountId of accountIds) {
+    const delta = round2(sign * accountMovement(tx, accountId));
+    if (delta) {
+      await Account.findOneAndUpdate({ _id: accountId, companyId }, { $inc: { currentBalance: delta } });
+    }
   }
 };
 
@@ -289,7 +317,7 @@ export const postLedgerTransaction = async (data, externalSession = null) => {
     if (transactionType === 'TRANSFER' && counterAccountId) {
       await Account.findOneAndUpdate(
         { _id: counterAccountId, companyId },
-        { $inc: { currentBalance: numericAmount } },
+        { $inc: { currentBalance: -balanceAdjustment } },
         session ? { session } : {}
       );
     }
@@ -363,15 +391,7 @@ export const recalculateAccountBalance = async (accountId, companyId = null) => 
 
   const transactions = await Transaction.find(txQuery).lean();
 
-  let netMovement = 0;
-  for (const tx of transactions) {
-    const isPrimary = tx.accountId.toString() === accountId.toString();
-    if (isPrimary) {
-      netMovement += tx.direction === 'IN' ? tx.amount : -tx.amount;
-    } else if (tx.counterAccountId?.toString() === accountId.toString()) {
-      netMovement += tx.amount;
-    }
-  }
+  const netMovement = transactions.reduce((sum, tx) => sum + accountMovement(tx, accountId), 0);
 
   const recalculated = round2((account.openingBalance || 0) + netMovement);
   account.currentBalance = recalculated;
@@ -411,32 +431,7 @@ export const deleteLedgerTransaction = async ({
   // 1. Reverse Account Liquidity
   const numericAmount = round2(transaction.amount);
 
-  if (transaction.transactionType === 'TRANSFER') {
-    // Revert source account (money was taken OUT, so put it back IN)
-    await Account.findOneAndUpdate(
-      { _id: transaction.accountId, companyId },
-      { $inc: { currentBalance: numericAmount } }
-    );
-    // Revert destination account (money was put IN, so take it OUT)
-    if (transaction.counterAccountId) {
-      await Account.findOneAndUpdate(
-        { _id: transaction.counterAccountId, companyId },
-        { $inc: { currentBalance: -numericAmount } }
-      );
-    }
-  } else if (transaction.direction === 'OUT') {
-    // Expense, Mortgage, or Outflow: money was deducted, so refund it back
-    await Account.findOneAndUpdate(
-      { _id: transaction.accountId, companyId },
-      { $inc: { currentBalance: numericAmount } }
-    );
-  } else if (transaction.direction === 'IN') {
-    // Rent Receipt, Sundry Income: money was credited, so deduct it back
-    await Account.findOneAndUpdate(
-      { _id: transaction.accountId, companyId },
-      { $inc: { currentBalance: -numericAmount } }
-    );
-  }
+  await applyAccountMovements(transaction, companyId, -1);
 
   // 2. Reverse Rent Payment & Rent Schedule arrears if applicable
   const linkedRentPayment = await RentPayment.findOne({
@@ -541,13 +536,7 @@ export const deleteLedgerTransaction = async ({
 
   await transaction.save();
 
-  // 7. Verify mathematical balance reconciliation on affected accounts
-  await recalculateAccountBalance(transaction.accountId, companyId);
-  if (transaction.counterAccountId) {
-    await recalculateAccountBalance(transaction.counterAccountId, companyId);
-  }
-
-  // 8. Record in centralized AuditLog
+  // 7. Record in centralized AuditLog
   await recordAuditLog({
     companyId,
     entityType: 'TRANSACTION',
@@ -591,32 +580,7 @@ export const restoreLedgerTransaction = async ({
   const numericAmount = round2(transaction.amount);
 
   // 1. Reapply Account Liquidity
-  if (transaction.transactionType === 'TRANSFER') {
-    // Debit source account
-    await Account.findOneAndUpdate(
-      { _id: transaction.accountId, companyId },
-      { $inc: { currentBalance: -numericAmount } }
-    );
-    // Credit destination account
-    if (transaction.counterAccountId) {
-      await Account.findOneAndUpdate(
-        { _id: transaction.counterAccountId, companyId },
-        { $inc: { currentBalance: numericAmount } }
-      );
-    }
-  } else if (transaction.direction === 'OUT') {
-    // Deduct expense / mortgage outflow from account
-    await Account.findOneAndUpdate(
-      { _id: transaction.accountId, companyId },
-      { $inc: { currentBalance: -numericAmount } }
-    );
-  } else if (transaction.direction === 'IN') {
-    // Credit income / rent receipt to account
-    await Account.findOneAndUpdate(
-      { _id: transaction.accountId, companyId },
-      { $inc: { currentBalance: numericAmount } }
-    );
-  }
+  await applyAccountMovements(transaction, companyId, 1);
 
   // 2. Restore Rent Payment & Rent Schedule
   const linkedRentPayment = await RentPayment.findOne({
@@ -718,13 +682,7 @@ export const restoreLedgerTransaction = async ({
 
   await transaction.save();
 
-  // 7. Reconcile account balances directly from active records
-  await recalculateAccountBalance(transaction.accountId, companyId);
-  if (transaction.counterAccountId) {
-    await recalculateAccountBalance(transaction.counterAccountId, companyId);
-  }
-
-  // 8. Record in centralized AuditLog
+  // 7. Record in centralized AuditLog
   await recordAuditLog({
     companyId,
     entityType: 'TRANSACTION',
@@ -792,114 +750,77 @@ export const updateComprehensiveTransaction = async ({
     changes.counterAccountId = { from: oldCounterAccountId, to: newCounterAccountId };
   }
 
-  // 1. LIQUIDITY SYNCHRONIZATION
-  if (transaction.transactionType === 'TRANSFER') {
-    // Revert old transfer
-    if (oldAccountId) {
-      await Account.findOneAndUpdate({ _id: oldAccountId, companyId }, { $inc: { currentBalance: oldAmount } });
-    }
-    if (oldCounterAccountId) {
-      await Account.findOneAndUpdate({ _id: oldCounterAccountId, companyId }, { $inc: { currentBalance: -oldAmount } });
-    }
-    // Apply new transfer
-    if (newAccountId) {
-      await Account.findOneAndUpdate({ _id: newAccountId, companyId }, { $inc: { currentBalance: -newAmount } });
-    }
-    if (newCounterAccountId) {
-      await Account.findOneAndUpdate({ _id: newCounterAccountId, companyId }, { $inc: { currentBalance: newAmount } });
-    }
-  } else if (transaction.direction === 'OUT') {
-    // Outflow: old account refunded, new account charged
-    if (oldAccountId && newAccountId && oldAccountId !== newAccountId) {
-      await Account.findOneAndUpdate({ _id: oldAccountId, companyId }, { $inc: { currentBalance: oldAmount } });
-      await Account.findOneAndUpdate({ _id: newAccountId, companyId }, { $inc: { currentBalance: -newAmount } });
-    } else if (oldAccountId && newAmount !== oldAmount) {
-      const delta = round2(newAmount - oldAmount);
-      await Account.findOneAndUpdate({ _id: oldAccountId, companyId }, { $inc: { currentBalance: -delta } });
-    }
-  } else if (transaction.direction === 'IN') {
-    // Inflow: old account debited, new account credited
-    if (oldAccountId && newAccountId && oldAccountId !== newAccountId) {
-      await Account.findOneAndUpdate({ _id: oldAccountId, companyId }, { $inc: { currentBalance: -oldAmount } });
-      await Account.findOneAndUpdate({ _id: newAccountId, companyId }, { $inc: { currentBalance: newAmount } });
-    } else if (oldAccountId && newAmount !== oldAmount) {
-      const delta = round2(newAmount - oldAmount);
-      await Account.findOneAndUpdate({ _id: oldAccountId, companyId }, { $inc: { currentBalance: delta } });
-    }
+  if (updateData.transactionDate && Number.isNaN(new Date(updateData.transactionDate).getTime())) {
+    throw new Error('Transaction date is not valid.');
   }
 
-  // 2. RENT RECORDS SYNCHRONIZATION
-  const linkedRentPayment = await RentPayment.findOne({
-    companyId,
-    $or: [{ transactionId: transaction._id }, { receiptRef: transaction.voucherNo }],
-  });
-
-  if (linkedRentPayment) {
-    const rentAmountDelta = round2(newAmount - oldAmount);
-
-    if (rentAmountDelta !== 0) {
-      linkedRentPayment.amount = newAmount;
-
-      const schedQuery = linkedRentPayment.scheduleId
-        ? { _id: linkedRentPayment.scheduleId, companyId }
-        : { propertyId: transaction.propertyId, billingMonth: transaction.periodMonth, companyId };
-
-      const schedule = await RentSchedule.findOne(schedQuery);
-      if (schedule) {
-        schedule.paidAmount = round2(Math.max(0, (schedule.paidAmount || 0) + rentAmountDelta));
-        await schedule.save();
+  // 1. CHECK EVERYTHING FIRST, so a rejected edit never leaves balances half changed
+  if (transaction.transactionType === 'TRANSFER' && newAccountId === newCounterAccountId) {
+    throw new Error('Source and destination accounts cannot be identical.');
+  }
+  if (changes.accountId || changes.amount) {
+    const account = await Account.findOne({ _id: newAccountId, companyId });
+    if (!account) throw new Error('Bank or cash account not found in active company.');
+    if (account.accountType === 'CASH' && transaction.direction === 'OUT') {
+      const available = round2(account.currentBalance + (changes.accountId ? 0 : oldAmount));
+      if (newAmount > available && (changes.accountId || newAmount > oldAmount)) {
+        throw new Error(
+          `Insufficient cash in hand in "${account.name}". Available: £${available.toFixed(2)}, Requested: £${newAmount.toFixed(2)}`
+        );
       }
     }
-
-    if (updateData.transactionDate) linkedRentPayment.paymentDate = new Date(updateData.transactionDate);
-    if (newAccountId) linkedRentPayment.receivingAccountId = newAccountId;
-    if (updateData.paymentMethod) linkedRentPayment.paymentMethod = updateData.paymentMethod;
-    if (updateData.narration !== undefined) linkedRentPayment.notes = updateData.narration;
-
-    await linkedRentPayment.save();
+  }
+  if (changes.counterAccountId && newCounterAccountId) {
+    const counterAccount = await Account.findOne({ _id: newCounterAccountId, companyId });
+    if (!counterAccount) throw new Error('Destination account not found in active company.');
   }
 
-  // 3. MORTGAGE RECORDS SYNCHRONIZATION
-  const linkedMortgagePayment = await MortgagePayment.findOne({
-    companyId,
-    $or: [{ transactionId: transaction._id }, { paymentReference: transaction.voucherNo }],
-  });
+  const [linkedRentPayment, linkedMortgagePayment] = await Promise.all([
+    RentPayment.findOne({
+      companyId,
+      $or: [{ transactionId: transaction._id }, { receiptRef: transaction.voucherNo }],
+    }),
+    MortgagePayment.findOne({
+      companyId,
+      $or: [{ transactionId: transaction._id }, { paymentReference: transaction.voucherNo }],
+    }),
+  ]);
 
+  if (
+    linkedRentPayment &&
+    updateData.propertyId !== undefined &&
+    transaction.propertyId &&
+    String(updateData.propertyId || '') !== String(transaction.propertyId)
+  ) {
+    throw new Error(
+      'This rent receipt belongs to another property\'s rent record. To move it, delete it and record the rent again for the right property.'
+    );
+  }
+
+  let mortgageSplit = null;
+  let linkedMortgage = null;
+  let principalDelta = 0;
   if (linkedMortgagePayment) {
-    const newInterest = updateData.interestAmount !== undefined ? round2(updateData.interestAmount) : linkedMortgagePayment.interestAmount;
-    const newPrincipal = updateData.principalAmount !== undefined ? round2(updateData.principalAmount) : linkedMortgagePayment.principalAmount;
-    const newFee = updateData.feeAmount !== undefined ? round2(updateData.feeAmount) : (linkedMortgagePayment.feeAmount || 0);
-
-    const splitTotal = round2(newInterest + newPrincipal + newFee);
+    const pick = (value, current) => (value !== undefined ? round2(value) : current || 0);
+    mortgageSplit = {
+      interest: pick(updateData.interestAmount, linkedMortgagePayment.interestAmount),
+      principal: pick(updateData.principalAmount, linkedMortgagePayment.principalAmount),
+      fee: pick(updateData.feeAmount, linkedMortgagePayment.feeAmount),
+    };
+    const splitTotal = round2(mortgageSplit.interest + mortgageSplit.principal + mortgageSplit.fee);
     if (Math.abs(splitTotal - newAmount) > 0.05) {
       throw new Error(`Mortgage payment split (£${splitTotal}) does not match Total Amount Paid (£${newAmount}).`);
     }
-
-    const principalDelta = round2(newPrincipal - linkedMortgagePayment.principalAmount);
+    principalDelta = round2(mortgageSplit.principal - (linkedMortgagePayment.principalAmount || 0));
     if (principalDelta !== 0) {
-      const mortgage = await Mortgage.findOne({ _id: linkedMortgagePayment.mortgageId, companyId });
-      if (mortgage) {
-        const adjustedPrincipal = round2(mortgage.outstandingPrincipalBalance - principalDelta);
-        if (adjustedPrincipal < 0) {
-          throw new Error('Principal repayment would reduce mortgage balance below zero.');
-        }
-        mortgage.outstandingPrincipalBalance = adjustedPrincipal;
-        await mortgage.save();
+      linkedMortgage = await Mortgage.findOne({ _id: linkedMortgagePayment.mortgageId, companyId });
+      if (linkedMortgage && round2(linkedMortgage.outstandingPrincipalBalance - principalDelta) < 0) {
+        throw new Error('Principal repayment would reduce mortgage balance below zero.');
       }
     }
-
-    linkedMortgagePayment.totalAmountPaid = newAmount;
-    linkedMortgagePayment.interestAmount = newInterest;
-    linkedMortgagePayment.principalAmount = newPrincipal;
-    linkedMortgagePayment.feeAmount = newFee;
-    if (newAccountId) linkedMortgagePayment.paymentAccountId = newAccountId;
-    if (updateData.transactionDate) linkedMortgagePayment.paymentDate = new Date(updateData.transactionDate);
-    if (updateData.reference !== undefined) linkedMortgagePayment.paymentReference = updateData.reference;
-
-    await linkedMortgagePayment.save();
   }
 
-  // 4. Update Transaction Core Attributes
+  // 2. Update Transaction Core Attributes (in memory; saved at the end)
   transaction.amount = newAmount;
   transaction.accountId = newAccountId;
   transaction.counterAccountId = newCounterAccountId;
@@ -975,7 +896,58 @@ export const updateComprehensiveTransaction = async ({
     transaction.documents = updateData.documents;
   }
 
-  // 5. Update linked Voucher
+  await transaction.validate();
+
+  // 3. Account balances: undo the old entry, apply the new one
+  if (changes.amount || changes.accountId || changes.counterAccountId) {
+    await applyAccountMovements(previousSnapshot, companyId, -1);
+    await applyAccountMovements(transaction, companyId, 1);
+  }
+
+  // 4. Rent records
+  if (linkedRentPayment) {
+    const rentAmountDelta = round2(newAmount - oldAmount);
+    if (rentAmountDelta !== 0) {
+      linkedRentPayment.amount = newAmount;
+
+      const schedQuery = linkedRentPayment.scheduleId
+        ? { _id: linkedRentPayment.scheduleId, companyId }
+        : { propertyId: linkedRentPayment.propertyId, billingMonth: linkedRentPayment.billingMonth, companyId };
+
+      const schedule = await RentSchedule.findOne(schedQuery);
+      if (schedule) {
+        schedule.paidAmount = round2(Math.max(0, (schedule.paidAmount || 0) + rentAmountDelta));
+        await schedule.save();
+      }
+    }
+
+    if (updateData.transactionDate) linkedRentPayment.paymentDate = new Date(updateData.transactionDate);
+    if (newAccountId) linkedRentPayment.receivingAccountId = newAccountId;
+    if (updateData.paymentMethod) linkedRentPayment.paymentMethod = updateData.paymentMethod;
+    if (updateData.narration !== undefined) linkedRentPayment.notes = updateData.narration;
+
+    await linkedRentPayment.save();
+  }
+
+  // 5. Mortgage records
+  if (linkedMortgagePayment) {
+    if (linkedMortgage) {
+      linkedMortgage.outstandingPrincipalBalance = round2(linkedMortgage.outstandingPrincipalBalance - principalDelta);
+      await linkedMortgage.save();
+    }
+
+    linkedMortgagePayment.totalAmountPaid = newAmount;
+    linkedMortgagePayment.interestAmount = mortgageSplit.interest;
+    linkedMortgagePayment.principalAmount = mortgageSplit.principal;
+    linkedMortgagePayment.feeAmount = mortgageSplit.fee;
+    if (newAccountId) linkedMortgagePayment.paymentAccountId = newAccountId;
+    if (updateData.transactionDate) linkedMortgagePayment.paymentDate = new Date(updateData.transactionDate);
+    if (updateData.reference !== undefined) linkedMortgagePayment.paymentReference = updateData.reference;
+
+    await linkedMortgagePayment.save();
+  }
+
+  // 6. Update linked Voucher
   if (transaction.voucherId) {
     await Voucher.findOneAndUpdate(
       { _id: transaction.voucherId, companyId },
@@ -991,7 +963,7 @@ export const updateComprehensiveTransaction = async ({
     );
   }
 
-  // 6. Record Audit History
+  // 7. Record Audit History
   const editAudit = {
     action: 'EDITED',
     performedBy: userId,
@@ -1003,14 +975,6 @@ export const updateComprehensiveTransaction = async ({
   transaction.auditHistory.push(editAudit);
 
   await transaction.save();
-
-  // 7. Mathematical Balance Reconciliation
-  if (oldAccountId) await recalculateAccountBalance(oldAccountId, companyId);
-  if (newAccountId && newAccountId !== oldAccountId) await recalculateAccountBalance(newAccountId, companyId);
-  if (oldCounterAccountId) await recalculateAccountBalance(oldCounterAccountId, companyId);
-  if (newCounterAccountId && newCounterAccountId !== oldCounterAccountId) {
-    await recalculateAccountBalance(newCounterAccountId, companyId);
-  }
 
   // 8. Record in centralized AuditLog
   await recordAuditLog({
@@ -1044,17 +1008,17 @@ export const getRecycleBinTransactions = async ({ companyId, query = {} }) => {
   if (query.startDate || query.endDate) {
     filter.transactionDate = {};
     if (query.startDate) filter.transactionDate.$gte = new Date(query.startDate);
-    if (query.endDate) filter.transactionDate.$lte = new Date(query.endDate);
+    if (query.endDate) filter.transactionDate.$lte = endOfDayUtc(query.endDate);
   }
 
   if (query.search) {
     filter.$and = filter.$and || [];
     filter.$and.push({
       $or: [
-        { voucherNo: { $regex: query.search, $options: 'i' } },
-        { narration: { $regex: query.search, $options: 'i' } },
-        { reference: { $regex: query.search, $options: 'i' } },
-        { deletionReason: { $regex: query.search, $options: 'i' } },
+        { voucherNo: { $regex: escapeRegex(query.search), $options: 'i' } },
+        { narration: { $regex: escapeRegex(query.search), $options: 'i' } },
+        { reference: { $regex: escapeRegex(query.search), $options: 'i' } },
+        { deletionReason: { $regex: escapeRegex(query.search), $options: 'i' } },
       ],
     });
   }

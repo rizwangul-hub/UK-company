@@ -1,3 +1,4 @@
+import { escapeRegex } from '../utils/queryHelpers.js';
 import Tenant from '../models/Tenant.js';
 import TenancyAgreement from '../models/TenancyAgreement.js';
 import Unit from '../models/Unit.js';
@@ -11,10 +12,10 @@ export const getTenants = async (req, res) => {
     const query = { companyId: req.companyId, isActive: true };
     if (search) {
       query.$or = [
-        { fullName: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
-        { phone: { $regex: search, $options: 'i' } },
-        { postcode: { $regex: search, $options: 'i' } },
+        { fullName: { $regex: escapeRegex(search), $options: 'i' } },
+        { email: { $regex: escapeRegex(search), $options: 'i' } },
+        { phone: { $regex: escapeRegex(search), $options: 'i' } },
+        { postcode: { $regex: escapeRegex(search), $options: 'i' } },
       ];
     }
     const tenants = await Tenant.find(query).sort({ fullName: 1 }).lean();

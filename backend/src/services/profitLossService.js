@@ -25,6 +25,9 @@ const KNOWN_LOAN_IDENTIFIERS = [
   'drawdown',
 ];
 
+// Whole words only: "loan" must not match a tenant called Sloan.
+const LOAN_PATTERN = new RegExp(`\\b(${KNOWN_LOAN_IDENTIFIERS.join('|').replaceAll('loan', 'loans?')})\\b`, 'i');
+
 /**
  * Classify any UK property financial transaction into its proper accounting category.
  *
@@ -73,7 +76,7 @@ export function classifyTransaction(tx, mortgagePaymentMap = new Map()) {
         pnlAmount: round2(tx.amount),
       };
     }
-    if (override.startsWith('EXCLUDED') || override === 'TRANSFER' || override === 'CAPITAL_EXPENDITURE' || override === 'LIABILITY_LOAN' || override === 'OWNER_EQUITY') {
+    if (override.startsWith('EXCLUDED') || override === 'TRANSFER' || override === 'INTERNAL_TRANSFER' || override === 'CAPITAL_EXPENDITURE' || override === 'LIABILITY_LOAN' || override === 'OWNER_EQUITY') {
       return {
         classification: override,
         subType: tx.subHead || tx.head || 'BALANCE_SHEET_EXCLUSION',
@@ -116,12 +119,17 @@ export function classifyTransaction(tx, mortgagePaymentMap = new Map()) {
   const narrationLower = (tx.narration || '').toLowerCase().trim();
 
   // 3. Balance Sheet Loan & Financing Liability Movements
+  // Rent receipts and mortgage payments with a recorded split are already known,
+  // so a word in the tenant's or lender's name must not turn them into a loan.
+  const isKnownRent =
+    tx.transactionType === 'INCOME' && (subHeadLower === 'rent' || Boolean(tx.categoryId?.isRentalHead));
+  const hasMortgageSplit =
+    tx.transactionType === 'MORTGAGE_PAYMENT' &&
+    (mortgagePaymentMap.has(String(tx._id)) || mortgagePaymentMap.has(String(tx.voucherNo)));
   const isLoanIdentified =
     headLower === 'loan' ||
     tx.categoryId?.type === 'LIABILITY_LOAN' ||
-    KNOWN_LOAN_IDENTIFIERS.some(
-      (id) => subHeadLower.includes(id) || narrationLower.includes(id)
-    );
+    (!isKnownRent && !hasMortgageSplit && (LOAN_PATTERN.test(subHeadLower) || LOAN_PATTERN.test(narrationLower)));
 
   if (isLoanIdentified) {
     return {
@@ -419,7 +427,6 @@ export async function calculateProfitAndLoss({
   startDate = null,
   endDate = null,
   taxYear = null,
-  basis = 'CASH', // 'CASH' | 'ACCRUAL'
   includeComparison = true,
 }) {
   if (!companyId) {
@@ -441,11 +448,14 @@ export async function calculateProfitAndLoss({
     propertyFilter._id = propertyId;
   }
 
+  const shouldCompare = Boolean(includeComparison && previousStart && previousEnd);
   const mortgagePaymentFilter = { companyId, status: { $ne: 'VOID' }, isDeleted: { $ne: true } };
-  if (periodStart && periodEnd) {
-    mortgagePaymentFilter.paymentDate = { $gte: periodStart, $lte: periodEnd };
-  } else if (periodStart) {
-    mortgagePaymentFilter.paymentDate = { $gte: periodStart };
+  // Reach back over the comparison period too, so its mortgage payments are also split.
+  const mortgageStart = shouldCompare ? previousStart : periodStart;
+  if (mortgageStart && periodEnd) {
+    mortgagePaymentFilter.paymentDate = { $gte: mortgageStart, $lte: periodEnd };
+  } else if (mortgageStart) {
+    mortgagePaymentFilter.paymentDate = { $gte: mortgageStart };
   } else if (periodEnd) {
     mortgagePaymentFilter.paymentDate = { $lte: periodEnd };
   }
@@ -466,7 +476,6 @@ export async function calculateProfitAndLoss({
     txQuery.transactionDate = { $lte: periodEnd };
   }
 
-  const shouldCompare = Boolean(includeComparison && previousStart && previousEnd);
   const prevTxQuery = shouldCompare
     ? {
         companyId,
@@ -482,7 +491,7 @@ export async function calculateProfitAndLoss({
       .select('_id name title addressLine1 postcode purchasePrice currentValuation')
       .lean(),
     MortgagePayment.find(mortgagePaymentFilter)
-      .select('transactionId paymentReference interestAmount principalAmount totalAmountPaid')
+      .select('transactionId paymentReference interestAmount principalAmount feeAmount totalAmountPaid')
       .lean(),
     Transaction.find(txQuery)
       .sort({ transactionDate: 1, createdAt: 1 })
@@ -492,8 +501,8 @@ export async function calculateProfitAndLoss({
       .lean(),
     prevTxQuery
       ? Transaction.find(prevTxQuery)
-          .select('amount direction transactionType head subHead narration accountingClassification transactionDate propertyId categoryId counterAccountId periodMonth')
-          .populate('categoryId', 'type')
+          .select('amount direction transactionType voucherNo mortgageId head subHead narration accountingClassification transactionDate propertyId categoryId counterAccountId periodMonth')
+          .populate('categoryId', 'name type isRentalHead')
           .lean()
       : Promise.resolve(null),
   ]);
@@ -695,8 +704,24 @@ export async function calculateProfitAndLoss({
 
       // Also record fee component if split from mortgage payment
       if (classification.operatingFeeAmount && classification.operatingFeeAmount > 0) {
-        totalOperatingExpenses = round2(totalOperatingExpenses + classification.operatingFeeAmount);
-        propBucket.operatingExpenses = round2(propBucket.operatingExpenses + classification.operatingFeeAmount);
+        const fee = classification.operatingFeeAmount;
+        totalOperatingExpenses = round2(totalOperatingExpenses + fee);
+        propBucket.operatingExpenses = round2(propBucket.operatingExpenses + fee);
+        propBucket.totalExpenses = round2(propBucket.totalExpenses + fee);
+        const feeKey = 'Mortgage Fees & Lender Charges';
+        if (!operatingExpenseCategories.has(feeKey)) {
+          operatingExpenseCategories.set(feeKey, {
+            category: feeKey,
+            head: 'Admin Expenses',
+            total: 0,
+            count: 0,
+            transactions: [],
+          });
+        }
+        const feeCategory = operatingExpenseCategories.get(feeKey);
+        feeCategory.total = round2(feeCategory.total + fee);
+        feeCategory.count += 1;
+        feeCategory.transactions.push({ ...rowDetail, amount: fee });
       }
 
       // Also record principal component if split from mortgage payment (balance sheet liability reduction)
@@ -793,6 +818,7 @@ export async function calculateProfitAndLoss({
           prevOpex = round2(prevOpex + cls.pnlAmount);
         } else if (cls.classification === 'FINANCE_COST') {
           prevFin = round2(prevFin + cls.pnlAmount);
+          prevOpex = round2(prevOpex + (cls.operatingFeeAmount || 0));
         }
       });
 
@@ -847,8 +873,8 @@ export async function calculateProfitAndLoss({
   return {
     companyId,
     propertyId,
-    basis,
-    basisLabel: basis === 'ACCRUAL' ? 'Accrual Basis (Earnings & Incurred Charges)' : 'Cash Basis (Actual Inflows & Outflows)',
+    basis: 'CASH',
+    basisLabel: 'Cash Basis (Actual Inflows & Outflows)',
     datePreset,
     periodLabel,
     periodStart,

@@ -23,7 +23,6 @@ export const getProfitAndLossReport = async (req, res) => {
       startDate,
       endDate,
       taxYear,
-      basis = 'CASH',
     } = req.query;
 
     const reportData = await calculateProfitAndLoss({
@@ -33,7 +32,6 @@ export const getProfitAndLossReport = async (req, res) => {
       startDate: startDate || null,
       endDate: endDate || null,
       taxYear: taxYear || null,
-      basis: basis.toUpperCase() === 'ACCRUAL' ? 'ACCRUAL' : 'CASH',
     });
 
     const companyInfo = getCompanyById(req.companyId);
@@ -78,12 +76,10 @@ export const getProfitLossSummary = async (req, res) => {
         datePreset,
         startDate,
         endDate,
-        basis: 'CASH',
       }),
       calculateProfitAndLoss({
         companyId: req.companyId,
         datePreset: 'THIS_YEAR',
-        basis: 'CASH',
         includeComparison: false,
       }),
     ]);
@@ -186,7 +182,7 @@ export const updateTransactionClassification = async (req, res) => {
  */
 export const exportProfitLossCsv = async (req, res) => {
   try {
-    const { propertyId, datePreset, startDate, endDate, taxYear, basis } = req.query;
+    const { propertyId, datePreset, startDate, endDate, taxYear } = req.query;
     const reportData = await calculateProfitAndLoss({
       companyId: req.companyId,
       propertyId: propertyId || null,
@@ -194,7 +190,6 @@ export const exportProfitLossCsv = async (req, res) => {
       startDate: startDate || null,
       endDate: endDate || null,
       taxYear: taxYear || null,
-      basis: basis?.toUpperCase() === 'ACCRUAL' ? 'ACCRUAL' : 'CASH',
     });
 
     const companyInfo = getCompanyById(req.companyId);
@@ -276,7 +271,7 @@ export const exportProfitLossCsv = async (req, res) => {
  */
 export const exportProfitLossExcel = async (req, res) => {
   try {
-    const { propertyId, datePreset, startDate, endDate, taxYear, basis } = req.query;
+    const { propertyId, datePreset, startDate, endDate, taxYear } = req.query;
     const reportData = await calculateProfitAndLoss({
       companyId: req.companyId,
       propertyId: propertyId || null,
@@ -284,7 +279,6 @@ export const exportProfitLossExcel = async (req, res) => {
       startDate: startDate || null,
       endDate: endDate || null,
       taxYear: taxYear || null,
-      basis: basis?.toUpperCase() === 'ACCRUAL' ? 'ACCRUAL' : 'CASH',
     });
 
     const companyInfo = getCompanyById(req.companyId);

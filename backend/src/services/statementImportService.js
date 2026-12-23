@@ -1027,7 +1027,7 @@ export const postBatchTransactions = async ({ batchId, rowIds = null, limit = nu
           ? 'TRANSFER'
           : row.suggestedType === 'CAPITAL_EXPENDITURE' || (row.head && /property purchase/i.test(row.head))
           ? 'CAPITAL_ADJUSTMENT'
-          : row.suggestedType === 'MORTGAGE_PAYMENT' || (row.head && /interest/i.test(row.head))
+          : row.direction === 'OUT' && (row.suggestedType === 'MORTGAGE_PAYMENT' || (row.head && /interest/i.test(row.head)))
           ? 'MORTGAGE_PAYMENT'
           : row.direction === 'IN'
           ? 'INCOME'
@@ -1075,45 +1075,17 @@ export const postBatchTransactions = async ({ batchId, rowIds = null, limit = nu
         reconciledAt: new Date(),
       });
 
-      // If RENT payment and tenant known, register in RentPayment
-      if (row.suggestedType === 'RENT' && row.suggestedPropertyId) {
+      // The money is already posted, so a linking problem is only logged and never undoes the import.
+      if (row.suggestedType === 'RENT' && txType === 'INCOME' && row.suggestedPropertyId) {
         try {
-          await RentPayment.create({
-            companyId: batch.companyId,
-            propertyId: row.suggestedPropertyId,
-            unitId: row.suggestedUnitId || null,
-            tenantId: row.suggestedTenantId || null,
-            amount: row.amount,
-            paymentDate: row.transactionDate,
-            paymentMethod: 'BANK_TRANSFER',
-            reference: row.reference || 'Imported Rent Payment',
-            accountId: batch.accountId,
-            transactionId: postResult.transaction._id,
-            voucherNo: postResult.transaction.voucherNo,
-            recordedBy: userId,
-          });
+          await linkImportedRent({ batch, row, transaction: postResult.transaction });
         } catch (rentErr) {
           console.warn('RentPayment link notice:', rentErr.message);
         }
       }
-
-      // If MORTGAGE payment and mortgage known, register in MortgagePayment
-      if (row.suggestedType === 'MORTGAGE_PAYMENT' && row.suggestedMortgageId) {
+      if (row.suggestedType === 'MORTGAGE_PAYMENT' && txType === 'MORTGAGE_PAYMENT' && row.suggestedMortgageId) {
         try {
-          await MortgagePayment.create({
-            companyId: batch.companyId,
-            mortgageId: row.suggestedMortgageId,
-            propertyId: row.suggestedPropertyId || null,
-            paymentDate: row.transactionDate,
-            totalPayment: row.amount,
-            interestPaid: row.amount, // Default interest servicing until split confirmed
-            principalPaid: 0,
-            accountId: batch.accountId,
-            transactionId: postResult.transaction._id,
-            voucherNo: postResult.transaction.voucherNo,
-            reference: row.reference || 'Imported Mortgage Servicing',
-            recordedBy: userId,
-          });
+          await linkImportedMortgagePayment({ batch, row, transaction: postResult.transaction });
         } catch (mtgErr) {
           console.warn('MortgagePayment link notice:', mtgErr.message);
         }
@@ -1148,6 +1120,65 @@ export const postBatchTransactions = async ({ batchId, rowIds = null, limit = nu
     batchStatus: batch.status,
     totalPostedInBatch,
   };
+};
+
+/**
+ * Mark the matching rent month as paid by an imported receipt. Links only when exactly one
+ * rent month fits and still owes at least this amount; otherwise the receipt stays ordinary
+ * income, to be matched by the operator.
+ */
+const linkImportedRent = async ({ batch, row, transaction }) => {
+  const filter = {
+    companyId: batch.companyId,
+    propertyId: row.suggestedPropertyId,
+    billingMonth: new Date(row.transactionDate).toISOString().slice(0, 7),
+  };
+  if (row.suggestedUnitId) filter.unitId = row.suggestedUnitId;
+  if (row.suggestedTenantId) filter.tenantId = row.suggestedTenantId;
+
+  const schedules = await RentSchedule.find(filter).limit(2);
+  if (schedules.length !== 1) return;
+  const [schedule] = schedules;
+  if (round2(schedule.expectedAmount - (schedule.paidAmount || 0)) < round2(row.amount)) return;
+
+  await RentPayment.create({
+    companyId: batch.companyId,
+    receiptRef: transaction.voucherNo,
+    paymentDate: row.transactionDate,
+    billingMonth: schedule.billingMonth,
+    tenantId: schedule.tenantId || null,
+    propertyId: schedule.propertyId,
+    unitId: schedule.unitId || null,
+    agreementId: schedule.agreementId || null,
+    scheduleId: schedule._id,
+    amount: row.amount,
+    receivingAccountId: batch.accountId,
+    paymentMethod: 'BANK_TRANSFER',
+    transactionId: transaction._id,
+    notes: row.description || '',
+  });
+  schedule.paidAmount = round2((schedule.paidAmount || 0) + row.amount);
+  await schedule.save();
+};
+
+/** Record an imported mortgage payment. Counted as interest until the operator enters the real split. */
+const linkImportedMortgagePayment = async ({ batch, row, transaction }) => {
+  const mortgage = await Mortgage.findOne({ _id: row.suggestedMortgageId, companyId: batch.companyId })
+    .select('propertyId')
+    .lean();
+  if (!mortgage) return;
+  await MortgagePayment.create({
+    companyId: batch.companyId,
+    mortgageId: mortgage._id,
+    propertyId: mortgage.propertyId,
+    paymentDate: row.transactionDate,
+    totalAmountPaid: row.amount,
+    interestAmount: row.amount,
+    principalAmount: 0,
+    paymentAccountId: batch.accountId,
+    paymentReference: transaction.voucherNo,
+    transactionId: transaction._id,
+  });
 };
 
 /**
@@ -1187,7 +1218,7 @@ const executeBulkBatchReversal = async ({ batch, companyId, userId = null, userN
 
       if (tx.transactionType === 'TRANSFER' && tx.counterAccountId) {
         const counterId = String(tx.counterAccountId);
-        accountDeltas[counterId] = round2((accountDeltas[counterId] || 0) - amt);
+        accountDeltas[counterId] = round2((accountDeltas[counterId] || 0) + (tx.direction === 'OUT' ? -amt : amt));
       }
     }
 
@@ -1218,7 +1249,7 @@ const executeBulkBatchReversal = async ({ batch, companyId, userId = null, userN
 
       const schedQuery = rp.scheduleId
         ? { _id: rp.scheduleId, companyId }
-        : { propertyId: rp.propertyId, companyId };
+        : { propertyId: rp.propertyId, unitId: rp.unitId || null, billingMonth: rp.billingMonth, companyId };
       const schedule = await RentSchedule.findOne(schedQuery);
       if (schedule) {
         schedule.paidAmount = round2(Math.max(0, (schedule.paidAmount || 0) - rp.amount));

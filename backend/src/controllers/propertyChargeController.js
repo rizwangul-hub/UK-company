@@ -1,3 +1,4 @@
+import { escapeRegex } from '../utils/queryHelpers.js';
 import { apiSuccess, apiError } from '../utils/apiResponse.js';
 import Property from '../models/Property.js';
 import PropertyChargeConfig from '../models/PropertyChargeConfig.js';
@@ -204,9 +205,9 @@ export const getDemands = async (req, res) => {
 
     if (search) {
       filter.$or = [
-        { demandReference: { $regex: search, $options: 'i' } },
-        { invoiceNumber: { $regex: search, $options: 'i' } },
-        { notes: { $regex: search, $options: 'i' } },
+        { demandReference: { $regex: escapeRegex(search), $options: 'i' } },
+        { invoiceNumber: { $regex: escapeRegex(search), $options: 'i' } },
+        { notes: { $regex: escapeRegex(search), $options: 'i' } },
       ];
     }
 

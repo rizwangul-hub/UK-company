@@ -17,6 +17,7 @@ import {
   updateComprehensiveTransaction,
   getRecycleBinTransactions,
   getTransactionAuditHistory,
+  accountMovement,
   round2,
 } from '../services/ledgerService.js';
 import {
@@ -30,10 +31,10 @@ import {
   previewBackfill,
   applyBackfill,
 } from '../services/categoryBackfillService.js';
+import { escapeRegex, endOfDayUtc } from '../utils/queryHelpers.js';
+import { buildTenantLedger, rentTransactionCondition } from '../services/ledgerScopes.js';
 import { apiSuccess, apiError } from '../utils/apiResponse.js';
 import cloudinary, { isCloudinaryConfigured, CLOUDINARY_FOLDER } from '../config/cloudinary.js';
-
-const escapeRegex = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const parseDateRange = (datePreset, startDate, endDate) => {
   const now = new Date();
@@ -43,7 +44,7 @@ const parseDateRange = (datePreset, startDate, endDate) => {
   switch (datePreset) {
     case 'TODAY': {
       periodStart = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0));
-      periodEnd = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0));
+      periodEnd = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, -1));
       break;
     }
     case 'THIS_WEEK': {
@@ -55,36 +56,35 @@ const parseDateRange = (datePreset, startDate, endDate) => {
     }
     case 'THIS_MONTH': {
       periodStart = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 1, 0, 0, 0));
-      periodEnd = new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 1, 0, 0, 0));
+      periodEnd = new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 1, 0, 0, 0, -1));
       break;
     }
     case 'PREVIOUS_MONTH': {
       periodStart = new Date(Date.UTC(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0));
-      periodEnd = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 1, 0, 0, 0));
+      periodEnd = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, -1));
       break;
     }
     case 'THIS_YEAR': {
       periodStart = new Date(Date.UTC(now.getFullYear(), 0, 1, 0, 0, 0));
-      periodEnd = new Date(Date.UTC(now.getFullYear() + 1, 0, 1, 0, 0, 0));
+      periodEnd = new Date(Date.UTC(now.getFullYear() + 1, 0, 1, 0, 0, 0, -1));
       break;
     }
     case 'THIS_FY': {
       const currentYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
       periodStart = new Date(Date.UTC(currentYear, 3, 1, 0, 0, 0));
-      periodEnd = new Date(Date.UTC(currentYear + 1, 3, 1, 0, 0, 0));
+      periodEnd = new Date(Date.UTC(currentYear + 1, 3, 1, 0, 0, 0, -1));
       break;
     }
     case 'LAST_FY': {
       const prevYear = (now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1) - 1;
       periodStart = new Date(Date.UTC(prevYear, 3, 1, 0, 0, 0));
-      periodEnd = new Date(Date.UTC(prevYear + 1, 3, 1, 0, 0, 0));
+      periodEnd = new Date(Date.UTC(prevYear + 1, 3, 1, 0, 0, 0, -1));
       break;
     }
     case 'CUSTOM': {
       if (startDate) periodStart = new Date(startDate);
       if (endDate) {
-        periodEnd = new Date(endDate);
-        periodEnd.setHours(23, 59, 59, 999);
+        periodEnd = endOfDayUtc(endDate);
       }
       break;
     }
@@ -331,7 +331,7 @@ export const queryEntityLedger = async (req, res) => {
     } = req.query;
 
     const { periodStart, periodEnd } = parseDateRange(datePreset, startDate, endDate);
-    const sRegex = search && search.trim() ? new RegExp(search.trim(), 'i') : null;
+    const sRegex = search && search.trim() ? new RegExp(escapeRegex(search.trim()), 'i') : null;
 
     let ledgerTitle = 'Financial Ledger';
     let entitySubtext = '';
@@ -376,15 +376,7 @@ export const queryEntityLedger = async (req, res) => {
             .select('accountId counterAccountId direction amount')
             .lean();
 
-          for (const tx of priorTxs) {
-            const txAcc = (tx.accountId?._id || tx.accountId)?.toString();
-            const txCounter = (tx.counterAccountId?._id || tx.counterAccountId)?.toString();
-            if (txAcc === effectiveIdStr) {
-              calcOpening += tx.direction === 'IN' ? tx.amount : -tx.amount;
-            } else if (txCounter === effectiveIdStr) {
-              calcOpening += tx.amount;
-            }
-          }
+          calcOpening += priorTxs.reduce((sum, tx) => sum + accountMovement(tx, effectiveId), 0);
         }
         openingBalance = round2(calcOpening);
 
@@ -397,11 +389,6 @@ export const queryEntityLedger = async (req, res) => {
         if (periodStart && periodEnd) txQuery.transactionDate = { $gte: periodStart, $lte: periodEnd };
         else if (periodStart) txQuery.transactionDate = { $gte: periodStart };
         else if (periodEnd) txQuery.transactionDate = { $lte: periodEnd };
-
-        if (sRegex) {
-          txQuery.$and = txQuery.$and || [];
-          txQuery.$and.push({ $or: [{ voucherNo: sRegex }, { narration: sRegex }, { reference: sRegex }] });
-        }
 
         const txns = await Transaction.find(txQuery)
           .sort({ transactionDate: 1, createdAt: 1 })
@@ -417,15 +404,13 @@ export const queryEntityLedger = async (req, res) => {
 
         let running = openingBalance;
         entries = txns.map((tx) => {
-          const txAcc = (tx.accountId?._id || tx.accountId)?.toString();
-          const isPrimary = txAcc === effectiveIdStr;
-          const isInflow = isPrimary ? tx.direction === 'IN' : true;
+          const isInflow = accountMovement(tx, effectiveId) > 0;
+          const isPrimary = String(tx.accountId?._id || tx.accountId) === effectiveIdStr;
+          const otherAccount = isPrimary ? tx.counterAccountId?.name : tx.accountId?.name;
           const debit = isInflow ? tx.amount : 0;
           const credit = !isInflow ? tx.amount : 0;
 
           running = round2(running + (isInflow ? tx.amount : -tx.amount));
-          totalDebit += debit;
-          totalCredit += credit;
 
           return {
             _id: tx._id,
@@ -436,8 +421,8 @@ export const queryEntityLedger = async (req, res) => {
             head: tx.head || tx.headId?.name || '',
             subHead: tx.subHead || tx.subHeadId?.name || '',
             categoryName: tx.head && tx.subHead ? `${tx.head} · ${tx.subHead}` : (tx.subHead || tx.head || tx.categoryId?.name || tx.transactionType),
-            drAccount: isInflow ? account.name : (tx.counterAccountId?.name || tx.categoryId?.name || 'Payee'),
-            crAccount: !isInflow ? account.name : (tx.counterAccountId?.name || 'Receipt'),
+            drAccount: isInflow ? account.name : (otherAccount || tx.categoryId?.name || 'Payee'),
+            crAccount: !isInflow ? account.name : (otherAccount || 'Receipt'),
             propertyName: tx.propertyId?.name || '',
             unitName: tx.unitId?.unitName || '',
             reference: tx.reference || '',
@@ -450,6 +435,13 @@ export const queryEntityLedger = async (req, res) => {
         });
 
         closingBalance = round2(running);
+
+        // Search only after the running balance is worked out, so each row still shows the true bank balance.
+        if (sRegex) {
+          entries = entries.filter((e) => [e.voucherNo, e.detail, e.reference].some((v) => sRegex.test(v || '')));
+        }
+        totalDebit = entries.reduce((sum, e) => sum + e.debit, 0);
+        totalCredit = entries.reduce((sum, e) => sum + e.credit, 0);
       }
     }
 
@@ -592,71 +584,31 @@ export const queryEntityLedger = async (req, res) => {
         ledgerTitle = `Tenant Rental Ledger: ${tenant.fullName}`;
         entitySubtext = `Email: ${tenant.email || 'N/A'} · Phone: ${tenant.phone || 'N/A'}`;
 
-        const [schedules, payments] = await Promise.all([
-          RentSchedule.find({ companyId: req.companyId, tenantId: effectiveTenantId }).populate('propertyId', 'name').populate('unitId', 'unitName').lean(),
-          RentPayment.find({ companyId: req.companyId, tenantId: effectiveTenantId, status: { $ne: 'VOID' }, isDeleted: { $ne: true } }).populate('propertyId', 'name').populate('receivingAccountId', 'name').lean(),
-        ]);
-
-        const combined = [];
-        schedules.forEach((s) => {
-          combined.push({
-            date: s.dueDate,
-            voucherNo: `INV-${s.billingMonth}`,
-            detail: `Rent Billing Invoice — ${s.billingMonth} (${s.propertyId?.name || 'Property'} ${s.unitId?.unitName || ''})`,
-            transactionType: 'RENT_DUE',
-            categoryName: 'Rent Invoice',
-            debit: round2(s.expectedAmount),
-            credit: 0,
-            amount: round2(s.expectedAmount),
-            drAccount: 'Tenant Receivable',
-            crAccount: 'Rental Revenue',
-            status: s.status,
-          });
+        const tenantLedger = await buildTenantLedger({
+          companyId: req.companyId,
+          tenantId: effectiveTenantId,
+          periodStart,
+          periodEnd,
         });
-
-        payments.forEach((p) => {
-          combined.push({
-            date: p.paymentDate,
-            voucherNo: p.receiptRef || `REC-${p._id.toString().slice(-4)}`,
-            detail: p.notes || `Rent Payment Receipt — ${p.billingMonth}`,
-            transactionType: 'RENT_PAID',
-            categoryName: 'Rent Receipt',
-            debit: 0,
-            credit: round2(p.amount),
-            amount: round2(p.amount),
-            drAccount: p.receivingAccountId?.name || 'Bank Account',
-            crAccount: 'Tenant Receivable Cleared',
-            status: 'PAID',
-          });
-        });
-
-        combined.sort((a, b) => new Date(a.date) - new Date(b.date));
-
-        let arrearsRunning = 0;
-        entries = combined.map((entry, idx) => {
-          arrearsRunning = round2(arrearsRunning + entry.debit - entry.credit);
-          totalDebit += entry.debit;
-          totalCredit += entry.credit;
-
-          return {
-            _id: `TENANT_ROW_${idx}`,
-            date: entry.date,
-            voucherNo: entry.voucherNo,
-            detail: entry.detail,
-            transactionType: entry.transactionType,
-            categoryName: entry.categoryName,
-            drAccount: entry.drAccount,
-            crAccount: entry.crAccount,
-            debit: entry.debit,
-            credit: entry.credit,
-            amount: entry.amount,
-            runningBalance: round2(arrearsRunning),
-            direction: entry.debit > 0 ? 'DUE' : 'PAID',
-          };
-        });
-
-        openingBalance = 0;
-        closingBalance = round2(arrearsRunning);
+        entries = tenantLedger.entries.map((row) => ({
+          _id: row._id,
+          date: row.date,
+          voucherNo: row.voucherNo,
+          detail: row.detail,
+          transactionType: row.transactionType,
+          categoryName: row.categoryName,
+          drAccount: row.charged > 0 ? 'Tenant Receivable' : row.accountName,
+          crAccount: row.charged > 0 ? 'Rental Revenue' : 'Tenant Receivable Cleared',
+          debit: row.charged,
+          credit: row.received,
+          amount: row.charged || row.received,
+          runningBalance: row.runningBalance,
+          direction: row.charged > 0 ? 'DUE' : 'PAID',
+        }));
+        openingBalance = tenantLedger.openingBalance;
+        closingBalance = tenantLedger.closingBalance;
+        totalDebit = tenantLedger.totalCharged;
+        totalCredit = tenantLedger.totalReceived;
       }
     }
 
@@ -691,10 +643,20 @@ export const queryEntityLedger = async (req, res) => {
           .populate('paymentAccountId', 'name')
           .lean();
 
-        openingBalance = round2(mortgage.originalLoanAmount || mortgage.outstandingPrincipalBalance);
+        // Work back from today's real debt, so the ledger always ends on the balance shown for the mortgage.
+        const inPeriod = [];
+        let principalFromPeriodStart = 0;
+        for (const p of payments) {
+          const paidOn = new Date(p.paymentDate);
+          if (periodStart && paidOn < periodStart) continue;
+          principalFromPeriodStart += p.principalAmount || 0;
+          if (periodEnd && paidOn > periodEnd) continue;
+          inPeriod.push(p);
+        }
+        openingBalance = round2((mortgage.outstandingPrincipalBalance || 0) + principalFromPeriodStart);
         let remainingPrincipal = openingBalance;
 
-        entries = payments.map((p) => {
+        entries = inPeriod.map((p) => {
           const principal = p.principalAmount || 0;
           const interest = p.interestAmount || 0;
           const total = p.totalAmountPaid || 0;
@@ -704,7 +666,7 @@ export const queryEntityLedger = async (req, res) => {
           totalCredit += principal;
 
           return {
-            _id: p._id,
+            _id: p.transactionId || p._id,
             date: p.paymentDate,
             voucherNo: p.paymentReference || `MTG-${p._id.toString().slice(-4)}`,
             detail: `Mortgage Repayment: Total Paid £${total.toFixed(2)} [Interest: £${interest.toFixed(2)}, Principal: £${principal.toFixed(2)}]`,
@@ -874,7 +836,7 @@ export const queryEntityLedger = async (req, res) => {
       ledgerTitle = type === 'RENT'
         ? 'Rent Invoicing & Collections Journal'
         : type === 'OTHER_INCOME'
-        ? 'Other Receipts & Non-Rent Income Ledger'
+        ? 'All Income & Receipts Ledger'
         : 'All Transactions — Master Journal';
 
       entitySubtext = 'Official Double-Entry Transaction Ledger';
@@ -882,7 +844,7 @@ export const queryEntityLedger = async (req, res) => {
       const txQuery = { companyId: req.companyId, status: 'POSTED', isDeleted: { $ne: true } };
       if (type === 'RENT') {
         txQuery.transactionType = 'INCOME';
-        txQuery.periodMonth = { $exists: true };
+        txQuery.$and = [await rentTransactionCondition(req.companyId)];
       } else if (type === 'OTHER_INCOME') {
         txQuery.transactionType = 'INCOME';
         if (entityId && entityId !== 'ALL_INCOME' && mongoose.Types.ObjectId.isValid(entityId)) {
@@ -918,10 +880,12 @@ export const queryEntityLedger = async (req, res) => {
       let masterRunning = 0;
       entries = txns.map((tx) => {
         const isDebit = tx.direction === 'IN';
-        const debit = isDebit ? tx.amount : 0;
-        const credit = !isDebit ? tx.amount : 0;
+        // Money moved between the company's own accounts is neither received nor spent.
+        const isTransfer = tx.transactionType === 'TRANSFER';
+        const debit = isDebit && !isTransfer ? tx.amount : 0;
+        const credit = !isDebit && !isTransfer ? tx.amount : 0;
 
-        masterRunning = round2(masterRunning + (isDebit ? tx.amount : -tx.amount));
+        masterRunning = round2(masterRunning + debit - credit);
         totalDebit += debit;
         totalCredit += credit;
 
@@ -929,7 +893,7 @@ export const queryEntityLedger = async (req, res) => {
           _id: tx._id,
           date: tx.transactionDate,
           voucherNo: tx.voucherNo,
-          detail: tx.narration,
+          detail: isTransfer ? `${tx.narration} (£${tx.amount.toFixed(2)} between own accounts)` : tx.narration,
           transactionType: tx.transactionType,
           head: tx.head || tx.headId?.name || '',
           subHead: tx.subHead || tx.subHeadId?.name || '',
@@ -995,7 +959,7 @@ export const getHeadSubHeadSummary = async (req, res) => {
     else if (periodEnd) matchQuery.transactionDate = { $lte: periodEnd };
 
     if (search && search.trim()) {
-      const s = search.trim();
+      const s = escapeRegex(search.trim());
       matchQuery.$or = [
         { head: { $regex: s, $options: 'i' } },
         { subHead: { $regex: s, $options: 'i' } },
@@ -1123,17 +1087,19 @@ export const getTransactions = async (req, res) => {
     if (startDate || endDate) {
       query.transactionDate = {};
       if (startDate) query.transactionDate.$gte = new Date(startDate);
-      if (endDate) query.transactionDate.$lte = new Date(endDate);
+      if (endDate) query.transactionDate.$lte = endOfDayUtc(endDate);
     }
 
     if (search) {
-      query.$or = [
-        { narration: { $regex: search, $options: 'i' } },
-        { voucherNo: { $regex: search, $options: 'i' } },
-        { reference: { $regex: search, $options: 'i' } },
-        { head: { $regex: search, $options: 'i' } },
-        { subHead: { $regex: search, $options: 'i' } },
-      ];
+      const text = escapeRegex(search);
+      // $and, so searching does not replace the account filter above.
+      query.$and = [{ $or: [
+        { narration: { $regex: text, $options: 'i' } },
+        { voucherNo: { $regex: text, $options: 'i' } },
+        { reference: { $regex: text, $options: 'i' } },
+        { head: { $regex: text, $options: 'i' } },
+        { subHead: { $regex: text, $options: 'i' } },
+      ] }];
     }
 
     const transactions = await Transaction.find(query)
@@ -1670,6 +1636,21 @@ export const getTransactionById = async (req, res) => {
 
     if (!tx) {
       return apiError(res, 'Transaction not found in active company', 404);
+    }
+
+    // The edit form needs the interest / principal / fee split of a mortgage payment.
+    if (tx.transactionType === 'MORTGAGE_PAYMENT') {
+      const split = await MortgagePayment.findOne({
+        companyId: req.companyId,
+        $or: [{ transactionId: tx._id }, { paymentReference: tx.voucherNo }],
+      })
+        .select('interestAmount principalAmount feeAmount')
+        .lean();
+      if (split) {
+        tx.interestAmount = split.interestAmount || 0;
+        tx.principalAmount = split.principalAmount || 0;
+        tx.feeAmount = split.feeAmount || 0;
+      }
     }
 
     return apiSuccess(res, tx);

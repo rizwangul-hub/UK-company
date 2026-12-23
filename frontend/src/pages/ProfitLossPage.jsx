@@ -45,7 +45,6 @@ export function ProfitLossPage({ selectedCompany }) {
   // Filter States
   const [datePreset, setDatePreset] = useState('THIS_YEAR');
   const [selectedPropertyId, setSelectedPropertyId] = useState('');
-  const [basis, setBasis] = useState('CASH'); // 'CASH' | 'ACCRUAL'
   const [taxYear, setTaxYear] = useState('2025-2026');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -87,7 +86,6 @@ export function ProfitLossPage({ selectedCompany }) {
       const params = {
         propertyId: selectedPropertyId || undefined,
         datePreset,
-        basis,
         startDate: datePreset === 'CUSTOM' ? startDate : undefined,
         endDate: datePreset === 'CUSTOM' ? endDate : undefined,
         taxYear: datePreset === 'UK_TAX_YEAR' ? taxYear : undefined,
@@ -111,7 +109,7 @@ export function ProfitLossPage({ selectedCompany }) {
 
   useEffect(() => {
     fetchPnL();
-  }, [datePreset, selectedPropertyId, basis, taxYear, selectedCompany]);
+  }, [datePreset, selectedPropertyId, taxYear, selectedCompany]);
 
   const handleCustomDateSubmit = (e) => {
     e.preventDefault();
@@ -124,7 +122,6 @@ export function ProfitLossPage({ selectedCompany }) {
       await pnlAPI.downloadExcel({
         propertyId: selectedPropertyId || undefined,
         datePreset,
-        basis,
         startDate: datePreset === 'CUSTOM' ? startDate : undefined,
         endDate: datePreset === 'CUSTOM' ? endDate : undefined,
         taxYear: datePreset === 'UK_TAX_YEAR' ? taxYear : undefined,
@@ -139,7 +136,6 @@ export function ProfitLossPage({ selectedCompany }) {
       await pnlAPI.downloadCsv({
         propertyId: selectedPropertyId || undefined,
         datePreset,
-        basis,
         startDate: datePreset === 'CUSTOM' ? startDate : undefined,
         endDate: datePreset === 'CUSTOM' ? endDate : undefined,
         taxYear: datePreset === 'UK_TAX_YEAR' ? taxYear : undefined,
@@ -349,36 +345,10 @@ export function ProfitLossPage({ selectedCompany }) {
             </div>
           )}
 
-          {/* Accounting Basis Toggle */}
           <div>
-            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-              Accounting Basis
-            </label>
-            <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
-              <button
-                type="button"
-                onClick={() => setBasis('CASH')}
-                className={`py-1.5 px-2 rounded-lg font-bold text-xs transition cursor-pointer ${
-                  basis === 'CASH'
-                    ? 'bg-indigo-600 text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                }`}
-                title="Cash Basis: based on actual payments and receipts deposited into bank accounts"
-              >
-                Cash Basis
-              </button>
-              <button
-                type="button"
-                onClick={() => setBasis('ACCRUAL')}
-                className={`py-1.5 px-2 rounded-lg font-bold text-xs transition cursor-pointer ${
-                  basis === 'ACCRUAL'
-                    ? 'bg-indigo-600 text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                }`}
-                title="Accrual Basis: includes earned rental billings and incurred operating charges"
-              >
-                Accrual Basis
-              </button>
+            <span className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">Accounting Basis</span>
+            <div className="py-2.5 px-3.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 font-bold text-slate-700 dark:text-slate-300">
+              Cash (money received and paid)
             </div>
           </div>
         </div>

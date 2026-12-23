@@ -14,7 +14,9 @@ import Mortgage from '../models/Mortgage.js';
 import MortgagePayment from '../models/MortgagePayment.js';
 import RentSchedule from '../models/RentSchedule.js';
 import RentPayment from '../models/RentPayment.js';
-import { round2 } from './ledgerService.js';
+import { accountMovement, round2 } from './ledgerService.js';
+import { buildTenantLedger, rentTransactionCondition } from './ledgerScopes.js';
+import { escapeRegex } from '../utils/queryHelpers.js';
 import { getCompanyById, normalizeCompanyId } from '../config/companies.js';
 import { createOfficialLandlordWorkbook } from '../scripts/generateLandlordReportFile.js';
 import { buildLandlordStatementData } from './landlordStatementService.js';
@@ -44,8 +46,6 @@ export const getCompanyLogoPath = (companyId) => {
   return LOGO_PATH;
 };
 
-const escapeRegex = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 /**
  * Format standard UK date string (DD/MM/YYYY)
  */
@@ -53,9 +53,10 @@ export const formatUKDate = (date) => {
   if (!date) return '-';
   const d = new Date(date);
   if (isNaN(d.getTime())) return '-';
-  const day = String(d.getDate()).padStart(2, '0');
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const year = d.getFullYear();
+  // UTC, because dates are stored at UTC midnight; local time could show the day before or after.
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  const month = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const year = d.getUTCFullYear();
   return `${day}/${month}/${year}`;
 };
 
@@ -76,6 +77,7 @@ export const formatGBP = (amount) => {
 export const sanitizeCell = (val) => {
   if (val === null || val === undefined) return '';
   const str = String(val).trim();
+  if (str === '-') return str; // empty-value placeholder, not a formula
   if (/^[=+\-@\t\r]/.test(str)) {
     return `'${str}`;
   }
@@ -143,6 +145,8 @@ export const parseReportingDateRange = (datePreset, startDate, endDate) => {
   return { periodStart, periodEnd };
 };
 
+const notFound = (what) => Object.assign(new Error(`${what} was not found in this company.`), { status: 404 });
+
 /**
  * Core Authoritative Ledger Report Compiler
  * Retrieves and calculates comprehensive ledger data across any scope and filters.
@@ -190,6 +194,14 @@ export const buildLedgerReportData = async (filters = {}) => {
   const dateTag = now.toISOString().slice(0, 10).replace(/-/g, '');
   const reportRef = `PIXX-UK-${dateTag}-${randomSuffix}`;
 
+  if (scope === 'TENANT') {
+    const base = {
+      companyId, companyName, companyLegalName, companyRegNo, companyJurisdiction,
+      reportRef, scope, datePreset, periodStart, periodEnd, generatedAt: now,
+    };
+    return buildTenantReportData(base, entityId || tenantId);
+  }
+
   let reportTitle = `${companyName} Financial Ledger`;
   let scopeDescription = 'Complete General Ledger';
   let entityDetails = null;
@@ -225,6 +237,8 @@ export const buildLedgerReportData = async (filters = {}) => {
           reportTitle = `Nominal Account Head: ${cat.name}`;
           scopeDescription = `Category Code: ${cat.code || 'N/A'} · Type: ${cat.type} · Tax Deductible: ${cat.isAllowableTaxDeduction ? 'Yes' : 'No'}`;
           entityDetails = cat;
+        } else {
+          throw notFound('The selected account head');
         }
       } else if (targetCatId === 'ALL_EXPENSES') {
         query.transactionType = 'EXPENSE';
@@ -249,6 +263,14 @@ export const buildLedgerReportData = async (filters = {}) => {
           reportTitle = `Property Asset Ledger: ${prop.name}`;
           scopeDescription = `${prop.addressLine1 || ''}, ${prop.city || 'London'} ${prop.postcode || ''} · Valuation: ${formatGBP(prop.currentValuation || prop.purchasePrice)}`;
           entityDetails = prop;
+        } else {
+          // The ledger screen also lists units under their property.
+          const unit = await Unit.findOne({ _id: targetPropId, companyId }).populate('propertyId', 'name postcode').lean();
+          if (!unit) throw notFound('The selected property');
+          query.unitId = unit._id;
+          reportTitle = `Property Ledger: ${unit.unitName}`;
+          scopeDescription = `Property: ${unit.propertyId?.name || 'Asset'} (${unit.propertyId?.postcode || ''}) · Target Rent: ${formatGBP(unit.targetRent)}/mo`;
+          entityDetails = unit;
         }
       }
       if (unitId && mongoose.Types.ObjectId.isValid(unitId)) {
@@ -268,6 +290,8 @@ export const buildLedgerReportData = async (filters = {}) => {
           reportTitle = `Unit Activity Ledger: ${unit.unitName}`;
           scopeDescription = `Property: ${unit.propertyId?.name || 'Asset'} (${unit.propertyId?.postcode || ''}) · Target Rent: ${formatGBP(unit.targetRent)}/mo · Status: ${unit.status}`;
           entityDetails = unit;
+        } else {
+          throw notFound('The selected unit');
         }
       }
       break;
@@ -285,6 +309,8 @@ export const buildLedgerReportData = async (filters = {}) => {
           reportTitle = `Mortgage Facility Ledger: ${mtg.lenderName} (${mtg.accountReference})`;
           scopeDescription = `Property: ${mtg.propertyId?.name || 'Secured Asset'} · Rate: ${mtg.interestRate}% · Principal Debt: ${formatGBP(mtg.outstandingPrincipalBalance)}`;
           entityDetails = mtg;
+        } else {
+          throw notFound('The selected mortgage');
         }
       }
       break;
@@ -305,6 +331,8 @@ export const buildLedgerReportData = async (filters = {}) => {
         acc = await Account.findOne(accQuery).lean();
       }
 
+      if (!acc && targetAccId) throw notFound('The selected account');
+      if (!acc) query._id = null; // no such account yet: an empty report, not the whole ledger
       if (acc) {
         query.$or = [{ accountId: acc._id }, { counterAccountId: acc._id }];
         reportTitle = `${acc.name} (${acc.accountType}) Statement & Ledger`;
@@ -323,13 +351,7 @@ export const buildLedgerReportData = async (filters = {}) => {
           if (companyId) priorQuery.companyId = companyId;
           const priorTxs = await Transaction.find(priorQuery).lean();
 
-          for (const tx of priorTxs) {
-            if (tx.accountId?.toString() === acc._id.toString()) {
-              calcOpening += tx.direction === 'IN' ? tx.amount : -tx.amount;
-            } else if (tx.counterAccountId?.toString() === acc._id.toString()) {
-              calcOpening += tx.amount;
-            }
-          }
+          calcOpening += priorTxs.reduce((sum, tx) => sum + accountMovement(tx, acc._id), 0);
         }
         openingBalance = round2(calcOpening);
       }
@@ -338,7 +360,7 @@ export const buildLedgerReportData = async (filters = {}) => {
 
     case 'RENT': {
       query.transactionType = 'INCOME';
-      query.periodMonth = { $exists: true };
+      query.$and = [await rentTransactionCondition(companyId)];
       reportTitle = 'Rent Invoicing & Rental Receipts Journal';
       scopeDescription = 'Dedicated Tenancy Rent Payments and Collections Log';
       break;
@@ -346,9 +368,20 @@ export const buildLedgerReportData = async (filters = {}) => {
 
     case 'OTHER_INCOME': {
       query.transactionType = 'INCOME';
-      query.periodMonth = { $exists: false };
-      reportTitle = 'Sundry Income & Non-Rent Revenue Ledger';
-      scopeDescription = 'Parking, Utility Recharges & Ancillary Income';
+      if (entityId === 'ALL_INCOME') {
+        reportTitle = 'All Income & Receipts Ledger';
+        scopeDescription = 'Rent and other income combined';
+      } else if (entityId && mongoose.Types.ObjectId.isValid(entityId)) {
+        const incomeHead = await Category.findOne({ _id: entityId, companyId }).lean();
+        if (!incomeHead) throw notFound('The selected income head');
+        query.categoryId = incomeHead._id;
+        reportTitle = `Income Head Ledger: ${incomeHead.name}`;
+        scopeDescription = `Category Code: ${incomeHead.code || 'N/A'}`;
+      } else {
+        query.$nor = [await rentTransactionCondition(companyId)];
+        reportTitle = 'Sundry Income & Non-Rent Revenue Ledger';
+        scopeDescription = 'Parking, Utility Recharges & Ancillary Income';
+      }
       break;
     }
 
@@ -395,6 +428,26 @@ export const buildLedgerReportData = async (filters = {}) => {
     query.transactionDate = { $gte: periodStart };
   } else if (periodEnd) {
     query.transactionDate = { $lte: periodEnd };
+  }
+
+  // True bank/cash balance after every transaction, worked out before any search or amount filter.
+  const balanceAfter = new Map();
+  let accountClosingBalance = openingBalance;
+  if (isLiquidity && entityDetails) {
+    const allTxs = await Transaction.find({
+      companyId,
+      status: 'POSTED',
+      isDeleted: { $ne: true },
+      $or: query.$or,
+      ...(query.transactionDate && { transactionDate: query.transactionDate }),
+    })
+      .sort({ transactionDate: 1, createdAt: 1, _id: 1 })
+      .select('accountId counterAccountId direction amount')
+      .lean();
+    for (const tx of allTxs) {
+      accountClosingBalance = round2(accountClosingBalance + accountMovement(tx, entityDetails._id));
+      balanceAfter.set(String(tx._id), accountClosingBalance);
+    }
   }
 
   // 3. Apply Specific Subsidiary Filters
@@ -479,9 +532,12 @@ export const buildLedgerReportData = async (filters = {}) => {
     let isOutflow = false;
 
     if (isLiquidity && entityDetails) {
-      const isPrimary = tx.accountId?._id?.toString() === entityDetails._id.toString();
-      isInflow = isPrimary ? tx.direction === 'IN' : true;
+      isInflow = accountMovement(tx, entityDetails._id) > 0;
       isOutflow = !isInflow;
+    } else if (tx.transactionType === 'TRANSFER' && scope !== 'TRANSACTION_TYPE') {
+      // Money moved between the company's own accounts is neither received nor spent.
+      isInflow = false;
+      isOutflow = false;
     } else {
       isInflow = tx.direction === 'IN' || tx.transactionType === 'INCOME';
       isOutflow = tx.direction === 'OUT' || tx.transactionType === 'EXPENSE' || tx.transactionType === 'MORTGAGE_PAYMENT';
@@ -494,11 +550,7 @@ export const buildLedgerReportData = async (filters = {}) => {
     totalMoneyOut += moneyOut;
 
     // Running balance computation
-    if (isLiquidity) {
-      runningBalance = round2(runningBalance + (isInflow ? tx.amount : -tx.amount));
-    } else {
-      runningBalance = round2(runningBalance + (isInflow ? tx.amount : -tx.amount));
-    }
+    runningBalance = balanceAfter.get(String(tx._id)) ?? round2(runningBalance + moneyIn - moneyOut);
 
     // Segregate internal transfers vs revenue & operating costs
     const isTransfer = tx.transactionType === 'TRANSFER';
@@ -577,10 +629,9 @@ export const buildLedgerReportData = async (filters = {}) => {
     }
 
     // Track Monthly and Yearly Cashflow
+    // Cash flow belongs to the month the money moved, not the month the rent was for.
     let mKey = '';
-    if (tx.periodMonth && /^\d{4}-\d{2}$/.test(tx.periodMonth)) {
-      mKey = tx.periodMonth;
-    } else if (tx.transactionDate) {
+    if (tx.transactionDate) {
       try {
         mKey = new Date(tx.transactionDate).toISOString().slice(0, 7);
       } catch {
@@ -634,7 +685,9 @@ export const buildLedgerReportData = async (filters = {}) => {
       periodMonth: tx.periodMonth || '-',
       voucherNo: tx.voucherNo,
       reference: tx.reference || '-',
-      narration: tx.narration,
+      narration: isTransfer && !isInflow && !isOutflow
+        ? `${tx.narration} (${formatGBP(tx.amount)} between own accounts)`
+        : tx.narration,
       transactionType: tx.transactionType,
       head: tx.head || tx.headId?.name || '',
       subHead: tx.subHead || tx.subHeadId?.name || '',
@@ -659,7 +712,7 @@ export const buildLedgerReportData = async (filters = {}) => {
     };
   });
 
-  const closingBalance = round2(runningBalance);
+  const closingBalance = isLiquidity ? accountClosingBalance : round2(runningBalance);
   const netCashMovement = round2(totalMoneyIn - totalMoneyOut);
 
   // Format date range label
@@ -671,6 +724,7 @@ export const buildLedgerReportData = async (filters = {}) => {
   } else if (periodEnd) {
     periodLabel = `Up to ${formatUKDate(periodEnd)}`;
   }
+  if (isLiquidity && entries.length < balanceAfter.size) periodLabel += ' (filtered rows)';
 
   return {
     companyId,
@@ -711,12 +765,109 @@ export const buildLedgerReportData = async (filters = {}) => {
   };
 };
 
+/** Report data for one tenant: rent charged, rent received and what is still owed. */
+const buildTenantReportData = async (base, requestedTenantId) => {
+  const { companyId, periodStart, periodEnd } = base;
+  const tenant = requestedTenantId && mongoose.Types.ObjectId.isValid(requestedTenantId)
+    ? await Tenant.findOne({ _id: requestedTenantId, companyId }).lean()
+    : await Tenant.findOne({ companyId, isActive: true }).lean();
+  if (!tenant && requestedTenantId) throw notFound('The selected tenant');
+
+  const ledger = tenant
+    ? await buildTenantLedger({ companyId, tenantId: tenant._id, periodStart, periodEnd })
+    : { entries: [], openingBalance: 0, closingBalance: 0, totalCharged: 0, totalReceived: 0 };
+
+  const entries = ledger.entries.map((row) => ({
+    _id: row._id,
+    date: row.date,
+    periodMonth: row.billingMonth || '-',
+    voucherNo: row.voucherNo,
+    reference: '-',
+    narration: row.detail,
+    transactionType: row.transactionType,
+    head: '',
+    subHead: '',
+    categoryName: row.categoryName,
+    categoryCode: '-',
+    categoryType: 'RENT',
+    propertyName: row.propertyName,
+    propertyPostcode: '',
+    unitName: row.unitName,
+    tenantName: tenant.fullName,
+    accountName: row.accountName,
+    counterAccountName: '-',
+    direction: row.received > 0 ? 'IN' : 'OUT',
+    amount: row.received || row.charged,
+    moneyIn: row.received,
+    moneyOut: row.charged,
+    interestComponent: 0,
+    principalComponent: 0,
+    feeComponent: 0,
+    runningBalance: row.runningBalance,
+    status: 'POSTED',
+  }));
+
+  const groupBy = (keyOf) => {
+    const groups = new Map();
+    for (const e of entries) {
+      const key = keyOf(e);
+      const g = groups.get(key) || { key, count: 0, moneyIn: 0, moneyOut: 0 };
+      g.count += 1;
+      g.moneyIn = round2(g.moneyIn + e.moneyIn);
+      g.moneyOut = round2(g.moneyOut + e.moneyOut);
+      groups.set(key, g);
+    }
+    return [...groups.values()];
+  };
+
+  return {
+    ...base,
+    reportTitle: tenant ? `Tenant Rent Ledger: ${tenant.fullName}` : 'Tenant Rent Ledger',
+    scopeDescription: tenant ? `Email: ${tenant.email || 'N/A'} · Phone: ${tenant.phone || 'N/A'}` : 'No tenants added yet',
+    periodLabel: periodStart || periodEnd
+      ? `${periodStart ? formatUKDate(periodStart) : 'Start'} – ${periodEnd ? formatUKDate(periodEnd) : 'Today'}`
+      : 'All Recorded History',
+    entityDetails: tenant,
+    isLiquidity: true, // has a brought-forward and a closing balance
+    isMortgage: false,
+    labels: { moneyIn: 'Rent received', moneyOut: 'Rent charged', closing: 'Balance owed' },
+    summary: {
+      transactionCount: entries.length,
+      openingBalance: ledger.openingBalance,
+      totalMoneyIn: ledger.totalReceived,
+      totalMoneyOut: ledger.totalCharged,
+      totalIncome: ledger.totalReceived,
+      totalOperatingExpenses: 0,
+      totalMortgageInterest: 0,
+      totalMortgagePrincipal: 0,
+      totalMortgageFees: 0,
+      netCashMovement: ledger.totalReceived,
+      closingBalance: ledger.closingBalance,
+    },
+    categoryBreakdown: groupBy((e) => e.categoryName).map((g) => ({
+      name: g.key, head: g.key, subHead: '', type: 'RENT', count: g.count,
+      total: round2(g.moneyIn + g.moneyOut), moneyIn: g.moneyIn, moneyOut: g.moneyOut,
+    })),
+    propertyBreakdown: [],
+    monthlyBreakdown: groupBy((e) => new Date(e.date).toISOString().slice(0, 7))
+      .sort((a, b) => a.key.localeCompare(b.key))
+      .map((g) => ({
+        month: g.key,
+        monthLabel: new Date(`${g.key}-01T00:00:00Z`).toLocaleString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }),
+        count: g.count, moneyIn: g.moneyIn, moneyOut: g.moneyOut, net: round2(g.moneyIn - g.moneyOut),
+      })),
+    yearlyBreakdown: [],
+    entries,
+  };
+};
+
 /**
  * Generate Real, High-Quality Corporate Excel (.xlsx) Report using ExcelJS
  * Designed to mirror the executive visual prestige and styling of the official PDF export.
  */
 export const generateExcelReport = async (reportData) => {
   const activeCompName = reportData.companyLegalName || reportData.companyName || 'PixxTechnologies UK Property Finance';
+  const labels = reportData.labels;
   const workbook = new ExcelJS.Workbook();
   workbook.creator = activeCompName;
   workbook.lastModifiedBy = `${activeCompName} Reporting Engine`;
@@ -871,7 +1022,7 @@ export const generateExcelReport = async (reportData) => {
 
   // Card 2: TOTAL RECEIPTS (IN) - Emerald Card
   summarySheet.mergeCells('C6:D6');
-  summarySheet.getCell('C6').value = 'TOTAL RECEIPTS (IN)';
+  summarySheet.getCell('C6').value = labels ? labels.moneyIn.toUpperCase() : 'TOTAL RECEIPTS (IN)';
   summarySheet.getCell('C6').font = { name: 'Segoe UI', size: 8.5, bold: true, color: { argb: 'FF065F46' } };
   summarySheet.getCell('C6').alignment = { vertical: 'middle', horizontal: 'center' };
 
@@ -882,7 +1033,7 @@ export const generateExcelReport = async (reportData) => {
   summarySheet.getCell('C7').alignment = { vertical: 'middle', horizontal: 'center' };
 
   summarySheet.mergeCells('C8:D8');
-  summarySheet.getCell('C8').value = 'Total Credited Inflows';
+  summarySheet.getCell('C8').value = labels ? 'Paid by the tenant' : 'Total Credited Inflows';
   summarySheet.getCell('C8').font = { name: 'Segoe UI', size: 7.5, italic: true, color: { argb: 'FF047857' } };
   summarySheet.getCell('C8').alignment = { vertical: 'middle', horizontal: 'center' };
 
@@ -890,7 +1041,7 @@ export const generateExcelReport = async (reportData) => {
 
   // Card 3: TOTAL PAYMENTS (OUT) - Rose Card
   summarySheet.mergeCells('E6:F6');
-  summarySheet.getCell('E6').value = 'TOTAL PAYMENTS (OUT)';
+  summarySheet.getCell('E6').value = labels ? labels.moneyOut.toUpperCase() : 'TOTAL PAYMENTS (OUT)';
   summarySheet.getCell('E6').font = { name: 'Segoe UI', size: 8.5, bold: true, color: { argb: 'FF9F1239' } };
   summarySheet.getCell('E6').alignment = { vertical: 'middle', horizontal: 'center' };
 
@@ -901,7 +1052,7 @@ export const generateExcelReport = async (reportData) => {
   summarySheet.getCell('E7').alignment = { vertical: 'middle', horizontal: 'center' };
 
   summarySheet.mergeCells('E8:F8');
-  summarySheet.getCell('E8').value = 'Total Debited Disbursements';
+  summarySheet.getCell('E8').value = labels ? 'Billed to the tenant' : 'Total Debited Disbursements';
   summarySheet.getCell('E8').font = { name: 'Segoe UI', size: 7.5, italic: true, color: { argb: 'FFBE123C' } };
   summarySheet.getCell('E8').alignment = { vertical: 'middle', horizontal: 'center' };
 
@@ -910,7 +1061,7 @@ export const generateExcelReport = async (reportData) => {
   // Card 4: CLOSING BALANCE (C/F) or NET CASH MOVEMENT - Indigo Card
   const isLiq = reportData.isLiquidity !== false;
   summarySheet.mergeCells('G6:H6');
-  summarySheet.getCell('G6').value = isLiq ? 'CLOSING BALANCE (C/F)' : 'NET CASH MOVEMENT';
+  summarySheet.getCell('G6').value = labels ? labels.closing.toUpperCase() : isLiq ? 'CLOSING BALANCE (C/F)' : 'NET CASH MOVEMENT';
   summarySheet.getCell('G6').font = { name: 'Segoe UI', size: 8.5, bold: true, color: { argb: 'FF3730A3' } };
   summarySheet.getCell('G6').alignment = { vertical: 'middle', horizontal: 'center' };
 
@@ -997,9 +1148,9 @@ export const generateExcelReport = async (reportData) => {
     summarySheet.mergeCells(`A${nextRow}:B${nextRow}`);
     summarySheet.getCell(`A${nextRow}`).value = 'Reporting Month';
     summarySheet.mergeCells(`C${nextRow}:D${nextRow}`);
-    summarySheet.getCell(`C${nextRow}`).value = 'Money In (£)';
+    summarySheet.getCell(`C${nextRow}`).value = labels ? `${labels.moneyIn} (£)` : 'Money In (£)';
     summarySheet.mergeCells(`E${nextRow}:F${nextRow}`);
-    summarySheet.getCell(`E${nextRow}`).value = 'Money Out (£)';
+    summarySheet.getCell(`E${nextRow}`).value = labels ? `${labels.moneyOut} (£)` : 'Money Out (£)';
     summarySheet.getCell(`G${nextRow}`).value = 'Net Movement (£)';
     summarySheet.getCell(`H${nextRow}`).value = 'Vouchers';
 
@@ -1379,8 +1530,8 @@ export const generateExcelReport = async (reportData) => {
     'Unit',
     'Tenant',
     'Account Head',
-    'Money In (£)',
-    'Money Out (£)',
+    labels ? `${labels.moneyIn} (£)` : 'Money In (£)',
+    labels ? `${labels.moneyOut} (£)` : 'Money Out (£)',
     'Running Balance (£)',
     'Status',
   ];
@@ -1532,10 +1683,11 @@ export const generateExcelReport = async (reportData) => {
 export const generatePdfReport = (reportData) => {
   const summary = reportData.summary;
   const title = reportData.reportTitle || 'Transaction ledger';
-  const balanceLabel = reportData.isLiquidity ? 'Closing balance' : 'Net cash movement';
+  const { moneyIn: inLabel, moneyOut: outLabel, closing: closingLabel } = reportData.labels || {};
+  const balanceLabel = closingLabel || (reportData.isLiquidity ? 'Closing balance' : 'Net cash movement');
   const balance = reportData.isLiquidity ? summary.closingBalance : summary.netCashMovement;
-  const moneyIn = { label: 'Money in', width: 86, align: 'right', tone: () => 'green' };
-  const moneyOut = { label: 'Money out', width: 86, align: 'right', tone: () => 'red' };
+  const moneyIn = { label: inLabel || 'Money in', width: 86, align: 'right', tone: () => 'green' };
+  const moneyOut = { label: outLabel || 'Money out', width: 86, align: 'right', tone: () => 'red' };
   const columns = [
     { label: 'Date', width: 78 },
     { label: 'Voucher', width: 96 },
@@ -1561,8 +1713,8 @@ export const generatePdfReport = (reportData) => {
       ].filter(Boolean),
       metrics: [
         { label: 'Opening balance', value: formatGBP(summary.openingBalance), tone: 'blue' },
-        { label: 'Money in', value: formatGBP(summary.totalMoneyIn), tone: 'green' },
-        { label: 'Money out', value: formatGBP(summary.totalMoneyOut), tone: 'red' },
+        { label: inLabel || 'Money in', value: formatGBP(summary.totalMoneyIn), tone: 'green' },
+        { label: outLabel || 'Money out', value: formatGBP(summary.totalMoneyOut), tone: 'red' },
         { label: balanceLabel, value: formatGBP(balance), tone: 'teal' },
       ],
       tables: [{

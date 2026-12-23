@@ -304,6 +304,27 @@ export const recordPayment = async (req, res) => {
       ? [{ title: receiptFilename || 'Rent Receipt', url: receiptUrl, docType: 'RENT_RECEIPT', uploadedAt: new Date() }]
       : [];
 
+    const paymentFields = {
+      companyId: req.companyId,
+      receiptRef,
+      paymentDate,
+      billingMonth: schedule.billingMonth,
+      tenantId: schedule.tenantId?._id || null,
+      propertyId: propId,
+      unitId: schedule.unitId?._id || null,
+      agreementId: schedule.agreementId || null,
+      scheduleId: schedule._id,
+      amount: numAmount,
+      receivingAccountId,
+      paymentMethod,
+      receiptUrl: receiptUrl.trim(),
+      receiptFilename: receiptFilename.trim(),
+      documents: resolvedDocs,
+      notes,
+    };
+    // Check the receipt before any money is posted, so a bad value cannot leave a half-saved payment.
+    await new RentPayment(paymentFields).validate();
+
     // 1. Post ledger transaction (IN = Cash inflow to receiving bank)
     const { transaction } = await postLedgerTransaction({
       companyId: req.companyId,
@@ -326,25 +347,7 @@ export const recordPayment = async (req, res) => {
     });
 
     // 2. Create RentPayment record
-    const payment = await RentPayment.create({
-      companyId: req.companyId,
-      receiptRef,
-      paymentDate,
-      billingMonth: schedule.billingMonth,
-      tenantId: schedule.tenantId?._id || null,
-      propertyId: propId,
-      unitId: schedule.unitId?._id || null,
-      agreementId: schedule.agreementId || null,
-      scheduleId: schedule._id,
-      amount: numAmount,
-      receivingAccountId,
-      paymentMethod,
-      transactionId: transaction._id,
-      receiptUrl: receiptUrl.trim(),
-      receiptFilename: receiptFilename.trim(),
-      documents: resolvedDocs,
-      notes,
-    });
+    const payment = await RentPayment.create({ ...paymentFields, transactionId: transaction._id });
 
     // 3. Update RentSchedule paid amount & status
     schedule.paidAmount = round2((schedule.paidAmount || 0) + numAmount);

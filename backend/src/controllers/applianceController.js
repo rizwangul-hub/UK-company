@@ -1,3 +1,4 @@
+import { escapeRegex } from '../utils/queryHelpers.js';
 import Appliance, { OFFICIAL_VALET_CHECKLISTS } from '../models/Appliance.js';
 import MaintenanceTask, { DEFAULT_MAINTENANCE_TASKS } from '../models/MaintenanceTask.js';
 import SupplierReceipt from '../models/SupplierReceipt.js';
@@ -197,7 +198,7 @@ export const getAppliances = async (req, res) => {
       filter.applianceType = applianceType;
     }
     if (supplier) {
-      filter.supplier = { $regex: supplier, $options: 'i' };
+      filter.supplier = { $regex: escapeRegex(supplier), $options: 'i' };
     }
     if (hasPlan === 'true') {
       filter['currysCareAndRepair.hasPlan'] = true;
@@ -209,12 +210,12 @@ export const getAppliances = async (req, res) => {
     }
     if (search) {
       filter.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { brand: { $regex: search, $options: 'i' } },
-        { modelNumber: { $regex: search, $options: 'i' } },
-        { serialNumber: { $regex: search, $options: 'i' } },
-        { itemCode: { $regex: search, $options: 'i' } },
-        { 'serviceAgreement.agreementReference': { $regex: search, $options: 'i' } },
+        { name: { $regex: escapeRegex(search), $options: 'i' } },
+        { brand: { $regex: escapeRegex(search), $options: 'i' } },
+        { modelNumber: { $regex: escapeRegex(search), $options: 'i' } },
+        { serialNumber: { $regex: escapeRegex(search), $options: 'i' } },
+        { itemCode: { $regex: escapeRegex(search), $options: 'i' } },
+        { 'serviceAgreement.agreementReference': { $regex: escapeRegex(search), $options: 'i' } },
       ];
     }
 

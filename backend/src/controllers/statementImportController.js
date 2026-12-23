@@ -1,3 +1,4 @@
+import { escapeRegex } from '../utils/queryHelpers.js';
 import multer from 'multer';
 import StatementImportBatch from '../models/StatementImportBatch.js';
 import StatementImportRow from '../models/StatementImportRow.js';
@@ -184,9 +185,9 @@ export const getBatchById = async (req, res) => {
     }
     if (search) {
       query.$or = [
-        { description: { $regex: search, $options: 'i' } },
-        { reference: { $regex: search, $options: 'i' } },
-        { suggestedPropertyName: { $regex: search, $options: 'i' } },
+        { description: { $regex: escapeRegex(search), $options: 'i' } },
+        { reference: { $regex: escapeRegex(search), $options: 'i' } },
+        { suggestedPropertyName: { $regex: escapeRegex(search), $options: 'i' } },
       ];
     }
 

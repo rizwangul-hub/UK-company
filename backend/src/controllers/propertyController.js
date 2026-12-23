@@ -1,3 +1,4 @@
+import { escapeRegex } from '../utils/queryHelpers.js';
 import Property from '../models/Property.js';
 import Unit from '../models/Unit.js';
 import Mortgage from '../models/Mortgage.js';
@@ -15,10 +16,10 @@ export const getProperties = async (req, res) => {
 
     if (search) {
       query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { postcode: { $regex: search, $options: 'i' } },
-        { city: { $regex: search, $options: 'i' } },
-        { addressLine1: { $regex: search, $options: 'i' } },
+        { name: { $regex: escapeRegex(search), $options: 'i' } },
+        { postcode: { $regex: escapeRegex(search), $options: 'i' } },
+        { city: { $regex: escapeRegex(search), $options: 'i' } },
+        { addressLine1: { $regex: escapeRegex(search), $options: 'i' } },
       ];
     }
     if (tenure) query.tenure = tenure;

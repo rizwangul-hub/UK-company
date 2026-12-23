@@ -1,6 +1,7 @@
 import Account from '../models/Account.js';
 import Transaction from '../models/Transaction.js';
-import { postLedgerTransaction, recalculateAccountBalance, round2 } from '../services/ledgerService.js';
+import { accountMovement, postLedgerTransaction, round2 } from '../services/ledgerService.js';
+import { endOfDayUtc } from '../utils/queryHelpers.js';
 import { apiSuccess, apiError } from '../utils/apiResponse.js';
 
 export const getAccounts = async (req, res) => {
@@ -41,7 +42,8 @@ export const createAccount = async (req, res) => {
     const accountData = {
       ...req.body,
       companyId: req.companyId,
-      currentBalance: req.body.openingBalance || 0,
+      openingBalance: round2(Number(req.body.openingBalance) || 0),
+      currentBalance: round2(Number(req.body.openingBalance) || 0),
     };
     const account = await Account.create(accountData);
     return apiSuccess(res, account, 'Account created successfully', 201);
@@ -63,11 +65,30 @@ export const updateAccount = async (req, res) => {
     if (req.body.notes !== undefined) existing.notes = req.body.notes;
     if (req.body.isActive !== undefined) existing.isActive = Boolean(req.body.isActive);
 
-    if (req.body.currentBalance !== undefined && req.body.currentBalance !== '') {
-      existing.currentBalance = round2(Number(req.body.currentBalance));
-    }
-    if (req.body.openingBalance !== undefined && req.body.openingBalance !== '') {
-      existing.openingBalance = round2(Number(req.body.openingBalance));
+    // Keep "opening balance + transactions = current balance" true, whichever figure was typed in,
+    // so the account, its statement and the ledger reports always agree.
+    const given = (value) => value !== undefined && value !== '' && Number.isFinite(Number(value));
+    const newCurrent = given(req.body.currentBalance) ? round2(Number(req.body.currentBalance)) : existing.currentBalance;
+    const newOpening = given(req.body.openingBalance) ? round2(Number(req.body.openingBalance)) : existing.openingBalance;
+    const currentChanged = newCurrent !== round2(existing.currentBalance);
+    const openingChanged = newOpening !== round2(existing.openingBalance);
+    if (currentChanged || openingChanged) {
+      const transactions = await Transaction.find({
+        companyId: req.companyId,
+        status: 'POSTED',
+        isDeleted: { $ne: true },
+        $or: [{ accountId: existing._id }, { counterAccountId: existing._id }],
+      })
+        .select('accountId counterAccountId direction amount')
+        .lean();
+      const movement = transactions.reduce((sum, tx) => sum + accountMovement(tx, existing._id), 0);
+      if (currentChanged) {
+        existing.currentBalance = newCurrent;
+        existing.openingBalance = round2(newCurrent - movement);
+      } else {
+        existing.openingBalance = newOpening;
+        existing.currentBalance = round2(newOpening + movement);
+      }
     }
 
     await existing.save();
@@ -93,7 +114,7 @@ export const getAccountStatement = async (req, res) => {
     if (startDate || endDate) {
       query.transactionDate = {};
       if (startDate) query.transactionDate.$gte = new Date(startDate);
-      if (endDate) query.transactionDate.$lte = new Date(endDate);
+      if (endDate) query.transactionDate.$lte = endOfDayUtc(endDate);
     }
 
     const txns = await Transaction.find(query)
@@ -103,10 +124,17 @@ export const getAccountStatement = async (req, res) => {
       .lean();
 
     // Compute running balance
-    let runningBalance = round2(account.openingBalance || 0);
+    let openingBalance = account.openingBalance || 0;
+    if (startDate) {
+      const priorTxns = await Transaction.find({ ...query, transactionDate: { $lt: new Date(startDate) } })
+        .select('accountId counterAccountId direction amount')
+        .lean();
+      openingBalance += priorTxns.reduce((sum, tx) => sum + accountMovement(tx, id), 0);
+    }
+    openingBalance = round2(openingBalance);
+    let runningBalance = openingBalance;
     const statementRows = txns.map((tx) => {
-      const isPrimary = tx.accountId.toString() === id.toString();
-      const isDeposit = isPrimary ? tx.direction === 'IN' : true; // Counter in transfer is always deposit
+      const isDeposit = accountMovement(tx, id) > 0;
       const amount = tx.amount;
 
       if (isDeposit) {
@@ -127,7 +155,7 @@ export const getAccountStatement = async (req, res) => {
     return apiSuccess(res, {
       account,
       statement: statementRows.reverse(), // latest first
-      openingBalance: account.openingBalance,
+      openingBalance,
       closingBalance: runningBalance,
     });
   } catch (error) {
