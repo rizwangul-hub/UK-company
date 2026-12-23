@@ -589,6 +589,39 @@ async function reportErrorMessage(blob) {
   }
 }
 
+async function agentMutation(request) {
+  const res = await request;
+  clearApiCache();
+  return res.data;
+}
+
+// --------------------------------------------------------------------------
+// Agents API (not cached: figures change with every payment and expense)
+// --------------------------------------------------------------------------
+export const agentsAPI = {
+  getAll: async () => (await api.get('/agents')).data,
+  create: (data) => agentMutation(api.post('/agents', data)),
+  update: (id, data) => agentMutation(api.put(`/agents/${id}`, data)),
+  setArchived: (id, archived) => agentMutation(api.post(`/agents/${id}/${archived ? 'archive' : 'restore'}`)),
+  getSettlements: async (params) => (await api.get('/agents/settlements', { params })).data,
+  updateSettlement: (id, data) => agentMutation(api.put(`/agents/settlements/${id}`, data)),
+  addPayment: (id, data) => agentMutation(api.post(`/agents/settlements/${id}/payments`, data)),
+  deletePayment: (id, paymentId) => agentMutation(api.delete(`/agents/settlements/${id}/payments/${paymentId}`)),
+  getExpenses: async (params) => (await api.get('/agents/expenses', { params })).data,
+  createExpense: (formData) => agentMutation(api.post('/agents/expenses', formData, { headers: { 'Content-Type': 'multipart/form-data' } })),
+  setExpenseStatus: (id, status) => agentMutation(api.patch(`/agents/expenses/${id}/status`, { status })),
+  deleteExpense: (id) => agentMutation(api.delete(`/agents/expenses/${id}`)),
+  downloadReport: (agent, format) => {
+    const ext = format === 'pdf' ? 'pdf' : 'xlsx';
+    const name = agent.fullName.replace(/[^a-z0-9]+/gi, '_');
+    return downloadReportFile(
+      api.get(`/agents/${agent._id}/report/${format}`, { responseType: 'blob' }),
+      `Agent_Report_${name}_${new Date().toISOString().slice(0, 10)}.${ext}`,
+      ext
+    );
+  },
+};
+
 async function downloadReportFile(request, filename, format) {
   const label = format === 'pdf' ? 'PDF' : 'Excel';
   let response;

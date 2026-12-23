@@ -1,3 +1,4 @@
+import Agent from '../models/Agent.js';
 import Property from '../models/Property.js';
 import RentPayment from '../models/RentPayment.js';
 import RentSchedule from '../models/RentSchedule.js';
@@ -14,8 +15,8 @@ import { round2 } from './ledgerService.js';
  *  - Total rent due / received: RentSchedules up to and including `endMonth`.
  */
 
-// Management fee shown in the "M. Fee" column, per property with rent.
-// Kept at the value the statement has always printed; change here if it differs.
+// Management fee shown in the "M. Fee" column, per property with rent, when the
+// property has no linked agent (or the agent's monthly amount is not set).
 export const LANDLORD_MANAGEMENT_FEE = -50;
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -76,7 +77,7 @@ export async function buildLandlordStatementData(companyIds, { endMonth } = {}) 
   const period = resolveStatementMonths(endMonth);
   const [m1, m2, m3] = period.months;
 
-  const [properties, payments, schedules] = await Promise.all([
+  const [properties, payments, schedules, agents] = await Promise.all([
     Property.find({ companyId: { $in: ids }, isActive: true }).sort({ createdAt: 1, _id: 1 }).lean(),
     RentPayment.find({
       companyId: { $in: ids },
@@ -89,7 +90,13 @@ export async function buildLandlordStatementData(companyIds, { endMonth } = {}) 
     RentSchedule.find({ companyId: { $in: ids }, billingMonth: { $lte: m3 } })
       .select('propertyId expectedAmount paidAmount')
       .lean(),
+    Agent.find({ companyId: { $in: ids }, isArchived: false }).select('properties').lean(),
   ]);
+
+  // propertyId -> agent's monthly amount
+  const agentAmounts = new Map(
+    agents.flatMap((a) => a.properties.map((p) => [String(p.propertyId), p.monthlyAmount]))
+  );
 
   // propertyId -> month -> { amt, lastDate }
   const paid = new Map();
@@ -130,7 +137,7 @@ export async function buildLandlordStatementData(companyIds, { endMonth } = {}) 
       no: list.length + 1,
       name: p.name || `Property ${list.length + 1}`,
       rent,
-      mFee: rent > 0 ? LANDLORD_MANAGEMENT_FEE : 0,
+      mFee: rent > 0 ? -(agentAmounts.get(key) || -LANDLORD_MANAGEMENT_FEE) : 0,
       dueDate: '1st',
       type: prettyType(p.propertyType),
       status,

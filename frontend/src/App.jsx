@@ -19,6 +19,7 @@ import { GroupPortfolioDashboard } from './pages/GroupPortfolioDashboard.jsx';
 import { RecycleBinPage } from './pages/RecycleBinPage.jsx';
 import { StatementImportPage } from './pages/StatementImportPage.jsx';
 import { ProfitLossPage } from './pages/ProfitLossPage.jsx';
+import { AgentsPage } from './pages/AgentsPage.jsx';
 import { PixxAIAssistantPage } from './pages/PixxAIAssistantPage.jsx';
 import { authAPI, clearApiCache } from './services/api.js';
 import { isRequestCanceled } from './utils/requestErrors.js';
@@ -377,6 +378,7 @@ export function App() {
           {currentView === 'properties' && <PropertiesPage selectedCompany={selectedCompany} />}
           {currentView === 'appliances' && <AppliancesPage selectedCompany={selectedCompany} />}
           {currentView === 'tenants' && <TenantsPage selectedCompany={selectedCompany} />}
+          {currentView === 'agents' && <AgentsPage selectedCompany={selectedCompany} />}
           {currentView === 'rent' && <RentManagerPage selectedCompany={selectedCompany} />}
           {currentView === 'mortgages' && <MortgagesPage selectedCompany={selectedCompany} />}
           {currentView === 'accounts' && <AccountsPage selectedCompany={selectedCompany} />}
@@ -395,6 +397,7 @@ export function App() {
             'properties',
             'appliances',
             'tenants',
+            'agents',
             'rent',
             'mortgages',
             'accounts',

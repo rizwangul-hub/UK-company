@@ -195,7 +195,7 @@ html.light .login-screen button.bg-gradient-to-br.text-white { color: #fff !impo
 .hub-company-card h3 { font-size: 15px !important; }
 .workspace-sidebar { min-height: 0; }
 .workspace-brand, .workspace-company, .workspace-company-header, .workspace-nav-search, .workspace-sidebar-bottom { flex-shrink: 0; }
-.workspace-nav-group button { font-size: 14.5px; min-height: 44px; gap: 12px; }
+.workspace-nav-group button { font-size: 14.5px; min-height: 41px; gap: 12px; }
 .workspace-company small { font-size: 9px; }
 .workspace-page-intro p, .hub-intro p { font-size: 12px; }
 .workspace-topbar { padding-top: env(safe-area-inset-top, 0px); }
@@ -234,3 +234,7 @@ html.light .login-screen button.bg-gradient-to-br.text-white { color: #fff !impo
 .workspace-footer { padding-bottom: 92px; }
 @media (max-width: 767px) { .assistant-fab { right: 14px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); } .assistant-fab-label { display: none; } }
 @media print { .assistant-fab { display: none; } }
+
+/* Agents dialogs render outside .workspace-content, so repeat the primary button colours */
+.agents-dialog button[type="submit"] { background-color: #087f73; }
+html.light .agents-dialog button[type="submit"].text-white { color: #fff !important; }

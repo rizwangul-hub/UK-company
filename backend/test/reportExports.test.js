@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
+import Agent from '../src/models/Agent.js';
 import Property from '../src/models/Property.js';
+import RentPayment from '../src/models/RentPayment.js';
+import RentSchedule from '../src/models/RentSchedule.js';
 import {
   formatUKDate,
   formatGBP,
@@ -243,12 +246,14 @@ test('REPORT SERVICE: Empty ledger PDF keeps its footer on the report page', asy
 });
 
 test('REPORT SERVICE: Empty landlord export stays scoped and has zero totals', async (t) => {
-  const find = t.mock.method(Property, 'find', () => ({ lean: async () => [] }));
+  const emptyQuery = { sort() { return this; }, select() { return this; }, lean: async () => [] };
+  const find = t.mock.method(Property, 'find', () => emptyQuery);
+  for (const Model of [Agent, RentPayment, RentSchedule]) t.mock.method(Model, 'find', () => emptyQuery);
   const buffer = await generateLandlordRentStatementExcel('homewards');
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(buffer);
 
-  assert.deepEqual(find.mock.calls[0].arguments, [{ companyId: 'homewards', isActive: true }]);
+  assert.deepEqual(find.mock.calls[0].arguments, [{ companyId: { $in: ['homewards'] }, isActive: true }]);
   const rent = workbook.getWorksheet('Rent Income Report');
   const portfolio = workbook.getWorksheet('Portfolio Summary');
   assert.match(rent.getCell('A1').value, /Homewards/);

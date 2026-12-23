@@ -23,6 +23,7 @@ import propertyChargeRoutes from './routes/propertyChargeRoutes.js';
 import statementImportRoutes from './routes/statementImportRoutes.js';
 import profitLossRoutes from './routes/profitLossRoutes.js';
 import aiRoutes from './routes/aiRoutes.js';
+import agentRoutes from './routes/agentRoutes.js';
 
 // Configure UK Cloudinary if credentials are present in UK .env
 configureCloudinary();
@@ -222,6 +223,7 @@ app.use('/api/mortgages', mortgageRoutes);
 app.use('/api/accounts', accountRoutes);
 app.use('/api/ledger', ledgerRoutes);
 app.use('/api/appliances', applianceRoutes);
+app.use('/api/agents', agentRoutes);
 app.use('/api/compliance', complianceRoutes);
 app.use('/api/property-charges', propertyChargeRoutes);
 app.use('/api/statement-import', statementImportRoutes);
