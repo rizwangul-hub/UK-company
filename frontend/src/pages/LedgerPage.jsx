@@ -1271,7 +1271,7 @@ export function LedgerPage({ selectedCompany }) {
                   {formatGBP(summary.totalDebit)}
                 </div>
                 <div className="text-[11px] text-slate-400 mt-1 font-medium">
-                  Period additions
+                  {ledgerData.isLiquidity ? 'Money in' : ledgerType === 'TENANT' ? 'Rent charged' : ledgerType === 'MORTGAGE' ? 'Interest paid' : 'Money paid out'}
                 </div>
               </div>
 
@@ -1297,7 +1297,7 @@ export function LedgerPage({ selectedCompany }) {
                   {formatGBP(summary.totalCredit)}
                 </div>
                 <div className="text-[11px] text-slate-400 mt-1 font-medium">
-                  Period deductions
+                  {ledgerData.isLiquidity ? 'Money out' : ledgerType === 'TENANT' ? 'Rent received' : ledgerType === 'MORTGAGE' ? 'Capital repaid' : 'Money received'}
                 </div>
               </div>
 

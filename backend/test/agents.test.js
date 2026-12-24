@@ -5,12 +5,16 @@ import Agent from '../src/models/Agent.js';
 import Property from '../src/models/Property.js';
 import RentPayment from '../src/models/RentPayment.js';
 import RentSchedule from '../src/models/RentSchedule.js';
+import Category from '../src/models/Category.js';
+import TenancyAgreement from '../src/models/TenancyAgreement.js';
+import Transaction from '../src/models/Transaction.js';
+import Unit from '../src/models/Unit.js';
 import { missingSettlementOps, monthsBetween, summariseSettlement, sumTotals } from '../src/services/agentService.js';
 import { agentReportExcel, agentReportPdf } from '../src/services/agentReportService.js';
 import { buildLandlordStatementData } from '../src/services/landlordStatementService.js';
 
 const settlement = (extra = {}) => ({ expectedAmount: 1000, dueDate: new Date('2026-12-01'), payments: [], ...extra });
-const chain = (rows) => ({ sort() { return this; }, select() { return this; }, lean: async () => rows });
+const chain = (rows) => ({ populate() { return this; }, sort() { return this; }, select() { return this; }, lean: async () => rows });
 
 test('AGENTS: settlement deducts approved expenses and tracks payment status', () => {
   assert.deepEqual(summariseSettlement(settlement(), 0, '2026-12-01').status, 'PENDING');
@@ -38,6 +42,9 @@ test('AGENTS: landlord statement uses the agent amount as fee, otherwise £50', 
   t.mock.method(Property, 'find', () => chain([property('p1', 1000), property('p2', 1000), property('p3', 0)]));
   t.mock.method(RentPayment, 'find', () => chain([]));
   t.mock.method(RentSchedule, 'find', () => chain([]));
+  for (const model of [TenancyAgreement, Transaction, Unit]) t.mock.method(model, 'find', () => chain([]));
+  t.mock.method(RentPayment, 'distinct', async () => []);
+  t.mock.method(Category, 'distinct', async () => []);
   t.mock.method(Agent, 'find', () => chain([{ properties: [{ propertyId: 'p1', monthlyAmount: 75 }] }]));
   const { byCompany } = await buildLandlordStatementData('old-street', { endMonth: '2026-12' });
   assert.deepEqual(byCompany.get('old-street').map((r) => r.mFee), [-75, -50, 0]);

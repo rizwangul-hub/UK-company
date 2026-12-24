@@ -22,6 +22,56 @@ import { tenantsAPI, tenanciesAPI, propertiesAPI, getApiCache } from '../service
 import { ModalPortal } from '../components/ModalPortal.jsx';
 import { TenantDocumentSection } from '../components/TenantDocumentSection.jsx';
 
+const EMPTY_RENT_ACCOUNT = { accountStartDate: '', openingBalance: '', agentCommission: '' };
+
+/** Lease boxes that drive the tenant's statement of account. */
+function RentAccountFields({ form, onChange }) {
+  const box = 'w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-slate-100 focus:outline-none';
+  return (
+    <div className="p-3 rounded-xl border border-slate-800 space-y-3">
+      <div className="text-slate-300 font-bold">Statement of account (optional)</div>
+      <div className="grid grid-cols-2 gap-3">
+        <label className="block text-slate-300 font-medium">
+          <span className="block mb-1">Account start date</span>
+          <input
+            type="date"
+            required={Number(form.openingBalance) !== 0}
+            value={form.accountStartDate}
+            onChange={(e) => onChange({ accountStartDate: e.target.value })}
+            className={box}
+          />
+        </label>
+        <label className="block text-slate-300 font-medium">
+          <span className="block mb-1">Already owed on that date (£)</span>
+          <input
+            type="number"
+            step="0.01"
+            placeholder="0.00"
+            value={form.openingBalance}
+            onChange={(e) => onChange({ openingBalance: e.target.value })}
+            className={box}
+          />
+        </label>
+      </div>
+      <label className="block text-slate-300 font-medium">
+        <span className="block mb-1">Monthly commission kept by the agent (£)</span>
+        <input
+          type="number"
+          min="0"
+          step="0.01"
+          placeholder="0.00"
+          value={form.agentCommission}
+          onChange={(e) => onChange({ agentCommission: e.target.value })}
+          className={box}
+        />
+      </label>
+      <p className="text-slate-400">
+        Enter the full rent above. Example: rent £1,200, agent keeps £50, bank receives £1,150.
+      </p>
+    </div>
+  );
+}
+
 export function TenantsPage({ selectedCompany }) {
   const [activeTab, setActiveTab] = useState('agreements'); // 'agreements' | 'directory'
 
@@ -81,6 +131,7 @@ export function TenantsPage({ selectedCompany }) {
     rentAmount: '',
     rentDueDay: '1',
     depositAmount: '',
+    ...EMPTY_RENT_ACCOUNT,
   });
 
   // Edit Tenancy Modal
@@ -95,6 +146,8 @@ export function TenantsPage({ selectedCompany }) {
     rentDueDay: '1',
     status: 'ACTIVE',
     leaseType: 'AST',
+    unitId: '',
+    ...EMPTY_RENT_ACCOUNT,
   });
 
   const loadData = async (force = false) => {
@@ -246,6 +299,10 @@ export function TenantsPage({ selectedCompany }) {
       rentDueDay: String(t.rentDueDay || '1'),
       status: t.status || 'ACTIVE',
       leaseType: t.leaseType || 'AST',
+      unitId: t.unitId?._id || t.unitId || '',
+      accountStartDate: t.accountStartDate ? new Date(t.accountStartDate).toISOString().slice(0, 10) : '',
+      openingBalance: t.openingBalance ? String(t.openingBalance) : '',
+      agentCommission: t.agentCommission ? String(t.agentCommission) : '',
     });
   };
 
@@ -271,6 +328,7 @@ export function TenantsPage({ selectedCompany }) {
     }
   };
 
+  const editPropertyUnits = properties.find((p) => p._id === (editingTenancy?.propertyId?._id || editingTenancy?.propertyId))?.units || [];
   const selectedPropertyUnits = properties.find((p) => p._id === tenancyForm.propertyId)?.units || [];
 
   return (
@@ -1101,6 +1159,8 @@ export function TenantsPage({ selectedCompany }) {
                 </div>
               </div>
 
+              <RentAccountFields form={tenancyForm} onChange={(change) => setTenancyForm({ ...tenancyForm, ...change })} />
+
               <div className="pt-3 border-t border-slate-800 flex items-center justify-end gap-2">
                 <button
                   type="button"
@@ -1358,6 +1418,24 @@ export function TenantsPage({ selectedCompany }) {
                   />
                 </div>
               </div>
+
+              {editPropertyUnits.length > 0 && (
+                <div>
+                  <label className="block text-slate-300 font-medium mb-1">Lettable Unit</label>
+                  <select
+                    value={editTenancyForm.unitId}
+                    onChange={(e) => setEditTenancyForm({ ...editTenancyForm, unitId: e.target.value })}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-slate-100 focus:outline-none cursor-pointer"
+                  >
+                    <option value="">-- Whole property --</option>
+                    {editPropertyUnits.map((u) => (
+                      <option key={u._id} value={u._id}>{u.unitName}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <RentAccountFields form={editTenancyForm} onChange={(change) => setEditTenancyForm({ ...editTenancyForm, ...change })} />
 
               <div>
                 <label className="block text-slate-300 font-medium mb-1">Lease Legal Type</label>

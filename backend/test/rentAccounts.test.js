@@ -1,0 +1,59 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { composeRentAccounts, findLeaseForReceipt, runRentAccounts } from '../src/services/rentAccountService.js';
+
+const building = { _id: 'p', name: '127 Southend Road' };
+const shop = { _id: 'shop', unitName: 'Shop' };
+const flat = { _id: 'flat', unitName: 'Flat' };
+const lease = (extra) => ({ _id: 'l1', tenantId: 't1', propertyId: building, unitId: shop, startDate: '2024-01-04', status: 'ACTIVE', rentAmount: 1666.67, rentDueDay: 8, ...extra });
+const receipt = (transactionDate, amount, unitId = shop) => ({ _id: `${transactionDate}-${amount}`, transactionDate, amount, propertyId: building, unitId, voucherNo: 'V' });
+const run = (leases, transactions, extra = {}) => composeRentAccounts({
+  leases, transactions, schedules: [], payments: [], unitCounts: new Map([['p', 2]]), now: new Date('2026-12-24'), ...extra,
+});
+
+test('RENT ACCOUNT: bank rent reproduces the Holdings statement of account to the penny', () => {
+  const paid = [['2025-12-31', 1660], ['2026-01-05', 200], ['2026-01-12', 200], ['2026-01-19', 200], ['2026-01-27', 1660], ['2026-02-16', 200],
+    ['2026-02-24', 1500], ['2026-03-05', 160], ['2026-03-16', 1000], ['2026-04-07', 660], ['2026-04-29', 1660], ['2026-06-01', 1200.01], ['2026-06-12', 460],
+    ['2026-07-01', 1000], ['2026-09-01', 2000], ['2026-10-01', 1000], ['2026-11-02', 1000], ['2026-11-16', 1705.89], ['2026-11-23', 300],
+    ['2026-11-30', 700], ['2026-12-01', 348.43], ['2026-12-14', 1000]];
+  const { accounts } = run([lease({ accountStartDate: '2025-12-24', openingBalance: 3599.17 })], paid.map(([d, a]) => receipt(d, a)));
+  const ledger = runRentAccounts(accounts);
+  assert.equal(ledger.openingBalance, 3599.17);
+  assert.equal(ledger.totalCharged, 20000.04);
+  assert.equal(ledger.totalReceived, 19814.33);
+  assert.equal(ledger.closingBalance, 3784.88);
+  const autumn = runRentAccounts(accounts, { periodStart: new Date('2026-09-01'), periodEnd: new Date('2026-09-30') });
+  assert.deepEqual([autumn.openingBalance, autumn.closingBalance], [5172.52, 4839.19]);
+});
+
+test('RENT ACCOUNT: rent goes only to the lease of its own unit; anything else is reported, not guessed', () => {
+  const { accounts, unlinked } = run([lease()], [receipt('2026-11-02', 1000), receipt('2026-11-10', 1150, flat), receipt('2026-11-11', 10, null)]);
+  assert.equal(runRentAccounts(accounts).totalReceived, 1000);
+  assert.deepEqual(unlinked.map((t) => t.amount), [1150, 10]);
+  const before = lease({ _id: 'a', endDate: '2026-05-31', status: 'EXPIRED' });
+  const after = lease({ _id: 'b', startDate: '2026-06-01' });
+  assert.equal(findLeaseForReceipt(receipt('2026-05-01', 1), [before, after], 2)._id, 'a');
+  assert.equal(findLeaseForReceipt(receipt('2026-07-01', 1), [before, after], 2)._id, 'b');
+});
+
+test('RENT ACCOUNT: agent commission explains the gap between the rent and the bank receipt', () => {
+  const { accounts } = run([lease({ unitId: flat, rentAmount: 1200, rentDueDay: 1, agentCommission: 50 })],
+    [receipt('2026-11-10', 1150, flat), receipt('2026-12-10', 800, flat)]);
+  const ledger = runRentAccounts(accounts);
+  assert.deepEqual([ledger.totalCharged, ledger.totalReceived, ledger.totalCommission, ledger.closingBalance], [2400, 2050, 100, 350]);
+});
+
+test('RENT ACCOUNT: months already billed and receipts already recorded are not counted twice', () => {
+  const tx = receipt('2026-12-02', 1666.67);
+  const { accounts, unlinked } = run([lease()], [tx], {
+    schedules: [{ tenantId: 't1', agreementId: 'l1', propertyId: building, unitId: shop, billingMonth: '2026-12', dueDate: '2026-12-01', expectedAmount: 1666.67 }],
+    payments: [{ _id: 'pay1', tenantId: 't1', agreementId: 'l1', propertyId: building, unitId: shop, transactionId: tx._id, billingMonth: '2026-12', paymentDate: '2026-12-02', amount: 1666.67 }],
+  });
+  const ledger = runRentAccounts(accounts);
+  assert.deepEqual([ledger.entries.length, ledger.closingBalance, unlinked.length], [2, 0, 0]);
+});
+
+test('RENT ACCOUNT: a new lease on the unit stops the rent of the old one', () => {
+  const { accounts } = run([lease({ _id: 'a', rentDueDay: 1, accountStartDate: '2026-09-01' }), lease({ _id: 'b', tenantId: 't2', rentDueDay: 1, startDate: '2026-11-01', accountStartDate: '2026-11-01' })], []);
+  assert.deepEqual(accounts.map((a) => a.rows.map((r) => r.billingMonth)), [['2026-09', '2026-10'], ['2026-11', '2026-12']]);
+});

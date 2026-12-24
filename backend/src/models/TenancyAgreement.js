@@ -90,6 +90,21 @@ const tenancyAgreementSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    // Statement of account: the balance the tenant already owed on the day this account starts.
+    accountStartDate: {
+      type: Date,
+      default: null,
+    },
+    openingBalance: {
+      type: Number,
+      default: 0,
+    },
+    // Part of the monthly rent the letting agent keeps before paying the company.
+    agentCommission: {
+      type: Number,
+      default: 0,
+      min: [0, 'Agent commission cannot be negative'],
+    },
     remindersTriggered: {
       type: [String],
       default: [],

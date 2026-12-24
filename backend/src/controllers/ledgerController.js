@@ -10,6 +10,7 @@ import RentPayment from '../models/RentPayment.js';
 import Mortgage from '../models/Mortgage.js';
 import MortgagePayment from '../models/MortgagePayment.js';
 import Unit from '../models/Unit.js';
+import TenancyAgreement from '../models/TenancyAgreement.js';
 import {
   postLedgerTransaction,
   deleteLedgerTransaction,
@@ -32,7 +33,8 @@ import {
   applyBackfill,
 } from '../services/categoryBackfillService.js';
 import { escapeRegex, endOfDayUtc } from '../utils/queryHelpers.js';
-import { buildTenantLedger, rentTransactionCondition } from '../services/ledgerScopes.js';
+import { rentTransactionCondition, ledgerSides, unitTransactionCondition } from '../services/ledgerScopes.js';
+import { buildAllTenantsLedger, buildTenantLedger } from '../services/rentAccountService.js';
 import { apiSuccess, apiError } from '../utils/apiResponse.js';
 import cloudinary, { isCloudinaryConfigured, CLOUDINARY_FOLDER } from '../config/cloudinary.js';
 
@@ -216,12 +218,26 @@ export const getLedgerEntities = async (req, res) => {
       };
     });
 
-    const tenantEntities = tenants.map((t) => ({
-      id: t._id,
-      name: t.fullName,
-      type: 'TENANT',
-      subtext: `Email: ${t.email || 'N/A'} · Phone: ${t.phone || 'N/A'}`,
-    }));
+    const leases = await TenancyAgreement.find({ companyId: req.companyId })
+      .select('tenantId propertyId unitId')
+      .populate('propertyId', 'name')
+      .populate('unitId', 'unitName')
+      .lean();
+    const leaseholds = new Map();
+    for (const lease of leases) {
+      const key = String(lease.tenantId);
+      const place = lease.unitId?.unitName || lease.propertyId?.name;
+      if (place) leaseholds.set(key, (leaseholds.get(key) || new Set()).add(place));
+    }
+    const tenantEntities = [
+      { id: 'ALL_TENANTS', name: '★ All Tenants', type: 'TENANT', subtext: 'Rent due, received and still owed' },
+      ...tenants.map((t) => ({
+        id: t._id,
+        name: t.fullName,
+        type: 'TENANT',
+        subtext: [...(leaseholds.get(String(t._id)) || [])].join(', ') || 'No lease added',
+      })),
+    ];
 
     const mortgageEntities = mortgages.map((m) => ({
       id: m._id,
@@ -504,7 +520,7 @@ export const queryEntityLedger = async (req, res) => {
         };
 
         if (unit) {
-          txQuery.unitId = unit._id;
+          txQuery.$and = [await unitTransactionCondition(req.companyId, unit)];
         } else {
           txQuery.propertyId = effectivePropId;
         }
@@ -528,8 +544,7 @@ export const queryEntityLedger = async (req, res) => {
         let netCashFlow = 0;
         entries = txns.map((tx) => {
           const isIncome = tx.direction === 'IN' || tx.transactionType === 'INCOME';
-          const debit = isIncome ? tx.amount : 0;
-          const credit = !isIncome ? tx.amount : 0;
+          const { debit, credit } = ledgerSides(tx.amount, isIncome);
 
           netCashFlow = round2(netCashFlow + (isIncome ? tx.amount : -tx.amount));
           totalDebit += debit;
@@ -544,8 +559,8 @@ export const queryEntityLedger = async (req, res) => {
             detail: tx.narration,
             transactionType: tx.transactionType,
             categoryName: tx.categoryId?.name || tx.transactionType,
-            drAccount: tx.accountId?.name || 'Account',
-            crAccount: isIncome ? 'Rental Revenue' : (tx.categoryId?.name || 'Disbursement'),
+            drAccount: isIncome ? (tx.accountId?.name || 'Account') : (tx.categoryId?.name || 'Disbursement'),
+            crAccount: isIncome ? 'Rental Revenue' : (tx.accountId?.name || 'Account'),
             propertyName: prop.name,
             unitName: tx.unitId?.unitName || (unit ? unit.unitName : ''),
             unitType: rowUnitType,
@@ -569,27 +584,27 @@ export const queryEntityLedger = async (req, res) => {
       if (entityId && mongoose.Types.ObjectId.isValid(entityId)) {
         tenant = await Tenant.findOne({ _id: entityId, companyId: req.companyId }).lean();
       }
-      if (!tenant) {
+      const allTenants = entityId === 'ALL_TENANTS';
+      if (!tenant && !allTenants) {
         tenant = await Tenant.findOne({ companyId: req.companyId, isActive: true }).lean();
       }
 
-      if (!tenant) {
+      if (!tenant && !allTenants) {
         ledgerTitle = 'Tenant Rental Ledger';
         entitySubtext = 'No tenants added yet for this company. Add tenants in Tenants & Leases.';
         entries = [];
         openingBalance = 0;
         closingBalance = 0;
       } else {
-        const effectiveTenantId = tenant._id;
-        ledgerTitle = `Tenant Rental Ledger: ${tenant.fullName}`;
-        entitySubtext = `Email: ${tenant.email || 'N/A'} · Phone: ${tenant.phone || 'N/A'}`;
+        ledgerTitle = allTenants ? 'All Tenants: Rent Accounts' : `Statement of Account: ${tenant.fullName}`;
+        entitySubtext = allTenants
+          ? 'Rent due, rent received and the balance each tenant still owes'
+          : `Email: ${tenant.email || 'N/A'} · Phone: ${tenant.phone || 'N/A'}`;
 
-        const tenantLedger = await buildTenantLedger({
-          companyId: req.companyId,
-          tenantId: effectiveTenantId,
-          periodStart,
-          periodEnd,
-        });
+        const period = { companyId: req.companyId, periodStart, periodEnd };
+        const tenantLedger = allTenants
+          ? await buildAllTenantsLedger(period)
+          : await buildTenantLedger({ ...period, tenantId: tenant._id });
         entries = tenantLedger.entries.map((row) => ({
           _id: row._id,
           date: row.date,
@@ -599,6 +614,8 @@ export const queryEntityLedger = async (req, res) => {
           categoryName: row.categoryName,
           drAccount: row.charged > 0 ? 'Tenant Receivable' : row.accountName,
           crAccount: row.charged > 0 ? 'Rental Revenue' : 'Tenant Receivable Cleared',
+          propertyName: row.propertyName === '-' ? '' : row.propertyName,
+          unitName: row.unitName === '-' ? '' : row.unitName,
           debit: row.charged,
           credit: row.received,
           amount: row.charged || row.received,
@@ -879,13 +896,14 @@ export const queryEntityLedger = async (req, res) => {
 
       let masterRunning = 0;
       entries = txns.map((tx) => {
-        const isDebit = tx.direction === 'IN';
+        const isReceived = tx.direction === 'IN';
         // Money moved between the company's own accounts is neither received nor spent.
         const isTransfer = tx.transactionType === 'TRANSFER';
-        const debit = isDebit && !isTransfer ? tx.amount : 0;
-        const credit = !isDebit && !isTransfer ? tx.amount : 0;
+        const { debit, credit } = ledgerSides(isTransfer ? 0 : tx.amount, isReceived);
+        const ownAccount = tx.accountId?.name || 'Account';
+        const otherSide = tx.counterAccountId?.name || (isReceived ? 'Income Revenue' : (tx.categoryId?.name || 'Outflow'));
 
-        masterRunning = round2(masterRunning + debit - credit);
+        masterRunning = round2(masterRunning + credit - debit);
         totalDebit += debit;
         totalCredit += credit;
 
@@ -898,8 +916,8 @@ export const queryEntityLedger = async (req, res) => {
           head: tx.head || tx.headId?.name || '',
           subHead: tx.subHead || tx.subHeadId?.name || '',
           categoryName: tx.head && tx.subHead ? `${tx.head} · ${tx.subHead}` : (tx.subHead || tx.head || tx.categoryId?.name || tx.transactionType),
-          drAccount: tx.accountId?.name || 'Account',
-          crAccount: tx.counterAccountId?.name || (isDebit ? 'Income Revenue' : (tx.categoryId?.name || 'Outflow')),
+          drAccount: isReceived ? ownAccount : otherSide,
+          crAccount: isReceived ? otherSide : ownAccount,
           propertyName: tx.propertyId?.name || '',
           unitName: tx.unitId?.unitName || '',
           reference: tx.reference || '',

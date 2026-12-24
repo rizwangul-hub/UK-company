@@ -90,6 +90,23 @@ export const getTenancies = async (req, res) => {
   }
 };
 
+/** Empty form boxes arrive as '' - store them as "not set". */
+const cleanTenancyBody = (body) => {
+  const data = { ...body };
+  for (const key of ['unitId', 'accountStartDate']) if (data[key] === '') data[key] = null;
+  for (const key of ['openingBalance', 'agentCommission']) {
+    if (data[key] === undefined) continue;
+    data[key] = Number(data[key] || 0);
+    if (!Number.isFinite(data[key]) || (key === 'agentCommission' && data[key] < 0)) {
+      throw new Error(`${key === 'agentCommission' ? 'Agent commission' : 'Opening balance'} must be a valid amount in GBP.`);
+    }
+  }
+  if (data.openingBalance && data.accountStartDate === null) {
+    throw new Error('Enter the account start date for the opening balance.');
+  }
+  return data;
+};
+
 export const createTenancy = async (req, res) => {
   try {
     const { agreementRef, tenantId, propertyId, unitId, rentAmount } = req.body;
@@ -116,7 +133,7 @@ export const createTenancy = async (req, res) => {
 
     const ref = agreementRef || `AST-${Date.now().toString().slice(-6)}`;
     const tenancy = await TenancyAgreement.create({
-      ...req.body,
+      ...cleanTenancyBody(req.body),
       companyId: req.companyId,
       agreementRef: ref,
     });
@@ -134,7 +151,7 @@ export const createTenancy = async (req, res) => {
 
 export const updateTenancy = async (req, res) => {
   try {
-    const updateData = { ...req.body };
+    const updateData = cleanTenancyBody(req.body);
     delete updateData.companyId;
 
     if (updateData.tenantId) {

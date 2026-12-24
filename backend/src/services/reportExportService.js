@@ -15,7 +15,8 @@ import MortgagePayment from '../models/MortgagePayment.js';
 import RentSchedule from '../models/RentSchedule.js';
 import RentPayment from '../models/RentPayment.js';
 import { accountMovement, round2 } from './ledgerService.js';
-import { buildTenantLedger, rentTransactionCondition } from './ledgerScopes.js';
+import { rentTransactionCondition, unitTransactionCondition } from './ledgerScopes.js';
+import { buildAllTenantsLedger, buildTenantLedger } from './rentAccountService.js';
 import { escapeRegex } from '../utils/queryHelpers.js';
 import { getCompanyById, normalizeCompanyId } from '../config/companies.js';
 import { createOfficialLandlordWorkbook } from '../scripts/generateLandlordReportFile.js';
@@ -267,7 +268,7 @@ export const buildLedgerReportData = async (filters = {}) => {
           // The ledger screen also lists units under their property.
           const unit = await Unit.findOne({ _id: targetPropId, companyId }).populate('propertyId', 'name postcode').lean();
           if (!unit) throw notFound('The selected property');
-          query.unitId = unit._id;
+          query.$and = [await unitTransactionCondition(companyId, unit)];
           reportTitle = `Property Ledger: ${unit.unitName}`;
           scopeDescription = `Property: ${unit.propertyId?.name || 'Asset'} (${unit.propertyId?.postcode || ''}) · Target Rent: ${formatGBP(unit.targetRent)}/mo`;
           entityDetails = unit;
@@ -790,12 +791,15 @@ export const buildLedgerReportData = async (filters = {}) => {
 /** Report data for one tenant: rent charged, rent received and what is still owed. */
 const buildTenantReportData = async (base, requestedTenantId) => {
   const { companyId, periodStart, periodEnd } = base;
-  const tenant = requestedTenantId && mongoose.Types.ObjectId.isValid(requestedTenantId)
+  const allTenants = requestedTenantId === 'ALL_TENANTS';
+  const tenant = allTenants ? null : requestedTenantId && mongoose.Types.ObjectId.isValid(requestedTenantId)
     ? await Tenant.findOne({ _id: requestedTenantId, companyId }).lean()
     : await Tenant.findOne({ companyId, isActive: true }).lean();
-  if (!tenant && requestedTenantId) throw notFound('The selected tenant');
+  if (!tenant && requestedTenantId && !allTenants) throw notFound('The selected tenant');
 
-  const ledger = tenant
+  const ledger = allTenants
+    ? await buildAllTenantsLedger({ companyId, periodStart, periodEnd })
+    : tenant
     ? await buildTenantLedger({ companyId, tenantId: tenant._id, periodStart, periodEnd })
     : { entries: [], openingBalance: 0, closingBalance: 0, totalCharged: 0, totalReceived: 0 };
 
@@ -815,7 +819,7 @@ const buildTenantReportData = async (base, requestedTenantId) => {
     propertyName: row.propertyName,
     propertyPostcode: '',
     unitName: row.unitName,
-    tenantName: tenant.fullName,
+    tenantName: tenant?.fullName || row.tenantName || '-',
     accountName: row.accountName,
     counterAccountName: '-',
     direction: row.received > 0 ? 'IN' : 'OUT',
@@ -844,15 +848,21 @@ const buildTenantReportData = async (base, requestedTenantId) => {
 
   return {
     ...base,
-    reportTitle: tenant ? `Tenant Rent Ledger: ${tenant.fullName}` : 'Tenant Rent Ledger',
-    scopeDescription: tenant ? `Email: ${tenant.email || 'N/A'} · Phone: ${tenant.phone || 'N/A'}` : 'No tenants added yet',
+    reportTitle: allTenants ? 'All Tenants: Rent Accounts' : tenant ? `Statement of Account: ${tenant.fullName}` : 'Tenant Rent Ledger',
+    scopeDescription: allTenants ? 'Rent due, rent received and the balance each tenant still owes' : tenant ? `Email: ${tenant.email || 'N/A'} · Phone: ${tenant.phone || 'N/A'}` : 'No tenants added yet',
     periodLabel: periodStart || periodEnd
       ? `${periodStart ? formatUKDate(periodStart) : 'Start'} – ${periodEnd ? formatUKDate(periodEnd) : 'Today'}`
       : 'All Recorded History',
     entityDetails: tenant,
     isLiquidity: true, // has a brought-forward and a closing balance
     isMortgage: false,
-    labels: { opening: 'Owed at start', moneyIn: 'Rent received', moneyOut: 'Rent charged', closing: 'Balance owed' },
+    labels: {
+      opening: 'Owed at start',
+      moneyIn: ledger.totalCommission ? 'Credits' : 'Rent received',
+      moneyInNote: ledger.totalCommission ? 'Rent received and agent commission' : 'Paid by the tenant',
+      moneyOut: 'Rent charged',
+      closing: 'Balance owed',
+    },
     summary: {
       transactionCount: entries.length,
       openingBalance: ledger.openingBalance,
@@ -1066,7 +1076,7 @@ export const generateExcelReport = async (reportData) => {
   summarySheet.getCell('C7').alignment = { vertical: 'middle', horizontal: 'center' };
 
   summarySheet.mergeCells('C8:D8');
-  summarySheet.getCell('C8').value = labels ? 'Paid by the tenant' : isDebt ? 'Taken off the debt' : 'Received';
+  summarySheet.getCell('C8').value = labels ? labels.moneyInNote : isDebt ? 'Taken off the debt' : 'Received';
   summarySheet.getCell('C8').font = { name: 'Segoe UI', size: 7.5, italic: true, color: { argb: 'FF047857' } };
   summarySheet.getCell('C8').alignment = { vertical: 'middle', horizontal: 'center' };
 
@@ -1757,6 +1767,7 @@ export const generatePdfReport = (reportData) => {
   const title = reportData.reportTitle || 'Transaction ledger';
   const isDebt = Boolean(reportData.isMortgageDebt);
   const isMortgage = scope === 'MORTGAGE';
+  const isProperty = scope === 'PROPERTY' || scope === 'UNIT';
   const hasBalance = reportData.isLiquidity !== false;
   const named = (name) => (name && name !== '-' ? name : '');
   const money = (value) => (value ? formatGBP(value) : '-');
@@ -1770,7 +1781,7 @@ export const generatePdfReport = (reportData) => {
     { label: scope === 'TENANT' ? 'Reference' : 'Voucher', width: 118, get: (tx) => tx.voucherNo },
     { label: 'Description', width: isMortgage ? 180 : 200, get: (tx) => friendlyText(isMortgage ? String(tx.narration || '').replace(/ - Total £.*$/, '') : tx.narration) },
     !isMortgage && scope !== 'TENANT' && { label: 'Category', width: 104, get: (tx) => tx.categoryName },
-    !['BANK', 'CASH'].includes(scope) && { label: 'Account', width: 104, get: (tx) => tx.accountName },
+    !['BANK', 'CASH'].includes(scope) && (!entries.length || entries.some((tx) => named(tx.accountName))) && { label: 'Account', width: 104, get: (tx) => tx.accountName },
     !isDebt && !(scope === 'PROPERTY' && entries.every((tx) => !named(tx.unitName))) && {
       label: 'Property', width: 112, get: (tx) => [tx.propertyName, tx.unitName].filter(named).join(' / '),
     },
@@ -1785,8 +1796,8 @@ export const generatePdfReport = (reportData) => {
         ...(isDebt ? [amount('Debt left', (tx) => formatGBP(tx.runningBalance), summary.closingBalance)] : []),
       ]
     : [
-        amount(labels?.moneyIn || 'Money in', (tx) => money(tx.moneyIn), summary.totalMoneyIn, 'green'),
-        amount(labels?.moneyOut || 'Money out', (tx) => money(tx.moneyOut), summary.totalMoneyOut, 'red'),
+        amount(labels?.moneyIn || (isProperty ? 'Credit (in)' : 'Money in'), (tx) => money(tx.moneyIn), summary.totalMoneyIn, 'green'),
+        amount(labels?.moneyOut || (isProperty ? 'Debit (out)' : 'Money out'), (tx) => money(tx.moneyOut), summary.totalMoneyOut, 'red'),
         amount(labels?.closing || (hasBalance ? 'Balance' : 'Running total'), (tx) => formatGBP(tx.runningBalance), summary.closingBalance),
       ];
   const columns = [...text, ...figures];

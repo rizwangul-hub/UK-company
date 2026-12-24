@@ -3,6 +3,7 @@ import Property from '../models/Property.js';
 import RentPayment from '../models/RentPayment.js';
 import RentSchedule from '../models/RentSchedule.js';
 import { round2 } from './ledgerService.js';
+import { loadRentAccounts } from './rentAccountService.js';
 
 /**
  * Live data for the Landlord Rent Statement (Excel).
@@ -11,8 +12,9 @@ import { round2 } from './ledgerService.js';
  * database for the three billing months ending at `endMonth` (default: the
  * current month in UK time).
  *
- *  - Monthly date/amount columns: posted, non-deleted RentPayments per billing month.
- *  - Total rent due / received: RentSchedules up to and including `endMonth`.
+ *  - Monthly date/amount columns: rent receipts per billing month, plus rent imported from the bank.
+ *  - Total rent due / received: the rent accounts of the property's leases up to and including
+ *    `endMonth`; a property without a lease uses its RentSchedules.
  */
 
 // Management fee shown in the "M. Fee" column, per property with rent, when the
@@ -77,7 +79,7 @@ export async function buildLandlordStatementData(companyIds, { endMonth } = {}) 
   const period = resolveStatementMonths(endMonth);
   const [m1, m2, m3] = period.months;
 
-  const [properties, payments, schedules, agents] = await Promise.all([
+  const [properties, payments, schedules, agents, rentAccounts] = await Promise.all([
     Property.find({ companyId: { $in: ids }, isActive: true }).sort({ createdAt: 1, _id: 1 }).lean(),
     RentPayment.find({
       companyId: { $in: ids },
@@ -91,6 +93,7 @@ export async function buildLandlordStatementData(companyIds, { endMonth } = {}) 
       .select('propertyId expectedAmount paidAmount')
       .lean(),
     Agent.find({ companyId: { $in: ids }, isArchived: false }).select('properties').lean(),
+    Promise.all(ids.map((id) => loadRentAccounts(id))),
   ]);
 
   // propertyId -> agent's monthly amount
@@ -120,6 +123,44 @@ export async function buildLandlordStatementData(companyIds, { endMonth } = {}) 
     totals.set(key, t);
   }
 
+  // Rent that came through the bank statement import has no receipt, only its bank entry.
+  const accountTotals = new Map();
+  const commissions = new Map();
+  for (const { accounts, unlinked, bankOnlyReceipts } of rentAccounts) {
+    for (const tx of bankOnlyReceipts) {
+      const key = String(tx.propertyId?._id || '');
+      const month = new Date(tx.transactionDate).toISOString().slice(0, 7);
+      if (!key || !period.months.includes(month)) continue;
+      if (!paid.has(key)) paid.set(key, new Map());
+      const slot = paid.get(key).get(month) || { amt: 0, lastDate: null };
+      slot.amt = round2(slot.amt + tx.amount);
+      if (!slot.lastDate || new Date(tx.transactionDate) > slot.lastDate) slot.lastDate = new Date(tx.transactionDate);
+      paid.get(key).set(month, slot);
+    }
+    for (const { lease, property, openingBalance, rows } of accounts) {
+      const upToEnd = rows.filter((r) => r.billingMonth <= m3);
+      if (!lease || (!upToEnd.length && !openingBalance)) continue;
+      const key = String(property?._id || '');
+      const t = accountTotals.get(key) || { due: 0, received: 0 };
+      t.due = round2(t.due + openingBalance + upToEnd.reduce((sum, r) => sum + r.charged, 0));
+      t.received = round2(t.received + upToEnd.reduce((sum, r) => sum + r.received, 0));
+      accountTotals.set(key, t);
+      if (lease.agentCommission > 0 && lease.status === 'ACTIVE') {
+        commissions.set(key, round2((commissions.get(key) || 0) + lease.agentCommission));
+      }
+    }
+    const bankOnly = new Set(bankOnlyReceipts);
+    for (const tx of unlinked) {
+      const key = String(tx.propertyId?._id || '');
+      if (!key || new Date(tx.transactionDate).toISOString().slice(0, 7) > m3) continue;
+      // Never set rent of an unknown tenant against the debt of a known one, or count a receipt twice.
+      if (accountTotals.has(key) || !bankOnly.has(tx)) continue;
+      const t = totals.get(key) || { due: 0, received: 0 };
+      t.received = round2(t.received + tx.amount);
+      totals.set(key, t);
+    }
+  }
+
   const slotFor = (key, month) => {
     const s = paid.get(key)?.get(month);
     return s && s.amt > 0 ? { date: formatUkDate(s.lastDate), amt: s.amt } : { date: '-', amt: 0 };
@@ -132,12 +173,12 @@ export async function buildLandlordStatementData(companyIds, { endMonth } = {}) 
     if (!list) continue;
     const rent = p.contractualRent || 0;
     const status = p.status || (p.tenantName ? 'Occupied' : 'Available');
-    const t = totals.get(key) || { due: 0, received: 0 };
+    const t = accountTotals.get(key) || totals.get(key) || { due: 0, received: 0 };
     list.push({
       no: list.length + 1,
       name: p.name || `Property ${list.length + 1}`,
       rent,
-      mFee: rent > 0 ? -(agentAmounts.get(key) || -LANDLORD_MANAGEMENT_FEE) : 0,
+      mFee: rent > 0 ? -(commissions.get(key) || agentAmounts.get(key) || -LANDLORD_MANAGEMENT_FEE) : 0,
       dueDate: '1st',
       type: prettyType(p.propertyType),
       status,

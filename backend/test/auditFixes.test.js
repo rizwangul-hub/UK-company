@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { accountMovement } from '../src/services/ledgerService.js';
+import { ledgerSides } from '../src/services/ledgerScopes.js';
 import { classifyTransaction } from '../src/services/profitLossService.js';
 import { formatUKDate, sanitizeCell } from '../src/services/reportExportService.js';
 import { endOfDayUtc, escapeRegex } from '../src/utils/queryHelpers.js';
@@ -10,6 +11,11 @@ test('a transfer moves the two accounts in opposite directions, whichever way it
   assert.deepEqual([accountMovement(out, 'a'), accountMovement(out, 'b'), accountMovement(out, 'c')], [-40, 40, 0]);
   const incoming = { ...out, direction: 'IN' };
   assert.deepEqual([accountMovement(incoming, 'a'), accountMovement(incoming, 'b')], [40, -40]);
+});
+
+test('rent received is a credit and money paid out is a debit in the property and rent ledgers', () => {
+  assert.deepEqual(ledgerSides(1150, true), { debit: 0, credit: 1150 });
+  assert.deepEqual(ledgerSides(200, false), { debit: 200, credit: 0 });
 });
 
 test('rent stays income when the tenant name contains a loan word', () => {

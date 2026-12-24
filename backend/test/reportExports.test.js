@@ -5,6 +5,10 @@ import Agent from '../src/models/Agent.js';
 import Property from '../src/models/Property.js';
 import RentPayment from '../src/models/RentPayment.js';
 import RentSchedule from '../src/models/RentSchedule.js';
+import Category from '../src/models/Category.js';
+import TenancyAgreement from '../src/models/TenancyAgreement.js';
+import Transaction from '../src/models/Transaction.js';
+import Unit from '../src/models/Unit.js';
 import {
   formatUKDate,
   formatGBP,
@@ -246,9 +250,10 @@ test('REPORT SERVICE: Empty ledger PDF keeps its footer on the report page', asy
 });
 
 test('REPORT SERVICE: Empty landlord export stays scoped and has zero totals', async (t) => {
-  const emptyQuery = { sort() { return this; }, select() { return this; }, lean: async () => [] };
+  const emptyQuery = { populate() { return this; }, sort() { return this; }, select() { return this; }, lean: async () => [] };
   const find = t.mock.method(Property, 'find', () => emptyQuery);
-  for (const Model of [Agent, RentPayment, RentSchedule]) t.mock.method(Model, 'find', () => emptyQuery);
+  for (const Model of [Agent, RentPayment, RentSchedule, TenancyAgreement, Transaction, Unit]) t.mock.method(Model, 'find', () => emptyQuery);
+  for (const Model of [RentPayment, Category]) t.mock.method(Model, 'distinct', async () => []);
   const buffer = await generateLandlordRentStatementExcel('homewards');
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(buffer);
