@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import ExcelJS from 'exceljs';
+import { generateExcelReport, generatePdfReport } from '../src/services/reportExportService.js';
 import { composeRentAccounts, findLeaseForReceipt, runRentAccounts } from '../src/services/rentAccountService.js';
 
 const building = { _id: 'p', name: '127 Southend Road' };
@@ -56,4 +58,37 @@ test('RENT ACCOUNT: months already billed and receipts already recorded are not 
 test('RENT ACCOUNT: a new lease on the unit stops the rent of the old one', () => {
   const { accounts } = run([lease({ _id: 'a', rentDueDay: 1, accountStartDate: '2026-09-01' }), lease({ _id: 'b', tenantId: 't2', rentDueDay: 1, startDate: '2026-11-01', accountStartDate: '2026-11-01' })], []);
   assert.deepEqual(accounts.map((a) => a.rows.map((r) => r.billingMonth)), [['2026-09', '2026-10'], ['2026-11', '2026-12']]);
+});
+
+test('RENT ACCOUNT: a lease entered twice is billed once', () => {
+  const schedule = (agreementId, billingMonth) => ({ tenantId: 't1', agreementId, propertyId: building, unitId: shop, billingMonth, dueDate: `${billingMonth}-01`, expectedAmount: 1650 });
+  const twice = [lease({ _id: 'a', rentAmount: 1650, rentDueDay: 1 }), lease({ _id: 'b', rentAmount: 1650, rentDueDay: 1 })];
+  const { accounts } = run(twice, [receipt('2026-10-05', 1600)], { schedules: [schedule('a', '2026-12'), schedule('b', '2026-12'), schedule('b', '2026-11')] });
+  assert.equal(accounts.length, 1);
+  assert.deepEqual(accounts[0].rows.map((r) => [r.billingMonth, r.charged]), [['2026-10', 1650], ['2026-10', 0], ['2026-11', 1650], ['2026-12', 1650]]);
+});
+
+test('STATEMENT: rent periods run from the lease start day and payments read "Payment"', () => {
+  const { accounts } = run([lease({ startDate: '2024-01-04', rentAmount: 1666.67, rentDueDay: 8, accountStartDate: '2026-02-01', openingBalance: 1345.84 })], [receipt('2026-02-16', 200)]);
+  assert.deepEqual(accounts[0].rows.slice(0, 2).map((r) => r.description), ['Rent for 04/02/2026 - 03/03/2026', 'Payment']);
+});
+
+test('STATEMENT: one tenant gets the statement layout, with balances that follow the rows', async () => {
+  const row = (date, moneyOut, moneyIn, runningBalance, description) => ({ date, voucherNo: 'X-1', description, moneyOut, moneyIn, runningBalance });
+  const report = {
+    companyId: 'old-street', companyLegalName: 'Old Street Holdings Ltd',
+    statement: { tenantName: 'PENNS INC.LTD', tenantAddress: '', properties: ['127 Southend Road'], from: '2026-02-01', to: '2026-12-24', commission: 0 },
+    summary: { openingBalance: 1345.84, totalMoneyOut: 1666.67, totalMoneyIn: 200, closingBalance: 2812.51 },
+    entries: [row('2026-02-08', 1666.67, 0, 3012.51, 'Rent for 04/02/2026 - 03/03/2026'), row('2026-02-16', 0, 200, 2812.51, 'Payment')],
+  };
+  assert.equal((await generatePdfReport(report)).subarray(0, 4).toString(), '%PDF');
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(await generateExcelReport(report));
+  const sheet = book.getWorksheet('Statement of Account');
+  const rows = [];
+  sheet.eachRow((r) => rows.push([1, 2, 3, 4, 5, 6, 7].map((c) => r.getCell(c).result ?? r.getCell(c).value)));
+  const start = rows.findIndex((r) => r[2] === 'Starting Balance');
+  assert.deepEqual(rows[start - 1], ['Date', 'Reference', 'Description', 'Payee', 'Debit', 'Credit', 'Balance']);
+  assert.deepEqual(rows.slice(start, start + 3).map((r) => r[6]), [-1345.84, -3012.51, -2812.51]);
+  assert.ok(rows.some((r) => String(r[0]).startsWith('Total Outstanding') && r[3] === 2812.51));
 });

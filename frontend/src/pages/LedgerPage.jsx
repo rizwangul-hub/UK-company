@@ -50,6 +50,7 @@ const LEDGER_TYPES = [
   { id: 'HEAD', label: 'Heads & Sub Heads', icon: Layers, desc: 'Interactive Summary & Drilldown Ledger' },
   { id: 'BANK', label: 'Bank Accounts', icon: Landmark, desc: 'NatWest, Barclays, Lloyds' },
   { id: 'CASH', label: 'Cash in Hand', icon: Coins, desc: 'Petty Cash & Floats' },
+  { id: 'PROPERTY_RENT', label: 'Property Statements', icon: FileText, desc: 'Rent due, received and owed' },
   { id: 'PROPERTY', label: 'Properties', icon: Building2, desc: 'Property P&L & Cash Flow' },
   { id: 'TENANT', label: 'Tenants', icon: Users, desc: 'Rent Arrears & Receipts' },
   { id: 'MORTGAGE', label: 'Mortgages', icon: Percent, desc: 'Loan Debt & Principal Repayment' },
@@ -93,6 +94,81 @@ export function formatPropertyType(p) {
     return p.subtext;
   }
   return 'House';
+}
+
+/** What a tenant owes is shown in brackets, as on the printed statement. */
+const formatOwed = (owed) => (owed > 0 ? `(${formatGBP(owed)})` : formatGBP(Math.abs(owed || 0)));
+
+/** Statement of account for a tenant or a property: the same layout as the PDF and Excel files. */
+function AccountStatement({ statement, summary, entries, onOpen }) {
+  const from = formatUKDate(statement.from);
+  const to = formatUKDate(statement.to);
+  const startDay = formatUKDate(new Date(new Date(statement.from).getTime() - 86400000));
+  const cell = '!px-2 !py-2 !text-xs';
+  const Line = ({ label, value }) => (
+    <div className="flex justify-between gap-6 max-w-md">
+      <span>{label}</span>
+      <strong className="tabular-nums text-slate-900 dark:text-white">{value}</strong>
+    </div>
+  );
+  return (
+    <div className="text-sm text-slate-700 dark:text-slate-300 space-y-5">
+      <div className="text-center space-y-1">
+        <h3 className="text-xl font-semibold text-slate-900 dark:text-white">Statement of Account</h3>
+        {statement.tenantName && <div>Tenant: <strong>{statement.tenantName}</strong></div>}
+        {statement.tenantAddress && <div>Tenant Address: {statement.tenantAddress}</div>}
+        {statement.properties.length > 0 && <div>Property: {statement.properties.join('; ')}</div>}
+      </div>
+      {statement.note && (
+        <p className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-xs font-semibold text-amber-900 dark:text-amber-200">{statement.note}</p>
+      )}
+      <div className="space-y-1.5">
+        <div>Period: <strong>From {from} to {to}</strong></div>
+        <Line label={`Balance Forward at ${from}:`} value={formatOwed(summary.openingBalance)} />
+        <Line label="Total Rent Due for Period:" value={formatGBP(summary.totalDebit)} />
+        <Line label={`Total Amount Due at ${to}:`} value={formatGBP(summary.openingBalance + summary.totalDebit)} />
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs text-left">
+          <thead className="border-b-2 border-slate-300 dark:border-slate-600 text-slate-900 dark:text-white font-bold">
+            <tr>
+              {['Date', 'Reference', 'Description', 'Payee'].map((h) => <th key={h} className={cell}>{h}</th>)}
+              {['Debit', 'Credit', 'Balance'].map((h) => <th key={h} className={`${cell} text-right`}>{h}</th>)}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+            <tr className="font-bold text-slate-900 dark:text-white">
+              <td className={cell} colSpan={2}>{startDay}</td>
+              <td className={cell} colSpan={4}>Starting Balance</td>
+              <td className={`${cell} text-right tabular-nums`}>{formatOwed(summary.openingBalance)}</td>
+            </tr>
+            {entries.map((row) => (
+              <tr key={row._id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+                <td className={`${cell} whitespace-nowrap`}>{formatUKDate(row.date)}</td>
+                <td className={cell}>
+                  <button type="button" onClick={() => onOpen(row)} className="text-left hover:underline cursor-pointer">{row.voucherNo}</button>
+                </td>
+                <td className={`${cell} min-w-32`}>{row.description}</td>
+                <td className={cell}>{row.payee}</td>
+                <td className={`${cell} text-right tabular-nums font-semibold`}>{row.debit > 0 ? formatGBP(row.debit) : ''}</td>
+                <td className={`${cell} text-right tabular-nums font-semibold`}>{row.credit > 0 ? formatGBP(row.credit) : ''}</td>
+                <td className={`${cell} text-right tabular-nums font-bold text-slate-900 dark:text-white`}>{formatOwed(row.runningBalance)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="space-y-1.5">
+        <Line label="Total Payments Received in Period:" value={formatGBP(summary.totalCredit - (statement.commission || 0))} />
+        {statement.commission > 0 && <Line label="Commission Kept by the Agent:" value={formatGBP(statement.commission)} />}
+        <Line
+          label={`${summary.closingBalance < 0 ? (statement.tenantName ? 'Tenant in Credit' : 'Received, No Rent Due Entered') : 'Total Outstanding'} at ${to}:`}
+          value={formatGBP(Math.abs(summary.closingBalance))}
+        />
+        <p className="text-xs text-slate-500">Amounts in brackets are owed by the tenant.</p>
+      </div>
+    </div>
+  );
 }
 
 export function LedgerPage({ selectedCompany }) {
@@ -202,6 +278,7 @@ export function LedgerPage({ selectedCompany }) {
       case 'CASH':
         return entitiesMap.cashAccounts || [];
       case 'PROPERTY':
+      case 'PROPERTY_RENT':
         return entitiesMap.properties || [];
       case 'TENANT':
         return entitiesMap.tenants || [];
@@ -235,7 +312,7 @@ export function LedgerPage({ selectedCompany }) {
       });
       if (!exists) {
         const first = currentEntityList[0];
-        if (ledgerType === 'PROPERTY' && Array.isArray(first.units) && first.units.length > 0) {
+        if (['PROPERTY', 'PROPERTY_RENT'].includes(ledgerType) && Array.isArray(first.units) && first.units.length > 0) {
           setSelectedEntityId(String(first.units[0].id));
         } else {
           setSelectedEntityId(String(first.id));
@@ -622,7 +699,7 @@ export function LedgerPage({ selectedCompany }) {
 
       {/* Ledger Type Segmented Switcher */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-2 shadow-sm">
-        <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-1.5">
+        <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-11 gap-1.5">
           {LEDGER_TYPES.map((tab) => {
             const Icon = tab.icon;
             const isActive = ledgerType === tab.id;
@@ -710,7 +787,7 @@ export function LedgerPage({ selectedCompany }) {
                 </>
               ) : currentEntityList.length === 0 ? (
                 <option value="">{loadingEntities ? 'Loading UK entities...' : 'No entities configured'}</option>
-              ) : ledgerType === 'PROPERTY' ? (
+              ) : ['PROPERTY', 'PROPERTY_RENT'].includes(ledgerType) ? (
                 currentEntityList.map((item) => {
                   const propUnits = Array.isArray(item.units) ? item.units : [];
                   if (propUnits.length > 1) {
@@ -1231,8 +1308,8 @@ export function LedgerPage({ selectedCompany }) {
               </div>
             </div>
 
-            {/* 4 Summary KPI Cards */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            {/* 4 Summary KPI Cards (a tenant statement shows its own totals) */}
+            {!ledgerData.statement && <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               {/* 1. Opening Balance */}
               <div className="executive-card rounded-2xl p-4 sm:p-5 relative overflow-hidden">
                 <div className="flex items-center justify-between text-slate-400 mb-2">
@@ -1316,12 +1393,12 @@ export function LedgerPage({ selectedCompany }) {
                   Net carried forward
                 </div>
               </div>
-            </div>
+            </div>}
           </div>
 
           {/* Chronological Table of Entries */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3 gap-2">
+            {!ledgerData.statement && <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3 gap-2">
               <div>
                 <h3 className="text-sm font-black text-slate-900 dark:text-white">
                   Chronological Transaction Register ({summary.entryCount || entries.length} Entries)
@@ -1330,7 +1407,7 @@ export function LedgerPage({ selectedCompany }) {
                   Official UK Double-Entry Records &bull; {ledgerData.ledgerTitle}
                 </span>
               </div>
-            </div>
+            </div>}
 
             {/* Selected Rows Quick Action Banner */}
             {selectedRowIds.length > 0 && (
@@ -1380,6 +1457,8 @@ export function LedgerPage({ selectedCompany }) {
                 <RefreshCw size={18} className="animate-spin text-indigo-600" />
                 Querying database transactions...
               </div>
+            ) : ledgerData.statement ? (
+              <AccountStatement statement={ledgerData.statement} summary={summary} entries={entries} onOpen={setActiveVoucher} />
             ) : entries.length === 0 ? (
               <div className="py-16 text-center border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
                 <BookOpen size={32} className="mx-auto text-slate-400 mb-2.5" />

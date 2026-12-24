@@ -16,7 +16,8 @@ import RentSchedule from '../models/RentSchedule.js';
 import RentPayment from '../models/RentPayment.js';
 import { accountMovement, round2 } from './ledgerService.js';
 import { rentTransactionCondition, unitTransactionCondition } from './ledgerScopes.js';
-import { buildAllTenantsLedger, buildTenantLedger } from './rentAccountService.js';
+import { buildAllTenantsLedger, buildPropertyRentLedger, buildTenantLedger } from './rentAccountService.js';
+import { renderTenantStatementExcel, renderTenantStatementPdf } from './tenantStatementService.js';
 import { escapeRegex } from '../utils/queryHelpers.js';
 import { getCompanyById, normalizeCompanyId } from '../config/companies.js';
 import { createOfficialLandlordWorkbook } from '../scripts/generateLandlordReportFile.js';
@@ -195,7 +196,7 @@ export const buildLedgerReportData = async (filters = {}) => {
   const dateTag = now.toISOString().slice(0, 10).replace(/-/g, '');
   const reportRef = `PIXX-UK-${dateTag}-${randomSuffix}`;
 
-  if (scope === 'TENANT') {
+  if (scope === 'TENANT' || scope === 'PROPERTY_RENT') {
     const base = {
       companyId, companyName, companyLegalName, companyRegNo, companyJurisdiction,
       reportRef, scope, datePreset, periodStart, periodEnd, generatedAt: now,
@@ -791,17 +792,20 @@ export const buildLedgerReportData = async (filters = {}) => {
 /** Report data for one tenant: rent charged, rent received and what is still owed. */
 const buildTenantReportData = async (base, requestedTenantId) => {
   const { companyId, periodStart, periodEnd } = base;
-  const allTenants = requestedTenantId === 'ALL_TENANTS';
-  const tenant = allTenants ? null : requestedTenantId && mongoose.Types.ObjectId.isValid(requestedTenantId)
+  const forProperty = base.scope === 'PROPERTY_RENT';
+  const propertyLedger = forProperty ? await buildPropertyRentLedger({ companyId, entityId: requestedTenantId, periodStart, periodEnd }) : null;
+  if (forProperty && !propertyLedger) throw notFound('The selected property');
+  const allTenants = !forProperty && requestedTenantId === 'ALL_TENANTS';
+  const tenant = allTenants || forProperty ? null : requestedTenantId && mongoose.Types.ObjectId.isValid(requestedTenantId)
     ? await Tenant.findOne({ _id: requestedTenantId, companyId }).lean()
     : await Tenant.findOne({ companyId, isActive: true }).lean();
-  if (!tenant && requestedTenantId && !allTenants) throw notFound('The selected tenant');
+  if (!tenant && requestedTenantId && !allTenants && !forProperty) throw notFound('The selected tenant');
 
-  const ledger = allTenants
+  const ledger = propertyLedger || (allTenants
     ? await buildAllTenantsLedger({ companyId, periodStart, periodEnd })
     : tenant
-    ? await buildTenantLedger({ companyId, tenantId: tenant._id, periodStart, periodEnd })
-    : { entries: [], openingBalance: 0, closingBalance: 0, totalCharged: 0, totalReceived: 0 };
+    ? await buildTenantLedger({ companyId, tenant, periodStart, periodEnd })
+    : { entries: [], openingBalance: 0, closingBalance: 0, totalCharged: 0, totalReceived: 0 });
 
   const entries = ledger.entries.map((row) => ({
     _id: row._id,
@@ -810,6 +814,8 @@ const buildTenantReportData = async (base, requestedTenantId) => {
     voucherNo: row.voucherNo,
     reference: '-',
     narration: row.detail,
+    description: row.description || row.detail,
+    payee: row.payee || '',
     transactionType: row.transactionType,
     head: '',
     subHead: '',
@@ -819,7 +825,7 @@ const buildTenantReportData = async (base, requestedTenantId) => {
     propertyName: row.propertyName,
     propertyPostcode: '',
     unitName: row.unitName,
-    tenantName: tenant?.fullName || row.tenantName || '-',
+    tenantName: row.payee || tenant?.fullName || row.tenantName || '-',
     accountName: row.accountName,
     counterAccountName: '-',
     direction: row.received > 0 ? 'IN' : 'OUT',
@@ -848,12 +854,13 @@ const buildTenantReportData = async (base, requestedTenantId) => {
 
   return {
     ...base,
-    reportTitle: allTenants ? 'All Tenants: Rent Accounts' : tenant ? `Statement of Account: ${tenant.fullName}` : 'Tenant Rent Ledger',
-    scopeDescription: allTenants ? 'Rent due, rent received and the balance each tenant still owes' : tenant ? `Email: ${tenant.email || 'N/A'} · Phone: ${tenant.phone || 'N/A'}` : 'No tenants added yet',
+    reportTitle: forProperty ? `Statement of Account: ${ledger.name}` : allTenants ? 'All Tenants: Rent Accounts' : tenant ? `Statement of Account: ${tenant.fullName}` : 'Tenant Rent Ledger',
+    scopeDescription: forProperty ? 'Rent due, rent received and the balance' : allTenants ? 'Rent due, rent received and the balance each tenant still owes' : tenant ? `Email: ${tenant.email || 'N/A'} · Phone: ${tenant.phone || 'N/A'}` : 'No tenants added yet',
     periodLabel: periodStart || periodEnd
       ? `${periodStart ? formatUKDate(periodStart) : 'Start'} – ${periodEnd ? formatUKDate(periodEnd) : 'Today'}`
       : 'All Recorded History',
     entityDetails: tenant,
+    statement: ledger.statement || null, // one tenant or property gets the Holdings layout
     isLiquidity: true, // has a brought-forward and a closing balance
     isMortgage: false,
     labels: {
@@ -898,6 +905,7 @@ const buildTenantReportData = async (base, requestedTenantId) => {
  * Designed to mirror the executive visual prestige and styling of the official PDF export.
  */
 export const generateExcelReport = async (reportData) => {
+  if (reportData.statement) return renderTenantStatementExcel(reportData, getCompanyLogoPath(reportData.companyId));
   const activeCompName = reportData.companyLegalName || reportData.companyName || 'PixxTechnologies UK Property Finance';
   const labels = reportData.labels;
   // A reference that only repeats the voucher number says nothing new.
@@ -1763,6 +1771,7 @@ export const generateExcelReport = async (reportData) => {
 
 /** Generate a print-ready PDF for any ledger scope. */
 export const generatePdfReport = (reportData) => {
+  if (reportData.statement) return renderTenantStatementPdf(reportData, getCompanyLogoPath(reportData.companyId));
   const { summary, entries, labels, scope } = reportData;
   const title = reportData.reportTitle || 'Transaction ledger';
   const isDebt = Boolean(reportData.isMortgageDebt);

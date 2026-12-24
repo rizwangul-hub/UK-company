@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
+import { connectTestDatabase } from './helpers/testDatabase.js';
 import '../src/config/env.js';
 
 // Models
@@ -30,9 +31,7 @@ import {
 let sharedAccountId = null;
 
 test.before(async () => {
-  if (mongoose.connection.readyState !== 1) {
-    await mongoose.connect(process.env.MONGO_URI);
-  }
+  await connectTestDatabase();
 
   // Ensure test account exists
   let acc = await Account.findOne({ companyId: 'old-street' });

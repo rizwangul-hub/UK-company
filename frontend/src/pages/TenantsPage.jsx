@@ -81,7 +81,7 @@ export function TenantsPage({ selectedCompany }) {
 
   const [tenants, setTenants] = useState(cachedTenants?.data?.tenants || []);
   const [tenancies, setTenancies] = useState(cachedTenancies?.data?.tenancies || []);
-  const [properties, setProperties] = useState(cachedProps?.data?.properties || []);
+  const [properties, setProperties] = useState(cachedProps?.data?.buildings || cachedProps?.data?.properties || []);
   const [loading, setLoading] = useState(!cachedTenants?.data?.tenants?.length);
   const [search, setSearch] = useState('');
 
@@ -162,7 +162,7 @@ export function TenantsPage({ selectedCompany }) {
       ]);
       if (tenantsRes?.success) setTenants(tenantsRes.data.tenants || []);
       if (tenanciesRes?.success) setTenancies(tenanciesRes.data.tenancies || []);
-      if (propsRes?.success) setProperties(propsRes.data.properties || []);
+      if (propsRes?.success) setProperties(propsRes.data.buildings || propsRes.data.properties || []); // a lease needs the real property and its units
     } catch (err) {
       console.error('Failed to load tenants data:', err);
     } finally {
@@ -1084,7 +1084,7 @@ export function TenantsPage({ selectedCompany }) {
                     <option value="">-- Select Property --</option>
                     {properties.map((p) => (
                       <option key={p._id} value={p._id}>
-                        {p.name} ({p.postcode})
+                        {p.name} ({p.postcode}){p.units?.length > 1 ? ` - ${p.units.length} units` : ''}
                       </option>
                     ))}
                   </select>
@@ -1092,7 +1092,7 @@ export function TenantsPage({ selectedCompany }) {
                 <div>
                   <label className="block text-slate-300 font-medium mb-1">Lettable Unit</label>
                   <select
-                    required
+                    required={selectedPropertyUnits.length > 0}
                     disabled={!tenancyForm.propertyId}
                     value={tenancyForm.unitId}
                     onChange={(e) => setTenancyForm({ ...tenancyForm, unitId: e.target.value })}
@@ -1445,9 +1445,10 @@ export function TenantsPage({ selectedCompany }) {
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-slate-100 focus:outline-none cursor-pointer"
                 >
                   <option value="AST">Assured Shorthold Tenancy (AST)</option>
-                  <option value="NON_HOUSING">Non-Housing Act Tenancy</option>
-                  <option value="COMMERCIAL">Commercial Lease</option>
-                  <option value="LICENSE">License to Occupy</option>
+                  <option value="COMMERCIAL_LEASE">Commercial Lease</option>
+                  <option value="LICENSE_TO_OCCUPY">License to Occupy</option>
+                  <option value="COMPANY_LET">Company Let</option>
+                  <option value="OTHER">Other</option>
                 </select>
               </div>
 

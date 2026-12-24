@@ -34,7 +34,7 @@ import {
 } from '../services/categoryBackfillService.js';
 import { escapeRegex, endOfDayUtc } from '../utils/queryHelpers.js';
 import { rentTransactionCondition, ledgerSides, unitTransactionCondition } from '../services/ledgerScopes.js';
-import { buildAllTenantsLedger, buildTenantLedger } from '../services/rentAccountService.js';
+import { buildAllTenantsLedger, buildPropertyRentLedger, buildTenantLedger } from '../services/rentAccountService.js';
 import { apiSuccess, apiError } from '../utils/apiResponse.js';
 import cloudinary, { isCloudinaryConfigured, CLOUDINARY_FOLDER } from '../config/cloudinary.js';
 
@@ -357,6 +357,7 @@ export const queryEntityLedger = async (req, res) => {
     let totalCredit = 0;
     let closingBalance = 0;
     let isLiquidity = false;
+    let statement = null;
 
     // 1. BANK ACCOUNT & CASH LEDGER
     if (type === 'BANK' || type === 'CASH') {
@@ -579,37 +580,43 @@ export const queryEntityLedger = async (req, res) => {
     }
 
     // 3. TENANT / RENTAL LEDGER
-    else if (type === 'TENANT') {
+    else if (type === 'TENANT' || type === 'PROPERTY_RENT') {
+      const forProperty = type === 'PROPERTY_RENT';
+      const propertyLedger = forProperty
+        ? await buildPropertyRentLedger({ companyId: req.companyId, entityId, periodStart, periodEnd })
+        : null;
       let tenant = null;
-      if (entityId && mongoose.Types.ObjectId.isValid(entityId)) {
+      if (!forProperty && entityId && mongoose.Types.ObjectId.isValid(entityId)) {
         tenant = await Tenant.findOne({ _id: entityId, companyId: req.companyId }).lean();
       }
       const allTenants = entityId === 'ALL_TENANTS';
-      if (!tenant && !allTenants) {
+      if (!tenant && !allTenants && !forProperty) {
         tenant = await Tenant.findOne({ companyId: req.companyId, isActive: true }).lean();
       }
 
-      if (!tenant && !allTenants) {
-        ledgerTitle = 'Tenant Rental Ledger';
-        entitySubtext = 'No tenants added yet for this company. Add tenants in Tenants & Leases.';
+      if (!tenant && !allTenants && !propertyLedger) {
+        ledgerTitle = forProperty ? 'Property Statement' : 'Tenant Rental Ledger';
+        entitySubtext = forProperty ? 'Choose a property.' : 'No tenants added yet for this company. Add tenants in Tenants & Leases.';
         entries = [];
         openingBalance = 0;
         closingBalance = 0;
       } else {
-        ledgerTitle = allTenants ? 'All Tenants: Rent Accounts' : `Statement of Account: ${tenant.fullName}`;
-        entitySubtext = allTenants
+        ledgerTitle = forProperty ? `Statement of Account: ${propertyLedger.name}` : allTenants ? 'All Tenants: Rent Accounts' : `Statement of Account: ${tenant.fullName}`;
+        entitySubtext = forProperty ? 'Rent due, rent received and the balance' : allTenants
           ? 'Rent due, rent received and the balance each tenant still owes'
           : `Email: ${tenant.email || 'N/A'} · Phone: ${tenant.phone || 'N/A'}`;
 
         const period = { companyId: req.companyId, periodStart, periodEnd };
-        const tenantLedger = allTenants
+        const tenantLedger = propertyLedger || (allTenants
           ? await buildAllTenantsLedger(period)
-          : await buildTenantLedger({ ...period, tenantId: tenant._id });
+          : await buildTenantLedger({ ...period, tenant }));
         entries = tenantLedger.entries.map((row) => ({
           _id: row._id,
           date: row.date,
           voucherNo: row.voucherNo,
           detail: row.detail,
+          description: row.description || row.detail,
+          payee: row.payee ?? row.tenantName,
           transactionType: row.transactionType,
           categoryName: row.categoryName,
           drAccount: row.charged > 0 ? 'Tenant Receivable' : row.accountName,
@@ -622,6 +629,7 @@ export const queryEntityLedger = async (req, res) => {
           runningBalance: row.runningBalance,
           direction: row.charged > 0 ? 'DUE' : 'PAID',
         }));
+        statement = tenantLedger.statement || null;
         openingBalance = tenantLedger.openingBalance;
         closingBalance = tenantLedger.closingBalance;
         totalDebit = tenantLedger.totalCharged;
@@ -942,6 +950,7 @@ export const queryEntityLedger = async (req, res) => {
       type,
       datePreset,
       isLiquidity,
+      statement,
       summary: {
         openingBalance: round2(openingBalance),
         totalDebit: round2(totalDebit),

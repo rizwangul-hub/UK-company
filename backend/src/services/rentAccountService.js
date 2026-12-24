@@ -1,10 +1,11 @@
+import mongoose from 'mongoose';
 import RentPayment from '../models/RentPayment.js';
 import RentSchedule from '../models/RentSchedule.js';
 import TenancyAgreement from '../models/TenancyAgreement.js';
 import Tenant from '../models/Tenant.js';
 import Transaction from '../models/Transaction.js';
 import Unit from '../models/Unit.js';
-import '../models/Property.js';
+import Property from '../models/Property.js';
 import '../models/Account.js';
 import { round2 } from './ledgerService.js';
 import { rentTransactionCondition } from './ledgerScopes.js';
@@ -28,9 +29,27 @@ const addMonths = (month, count) => {
   return new Date(Date.UTC(y, m - 1 + count, 1)).toISOString().slice(0, 7);
 };
 const dayStart = (date) => new Date(`${new Date(date).toISOString().slice(0, 10)}T00:00:00.000Z`);
+const ukDay = (date) => date.toISOString().slice(0, 10).split('-').reverse().join('/');
+const dayInMonth = (month, day) => {
+  const [y, m] = month.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, Math.min(day, new Date(Date.UTC(y, m, 0)).getUTCDate())));
+};
+/** The rent period a bill covers: it runs from the lease's start day, and contains the due date. */
+const rentPeriodText = (lease, due) => {
+  const startDay = new Date(lease.startDate).getUTCDate();
+  let month = monthOf(due);
+  if (dayInMonth(month, startDay) > new Date(due)) month = addMonths(month, -1);
+  const end = dayInMonth(addMonths(month, MONTH_STEP[lease.paymentFrequency || 'MONTHLY'] || 1), startDay);
+  return `Rent for ${ukDay(dayInMonth(month, startDay))} - ${ukDay(new Date(end.getTime() - DAY))}`;
+};
 const placeName = (property, unit) => unit?.unitName || property?.name || 'Property';
 const byStart = (a, b) => new Date(a.startDate) - new Date(b.startDate);
 const hasEnded = (lease) => ['TERMINATED', 'EXPIRED'].includes(lease.status) && lease.endDate;
+
+const receiptRow = (date, billingMonth, voucherNo, detail, amount, accountName) => ({
+  date, billingMonth, voucherNo, detail, transactionType: 'RENT_PAID', categoryName: 'Rent Receipt',
+  charged: 0, received: round2(amount), accountName: accountName || 'Bank Account',
+});
 
 /** The lease a bank receipt belongs to, or null when no single lease clearly fits. */
 export const findLeaseForReceipt = (tx, leases, unitCount) => {
@@ -46,7 +65,21 @@ export const findLeaseForReceipt = (tx, leases, unitCount) => {
     || null;
 };
 
-export const composeRentAccounts = ({ leases, schedules, payments, transactions, unitCounts = new Map(), now = new Date() }) => {
+/** The same lease entered twice must not bill the tenant twice: keep one and point the other at it. */
+const mergeDuplicateLeases = (all) => {
+  const kept = new Map();
+  const keptIdOf = new Map();
+  const ordered = [...all].sort((a, b) => Boolean(b.accountStartDate) - Boolean(a.accountStartDate) || !!hasEnded(a) - !!hasEnded(b));
+  for (const lease of ordered) {
+    const key = [idOf(lease.tenantId), idOf(lease.propertyId), idOf(lease.unitId), dayStart(lease.startDate).getTime()].join(':');
+    if (!kept.has(key)) kept.set(key, lease);
+    keptIdOf.set(idOf(lease), idOf(kept.get(key)));
+  }
+  return { leases: [...kept.values()], keptIdOf };
+};
+
+export const composeRentAccounts = ({ leases: allLeases, schedules, payments, transactions, unitCounts = new Map(), now = new Date() }) => {
+  const { leases, keptIdOf } = mergeDuplicateLeases(allLeases);
   const accounts = new Map();
   const open = (key, details) => {
     if (!accounts.has(key)) accounts.set(key, { openingBalance: 0, lease: null, ...details, rows: [] });
@@ -64,7 +97,8 @@ export const composeRentAccounts = ({ leases, schedules, payments, transactions,
 
   // A schedule or receipt already names its tenant; find that tenant's lease for the property.
   const accountOf = (record) => {
-    if (accounts.has(idOf(record.agreementId))) return accounts.get(idOf(record.agreementId));
+    const keptId = keptIdOf.get(idOf(record.agreementId));
+    if (keptId) return accounts.get(keptId);
     const lease = leases
       .filter((l) => idOf(l.tenantId) === idOf(record.tenantId) && idOf(l.propertyId) === idOf(record.propertyId)
         && (!l.unitId || !record.unitId || idOf(l.unitId) === idOf(record.unitId)))
@@ -79,21 +113,18 @@ export const composeRentAccounts = ({ leases, schedules, payments, transactions,
     date,
     billingMonth,
     voucherNo: `INV-${billingMonth}`,
-    detail: `Rent due for ${placeName(account.property, account.unit)} - ${billingMonth}`,
+    detail: account.lease?.startDate ? rentPeriodText(account.lease, date) : `Rent for ${billingMonth.split('-').reverse().join('/')}`,
     transactionType: 'RENT_DUE',
     categoryName: 'Rent Invoice',
     charged: round2(amount),
     received: 0,
     accountName: '-',
   });
-  const receiptRow = (date, billingMonth, voucherNo, detail, amount, accountName) => ({
-    date, billingMonth, voucherNo, detail, transactionType: 'RENT_PAID', categoryName: 'Rent Receipt',
-    charged: 0, received: round2(amount), accountName: accountName || 'Bank Account',
-  });
 
   for (const s of schedules) {
     if (!s.tenantId) continue; // billed to the property only: the lease below supplies the rent due
     const account = accountOf(s);
+    if (account.lease && account.rows.some((r) => r.charged > 0 && r.billingMonth === s.billingMonth)) continue; // one bill a month
     account.rows.push(chargeRow(account, s.billingMonth, s.dueDate, s.expectedAmount));
   }
   const namedReceipts = new Set();
@@ -146,7 +177,7 @@ export const composeRentAccounts = ({ leases, schedules, payments, transactions,
         account.rows.push(...account.rows.filter((r) => r.charged > 0).map((r) => ({
           ...r,
           voucherNo: `COM-${r.billingMonth}`,
-          detail: `Commission kept by the agent - ${r.billingMonth}`,
+          detail: 'Commission kept by the agent',
           transactionType: 'AGENT_COMMISSION',
           categoryName: 'Agent Commission',
           charged: 0,
@@ -155,7 +186,7 @@ export const composeRentAccounts = ({ leases, schedules, payments, transactions,
       }
     }
     account.rows = account.rows
-      .map((r) => ({ ...r, propertyName: account.property?.name || '-', unitName: account.unit?.unitName || '-' }))
+      .map((r) => ({ ...r, description: r.transactionType === 'RENT_PAID' ? 'Payment' : r.detail, propertyName: account.property?.name || '-', unitName: account.unit?.unitName || '-' }))
       .sort((a, b) => new Date(a.date) - new Date(b.date) || b.charged - a.charged);
   }
   return { accounts: [...accounts.values()], unlinked };
@@ -165,7 +196,7 @@ export const composeRentAccounts = ({ leases, schedules, payments, transactions,
 export const loadRentAccounts = async (companyId, now = new Date()) => {
   const rentOnly = await rentTransactionCondition(companyId);
   const [leases, schedules, payments, transactions, units] = await Promise.all([
-    TenancyAgreement.find({ companyId }).populate('propertyId', 'name').populate('unitId', 'unitName').lean(),
+    TenancyAgreement.find({ companyId }).populate('propertyId', 'name addressLine1 city postcode').populate('unitId', 'unitName').lean(),
     RentSchedule.find({ companyId }).populate('propertyId', 'name').populate('unitId', 'unitName').lean(),
     RentPayment.find({ companyId, status: { $ne: 'VOID' }, isDeleted: { $ne: true } })
       .populate('propertyId', 'name').populate('unitId', 'unitName').populate('receivingAccountId', 'name').lean(),
@@ -210,10 +241,85 @@ export const runRentAccounts = (accounts, { periodStart, periodEnd } = {}) => {
   return { entries, openingBalance, closingBalance: balance, totalCharged, totalReceived, totalCommission };
 };
 
+/** Statement rows, totals and heading details for the given rent accounts. */
+const buildStatement = (own, { periodStart, periodEnd }, now, names) => {
+  const accounts = own.map((a) => ({ ...a, rows: a.rows.map((r) => ({ ...r, payee: names.get(a.tenantId) || '' })) }));
+  const ledger = runRentAccounts(accounts, { periodStart, periodEnd });
+  if (accounts.length > 1 && new Set(accounts.map((a) => placeName(a.property, a.unit))).size > 1) {
+    for (const row of ledger.entries) row.description += ` (${row.unitName !== '-' ? row.unitName : row.propertyName})`;
+  }
+  const starts = accounts.map((a) => a.lease?.accountStartDate).filter(Boolean).map((d) => new Date(d));
+  const accountStart = starts.length && starts.length === accounts.length ? new Date(Math.min(...starts)) : null;
+  return {
+    ...ledger,
+    from: [periodStart, accountStart].filter(Boolean).sort((a, b) => b - a)[0] || ledger.entries[0]?.date || now,
+    to: periodEnd && periodEnd < now ? periodEnd : now,
+    tenantName: [...new Set(accounts.map((a) => names.get(a.tenantId)).filter(Boolean))].join(', '),
+    properties: [...new Set(accounts.map((a) => addressOf(a.property, a.unit)))],
+  };
+};
+const addressOf = (property, unit) => [...new Set([
+  placeName(property, unit), ...(unit ? [] : [property?.addressLine1]), property?.city, property?.postcode,
+].filter(Boolean))].join(', ');
+
 /** Statement of account for one tenant: shared by the ledger screen and the PDF/Excel export. */
-export const buildTenantLedger = async ({ companyId, tenantId, periodStart, periodEnd }) => {
-  const { accounts } = await loadRentAccounts(companyId);
-  return runRentAccounts(accounts.filter((a) => a.tenantId === String(tenantId)), { periodStart, periodEnd });
+export const buildTenantLedger = async ({ companyId, tenant, periodStart, periodEnd }) => {
+  const now = new Date();
+  const { accounts } = await loadRentAccounts(companyId, now);
+  const own = accounts.filter((a) => a.tenantId === String(tenant._id));
+  const ledger = buildStatement(own, { periodStart, periodEnd }, now, new Map([[String(tenant._id), tenant.fullName]]));
+  const address = [tenant.currentAddress, tenant.postcode].filter((part, i, all) => part && !(i === 1 && all[0]?.includes(part))).join(', ');
+  return { ...ledger, statement: statementDetails({ ...ledger, tenantName: tenant.fullName }, address) };
+};
+
+const statementDetails = (ledger, tenantAddress = '', note = '') => ({
+  tenantName: ledger.tenantName,
+  tenantAddress,
+  properties: ledger.properties,
+  from: ledger.from,
+  to: ledger.to,
+  commission: ledger.totalCommission,
+  note,
+});
+
+/**
+ * Statement of account for one property or unit: rent due, rent received from the bank and the balance.
+ * Rent that has no lease is still shown as received; the note says why no rent due appears.
+ */
+export const buildPropertyRentLedger = async ({ companyId, entityId, periodStart, periodEnd }) => {
+  const valid = entityId && mongoose.Types.ObjectId.isValid(entityId);
+  const unit = valid ? await Unit.findOne({ _id: entityId, companyId }).lean() : null;
+  const property = unit
+    ? await Property.findOne({ _id: unit.propertyId, companyId }).lean()
+    : valid && await Property.findOne({ _id: entityId, companyId }).lean();
+  if (!property) return null;
+
+  const now = new Date();
+  const [{ accounts, unlinked }, unitCount, tenants] = await Promise.all([
+    loadRentAccounts(companyId, now),
+    Unit.countDocuments({ companyId, propertyId: property._id, isActive: true }),
+    Tenant.find({ companyId }).select('fullName').lean(),
+  ]);
+  const belongs = (record) => idOf(record.propertyId ?? record.property) === idOf(property)
+    && (!unit || unitCount <= 1 || idOf(record.unitId ?? record.unit) === idOf(unit));
+  const own = accounts.filter((a) => belongs(a) && (a.rows.length || a.openingBalance));
+  const loose = unlinked.filter(belongs);
+  if (loose.length) {
+    own.push({
+      tenantId: '', property, unit, openingBalance: 0,
+      rows: loose.map((tx) => ({
+        ...receiptRow(tx.transactionDate, monthOf(tx.transactionDate), tx.voucherNo, tx.narration || 'Rent received', tx.amount, tx.accountId?.name),
+        description: 'Payment', propertyName: tx.propertyId?.name || '-', unitName: tx.unitId?.unitName || '-',
+      })).sort((a, b) => new Date(a.date) - new Date(b.date)),
+    });
+  }
+  const names = new Map(tenants.map((t) => [String(t._id), t.fullName]));
+  const ledger = buildStatement(own, { periodStart, periodEnd }, now, names);
+  ledger.properties = [addressOf(property, unit)];
+  const note = loose.length
+    ? `${loose.length} payment${loose.length === 1 ? '' : 's'} (${formatGBP(loose.reduce((sum, tx) => sum + tx.amount, 0))}) ${loose.length === 1 ? 'has' : 'have'} no lease, so the rent due for ${loose.length === 1 ? 'it' : 'them'} is not included. Add the lease to see the real balance.`
+    : own.length ? '' : 'No lease or rent has been entered for this property.';
+  return { ...ledger, name: placeName(property, unit), statement: statementDetails(ledger, '', note) };
 };
 
 /** One line per lease: what was due, what came in and what is still owed. */

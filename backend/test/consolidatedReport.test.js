@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
 import mongoose from 'mongoose';
+import { connectTestDatabase } from './helpers/testDatabase.js';
 import '../src/config/env.js';
 import {
   getConsolidatedGroupOverviewData,
@@ -10,9 +11,7 @@ import {
 } from '../src/services/consolidatedReportService.js';
 
 test.before(async () => {
-  if (mongoose.connection.readyState !== 1) {
-    await mongoose.connect(process.env.MONGO_URI);
-  }
+  await connectTestDatabase();
 });
 
 test.after(async () => {
