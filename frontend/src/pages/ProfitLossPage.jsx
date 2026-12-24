@@ -131,6 +131,20 @@ export function ProfitLossPage({ selectedCompany }) {
     }
   };
 
+  const handleExportPdf = async () => {
+    try {
+      await pnlAPI.downloadPdf({
+        propertyId: selectedPropertyId || undefined,
+        datePreset,
+        startDate: datePreset === 'CUSTOM' ? startDate : undefined,
+        endDate: datePreset === 'CUSTOM' ? endDate : undefined,
+        taxYear: datePreset === 'UK_TAX_YEAR' ? taxYear : undefined,
+      });
+    } catch (err) {
+      alert(err.message || 'PDF export failed');
+    }
+  };
+
   const handleExportCsv = async () => {
     try {
       await pnlAPI.downloadCsv({
@@ -222,6 +236,16 @@ export function ProfitLossPage({ selectedCompany }) {
           >
             <FileSpreadsheet size={15} />
             <span>Excel (.xlsx)</span>
+          </button>
+
+          <button
+            onClick={handleExportPdf}
+            disabled={!reportData || loading}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-bold text-xs shadow-sm transition cursor-pointer"
+            title="Download the statement as a PDF"
+          >
+            <Download size={13} />
+            <span>PDF</span>
           </button>
 
           <button

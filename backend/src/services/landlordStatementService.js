@@ -141,7 +141,7 @@ export async function buildLandlordStatementData(companyIds, { endMonth } = {}) 
       dueDate: '1st',
       type: prettyType(p.propertyType),
       status,
-      tenant: p.tenantName || '— (Direct Asset Available)',
+      tenant: p.tenantName || 'Vacant',
       jul: slotFor(key, m1),
       aug: slotFor(key, m2),
       sep: slotFor(key, m3),

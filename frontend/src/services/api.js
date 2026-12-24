@@ -568,6 +568,13 @@ export const ledgerAPI = {
 // --------------------------------------------------------------------------
 // Helper for browser file downloads
 // --------------------------------------------------------------------------
+// Every cell is quoted so commas, quotes or "#" in names cannot break the CSV,
+// and a BOM is added so Excel reads "£" correctly.
+export const downloadCsvRows = (rows, filename) => {
+  const csv = rows.map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+  triggerBlobDownload(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }), filename);
+};
+
 export const triggerBlobDownload = (blob, filename) => {
   const url = window.URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -727,6 +734,8 @@ export const pnlAPI = {
     const filename = customFilename || `UK_Property_Profit_and_Loss_${params?.datePreset || 'Statement'}.xlsx`;
     return downloadReportFile(api.get('/pnl/export/excel', { params, responseType: 'blob' }), filename, 'xlsx');
   },
+  downloadPdf: async (params) =>
+    downloadReportFile(api.get('/pnl/export/pdf', { params, responseType: 'blob' }), `Profit_and_Loss_${params?.datePreset || 'Statement'}.pdf`, 'pdf'),
   downloadCsv: async (params, customFilename) => {
     const res = await api.get('/pnl/export/csv', {
       params,

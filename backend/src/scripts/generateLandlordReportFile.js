@@ -313,7 +313,7 @@ export async function createOfficialLandlordWorkbook(
   // Header Banner
   ws2.mergeCells('A1:J1');
   const s2Title = ws2.getCell('A1');
-  s2Title.value = `${companyName} - DIRECT PROPERTY PORTFOLIO & FINANCIAL SUMMARY`;
+  s2Title.value = `${companyName} - PROPERTY AND RENT SUMMARY`;
   s2Title.font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
   s2Title.alignment = { horizontal: 'center', vertical: 'middle' };
   s2Title.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF04A26F' } }; // Deep Emerald
@@ -422,7 +422,7 @@ export async function createOfficialLandlordWorkbook(
       name: 'Calibri',
       size: 10,
       bold: true,
-      color: { argb: 'FFA1283D' },
+      color: { argb: (p.dueHistorical || 0) > (p.received || 0) ? 'FFA1283D' : 'FF64748B' },
     };
 
     for (let c = 1; c <= 10; c++) {
@@ -443,7 +443,7 @@ export async function createOfficialLandlordWorkbook(
 
   ws2.mergeCells(`A${s2TotR}:E${s2TotR}`);
   const s2TotLabel = ws2.getCell(`A${s2TotR}`);
-  s2TotLabel.value = `Grand Portfolio Total (${properties.length} Direct Properties)`;
+  s2TotLabel.value = `Grand Portfolio Total (${properties.length} Properties)`;
   s2TotLabel.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF0F172A' } };
   s2TotLabel.alignment = { horizontal: 'center', vertical: 'middle' };
 

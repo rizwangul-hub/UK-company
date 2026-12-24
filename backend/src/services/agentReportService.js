@@ -4,7 +4,7 @@ import { getCompanyById } from '../config/companies.js';
 import { getSettlementRows, sumTotals } from './agentService.js';
 import { monthLabel } from './landlordStatementService.js';
 import { formatGBP, formatUKDate, getCompanyLogoPath, sanitizeCell } from './reportExportService.js';
-import { configureReportSheet, renderReportPdf, reportSum, styleReportBand, styleReportRows } from './reportPresentation.js';
+import { configureReportSheet, renderReportPdf, reportSum, styleReportBand, styleReportRows, writeReportWorkbook } from './reportPresentation.js';
 
 const STATUS_LABELS = { PENDING: 'Pending', PARTIAL: 'Part paid', PAID: 'Paid', OVERDUE: 'Overdue', APPROVED: 'Approved', REJECTED: 'Rejected' };
 
@@ -30,16 +30,20 @@ export async function buildAgentReport(companyId, agent, { from, to } = {}) {
   };
 }
 
-function addTable(sheet, headerRow, headers, rows, currencyColumns) {
+/** Pending and rejected expenses are listed, but only approved ones count. */
+const approvedExpenses = (report) =>
+  report.expenses.filter((e) => e.status === 'APPROVED').reduce((sum, e) => sum + Math.round(e.amount * 100), 0) / 100;
+
+function addTable(sheet, headerRow, headers, rows, currencyColumns, totalLabel = 'TOTAL', totals = {}) {
   sheet.getRow(headerRow).values = headers;
   styleReportBand(sheet, headerRow, 'header', headers.length);
   rows.forEach((values, i) => { sheet.getRow(headerRow + 1 + i).values = values; });
   const last = headerRow + rows.length;
   styleReportRows(sheet, headerRow + 1, last, { currencyColumns });
   const total = sheet.getRow(last + 1);
-  total.getCell(1).value = 'TOTAL';
+  total.getCell(1).value = totalLabel;
   for (const c of currencyColumns) {
-    total.getCell(c).value = reportSum(sheet.getColumn(c).letter, headerRow + 1, last);
+    total.getCell(c).value = totals[c] ?? reportSum(sheet.getColumn(c).letter, headerRow + 1, last);
   }
   styleReportRows(sheet, last + 1, last + 1, { currencyColumns });
   styleReportBand(sheet, last + 1, 'total', headers.length);
@@ -75,9 +79,11 @@ export async function agentReportExcel(report) {
       formatUKDate(e.date), monthLabel(e.billingMonth), sanitizeCell(e.propertyId?.name || 'Removed property'),
       sanitizeCell(e.category), sanitizeCell(e.description), STATUS_LABELS[e.status], e.amount,
     ]),
-    [7]);
+    [7],
+    'TOTAL APPROVED',
+    { 7: approvedExpenses(report) });
 
-  return Buffer.from(await wb.xlsx.writeBuffer());
+  return Buffer.from(await writeReportWorkbook(wb));
 }
 
 export function agentReportPdf(report) {
@@ -120,6 +126,7 @@ export function agentReportPdf(report) {
           rows: report.expenses.map((e) => [
             formatUKDate(e.date), e.propertyId?.name || 'Removed property', e.category, e.description, STATUS_LABELS[e.status], formatGBP(e.amount),
           ]),
+          total: ['Total approved', '', '', '', '', formatGBP(approvedExpenses(report))],
           empty: 'No agent expenses in this period.',
         },
       ],

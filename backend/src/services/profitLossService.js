@@ -586,7 +586,7 @@ export async function calculateProfitAndLoss({
     if (!monthlyBuckets.has(key)) {
       monthlyBuckets.set(key, {
         month: key,
-        monthLabel: d.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }),
+        monthLabel: d.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }).replace('Sept', 'Sep'),
         year: d.getUTCFullYear(),
         monthNum: d.getUTCMonth() + 1,
         income: 0,

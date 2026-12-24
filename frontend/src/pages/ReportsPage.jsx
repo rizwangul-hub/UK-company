@@ -14,17 +14,8 @@ import {
   Printer,
 } from 'lucide-react';
 import { formatGBP } from '../utils/formatters.js';
-import { reportsAPI, getApiCache, triggerBlobDownload } from '../services/api.js';
+import { reportsAPI, getApiCache, downloadCsvRows as downloadCsv } from '../services/api.js';
 import ReportExportModal from '../components/ReportExportModal.jsx';
-
-// Quote every cell so commas, quotes or "#" in names cannot break the CSV,
-// and add a BOM so Excel reads "£" correctly.
-const downloadCsv = (rows, filename) => {
-  const csv = rows
-    .map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(','))
-    .join('\r\n');
-  triggerBlobDownload(new Blob(['﻿', csv], { type: 'text/csv;charset=utf-8' }), filename);
-};
 
 export function ReportsPage({ selectedCompany }) {
   const [activeTab, setActiveTab] = useState('tax'); // 'tax' | 'profitability'

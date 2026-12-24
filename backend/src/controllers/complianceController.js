@@ -19,7 +19,7 @@ import {
   deactivateAlertSystem,
 } from '../services/alertSystemService.js';
 import ExcelJS from 'exceljs';
-import { configureReportSheet, renderReportPdf, styleReportBand, styleReportRows, styleStatusCell } from '../services/reportPresentation.js';
+import { plainLabel, writeReportWorkbook, configureReportSheet, renderReportPdf, styleReportBand, styleReportRows, styleStatusCell } from '../services/reportPresentation.js';
 import { formatGBP, formatUKDate, getCompanyLogoPath } from '../services/reportExportService.js';
 
 /**
@@ -952,12 +952,12 @@ export const exportComplianceReport = async (req, res) => {
     const generatedAt = new Date();
     const date = generatedAt.toISOString().slice(0, 10);
     const documentRows = documents.map(d => [
-      d.propertyId?.name || 'Property', d.category, d.title, d.isMissing ? 'Missing document' : statusLabel(d.status),
+      d.propertyId?.name || 'Property', plainLabel(d.category), d.title, d.isMissing ? 'Missing document' : statusLabel(d.status),
       d.provider || '-', d.referenceNumber || '-', formatUKDate(d.issueDate),
       d.expiryDate ? formatUKDate(d.expiryDate) : 'No expiry', `v${d.version}`, d.notes || '',
     ]);
     const councilRows = councilApps.map(c => [
-      c.propertyId?.name || 'Property', c.applicationType, c.title, c.councilName,
+      c.propertyId?.name || 'Property', plainLabel(c.applicationType), c.title, c.councilName,
       statusLabel(c.status), formatUKDate(c.submissionDate), formatUKDate(c.responseDeadline),
       formatUKDate(c.nextFollowUpDate), Number(c.feePaid) || 0,
     ]);
@@ -1034,7 +1034,7 @@ export const exportComplianceReport = async (req, res) => {
       addRegister('Council & Licensing',
         ['Property', 'Application type', 'Title', 'Council', 'Status', 'Submitted', 'Deadline', 'Follow-up', 'Fee paid (£)'],
         [28, 23, 31, 25, 18, 15, 15, 15, 16], councilRows, 5, [9]);
-      buffer = await workbook.xlsx.writeBuffer();
+      buffer = await writeReportWorkbook(workbook);
     }
     const pdf = format === 'pdf';
     res.setHeader('Content-Type', pdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');

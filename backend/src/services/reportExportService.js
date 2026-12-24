@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import ExcelJS from 'exceljs';
-import { configureReportSheet, renderReportPdf, reportColors, styleReportBand, styleReportRows } from './reportPresentation.js';
+import { friendlyText, plainLabel, shortMonth, writeReportWorkbook, configureReportSheet, gbpNumberFormat, renderReportPdf, reportColors, styleReportBand, styleReportRows } from './reportPresentation.js';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -234,7 +234,7 @@ export const buildLedgerReportData = async (filters = {}) => {
         const cat = await Category.findOne(catQuery).lean();
         if (cat) {
           query.categoryId = cat._id;
-          reportTitle = `Nominal Account Head: ${cat.name}`;
+          reportTitle = `Account Head: ${cat.name}`;
           scopeDescription = `Category Code: ${cat.code || 'N/A'} · Type: ${cat.type} · Tax Deductible: ${cat.isAllowableTaxDeduction ? 'Yes' : 'No'}`;
           entityDetails = cat;
         } else {
@@ -242,11 +242,11 @@ export const buildLedgerReportData = async (filters = {}) => {
         }
       } else if (targetCatId === 'ALL_EXPENSES') {
         query.transactionType = 'EXPENSE';
-        reportTitle = 'Consolidated Operational Expenses Ledger';
+        reportTitle = 'All Expenses';
         scopeDescription = 'All Nominal Expense Categories Combined';
       } else if (targetCatId === 'ALL_INCOME') {
         query.transactionType = 'INCOME';
-        reportTitle = 'Consolidated Income & Rental Receipts Ledger';
+        reportTitle = 'All Income';
         scopeDescription = 'All Rental & Sundry Revenue Heads Combined';
       }
       break;
@@ -260,7 +260,7 @@ export const buildLedgerReportData = async (filters = {}) => {
         const prop = await Property.findOne(propQuery).lean();
         if (prop) {
           query.propertyId = prop._id;
-          reportTitle = `Property Asset Ledger: ${prop.name}`;
+          reportTitle = `Property Ledger: ${prop.name}`;
           scopeDescription = `${prop.addressLine1 || ''}, ${prop.city || 'London'} ${prop.postcode || ''} · Valuation: ${formatGBP(prop.currentValuation || prop.purchasePrice)}`;
           entityDetails = prop;
         } else {
@@ -287,7 +287,7 @@ export const buildLedgerReportData = async (filters = {}) => {
         const unit = await Unit.findOne(unitQuery).populate('propertyId', 'name postcode addressLine1').lean();
         if (unit) {
           query.unitId = unit._id;
-          reportTitle = `Unit Activity Ledger: ${unit.unitName}`;
+          reportTitle = `Unit Ledger: ${unit.unitName}`;
           scopeDescription = `Property: ${unit.propertyId?.name || 'Asset'} (${unit.propertyId?.postcode || ''}) · Target Rent: ${formatGBP(unit.targetRent)}/mo · Status: ${unit.status}`;
           entityDetails = unit;
         } else {
@@ -306,7 +306,7 @@ export const buildLedgerReportData = async (filters = {}) => {
         const mtg = await Mortgage.findOne(mtgQuery).populate('propertyId', 'name postcode').lean();
         if (mtg) {
           query.mortgageId = mtg._id;
-          reportTitle = `Mortgage Facility Ledger: ${mtg.lenderName} (${mtg.accountReference})`;
+          reportTitle = `Mortgage: ${mtg.lenderName} (${mtg.accountReference})`;
           scopeDescription = `Property: ${mtg.propertyId?.name || 'Secured Asset'} · Rate: ${mtg.interestRate}% · Principal Debt: ${formatGBP(mtg.outstandingPrincipalBalance)}`;
           entityDetails = mtg;
         } else {
@@ -335,7 +335,7 @@ export const buildLedgerReportData = async (filters = {}) => {
       if (!acc) query._id = null; // no such account yet: an empty report, not the whole ledger
       if (acc) {
         query.$or = [{ accountId: acc._id }, { counterAccountId: acc._id }];
-        reportTitle = `${acc.name} (${acc.accountType}) Statement & Ledger`;
+        reportTitle = `${acc.accountType === 'CASH' ? 'Cash' : 'Bank'} Statement: ${acc.name}`;
         scopeDescription = `${acc.bankName || 'UK Bank Account'} · Sort Code: ${acc.sortCode || 'N/A'} · Account No: ${acc.accountNumber || 'N/A'}`;
         entityDetails = acc;
 
@@ -361,7 +361,7 @@ export const buildLedgerReportData = async (filters = {}) => {
     case 'RENT': {
       query.transactionType = 'INCOME';
       query.$and = [await rentTransactionCondition(companyId)];
-      reportTitle = 'Rent Invoicing & Rental Receipts Journal';
+      reportTitle = 'Rent Received';
       scopeDescription = 'Dedicated Tenancy Rent Payments and Collections Log';
       break;
     }
@@ -369,17 +369,17 @@ export const buildLedgerReportData = async (filters = {}) => {
     case 'OTHER_INCOME': {
       query.transactionType = 'INCOME';
       if (entityId === 'ALL_INCOME') {
-        reportTitle = 'All Income & Receipts Ledger';
+        reportTitle = 'All Income';
         scopeDescription = 'Rent and other income combined';
       } else if (entityId && mongoose.Types.ObjectId.isValid(entityId)) {
         const incomeHead = await Category.findOne({ _id: entityId, companyId }).lean();
         if (!incomeHead) throw notFound('The selected income head');
         query.categoryId = incomeHead._id;
-        reportTitle = `Income Head Ledger: ${incomeHead.name}`;
+        reportTitle = `Income: ${incomeHead.name}`;
         scopeDescription = `Category Code: ${incomeHead.code || 'N/A'}`;
       } else {
         query.$nor = [await rentTransactionCondition(companyId)];
-        reportTitle = 'Sundry Income & Non-Rent Revenue Ledger';
+        reportTitle = 'Other Income';
         scopeDescription = 'Parking, Utility Recharges & Ancillary Income';
       }
       break;
@@ -388,8 +388,8 @@ export const buildLedgerReportData = async (filters = {}) => {
     case 'TRANSACTION_TYPE': {
       if (transactionType) {
         query.transactionType = transactionType;
-        reportTitle = `${transactionType} Transaction Journal`;
-        scopeDescription = `All ${transactionType} operations across UK portfolio`;
+        reportTitle = `${plainLabel(transactionType)} Transactions`;
+        scopeDescription = 'All accounts and properties';
       }
       break;
     }
@@ -415,8 +415,8 @@ export const buildLedgerReportData = async (filters = {}) => {
 
     case 'COMPLETE':
     default: {
-      reportTitle = 'Master UK Property Finance & Central Ledger';
-      scopeDescription = 'Consolidated Double-Entry Transaction Ledger across all Accounts & Assets';
+      reportTitle = 'Complete Ledger';
+      scopeDescription = 'All transactions across every account and property';
       break;
     }
   }
@@ -449,6 +449,30 @@ export const buildLedgerReportData = async (filters = {}) => {
       balanceAfter.set(String(tx._id), accountClosingBalance);
     }
   }
+
+  // A mortgage report runs on the debt: worked back from today's real balance.
+  if (scope === 'MORTGAGE' && entityDetails) {
+    const payments = await MortgagePayment.find({
+      companyId,
+      mortgageId: entityDetails._id,
+      status: { $ne: 'VOID' },
+      isDeleted: { $ne: true },
+      ...(periodStart && { paymentDate: { $gte: periodStart } }),
+    })
+      .sort({ paymentDate: 1, createdAt: 1 })
+      .select('transactionId principalAmount paymentDate')
+      .lean();
+    openingBalance = round2(
+      (entityDetails.outstandingPrincipalBalance || 0) + payments.reduce((sum, p) => sum + (p.principalAmount || 0), 0)
+    );
+    accountClosingBalance = openingBalance;
+    for (const p of payments) {
+      if (periodEnd && new Date(p.paymentDate) > periodEnd) break;
+      accountClosingBalance = round2(accountClosingBalance - (p.principalAmount || 0));
+      balanceAfter.set(String(p.transactionId), accountClosingBalance);
+    }
+  }
+  const isMortgageDebt = scope === 'MORTGAGE' && Boolean(entityDetails);
 
   // 3. Apply Specific Subsidiary Filters
   if (transactionType && scope !== 'TRANSACTION_TYPE') query.transactionType = transactionType;
@@ -584,7 +608,8 @@ export const buildLedgerReportData = async (filters = {}) => {
     // Track Category / Nominal Head summary
     const headName = tx.head || tx.headId?.name || (isTransfer ? 'Internal Transfer' : tx.categoryId?.name || tx.transactionType || 'Unclassified');
     const subHeadName = tx.subHead || tx.subHeadId?.name || '';
-    const fullCatName = headName && subHeadName ? `${headName} · ${subHeadName}` : headName;
+    // A mortgage payment holds interest, capital and fees, so it is not all "interest".
+    const fullCatName = tx.transactionType === 'MORTGAGE_PAYMENT' ? 'Mortgage payments' : headName && subHeadName ? `${headName} · ${subHeadName}` : headName;
     const catType = tx.categoryId?.type || (isTransfer ? 'TRANSFER' : tx.transactionType);
 
     if (!categoryMap.has(fullCatName)) {
@@ -644,11 +669,7 @@ export const buildLedgerReportData = async (filters = {}) => {
     const yKey = mKey !== 'Unknown' ? mKey.slice(0, 4) : 'Unknown';
 
     if (!monthlyMap.has(mKey)) {
-      const [yStr, mStr] = mKey.split('-');
-      const monthDate = mStr ? new Date(Number(yStr), Number(mStr) - 1, 1) : null;
-      const monthLabel = monthDate && !isNaN(monthDate.getTime())
-        ? monthDate.toLocaleString('en-GB', { month: 'short', year: 'numeric' })
-        : mKey;
+      const monthLabel = shortMonth(mKey);
       monthlyMap.set(mKey, {
         month: mKey,
         monthLabel,
@@ -712,7 +733,7 @@ export const buildLedgerReportData = async (filters = {}) => {
     };
   });
 
-  const closingBalance = isLiquidity ? accountClosingBalance : round2(runningBalance);
+  const closingBalance = isLiquidity || isMortgageDebt ? accountClosingBalance : round2(runningBalance);
   const netCashMovement = round2(totalMoneyIn - totalMoneyOut);
 
   // Format date range label
@@ -743,6 +764,7 @@ export const buildLedgerReportData = async (filters = {}) => {
     entityDetails,
     isLiquidity,
     isMortgage,
+    isMortgageDebt,
     generatedAt: now,
     summary: {
       transactionCount: entries.length,
@@ -830,7 +852,7 @@ const buildTenantReportData = async (base, requestedTenantId) => {
     entityDetails: tenant,
     isLiquidity: true, // has a brought-forward and a closing balance
     isMortgage: false,
-    labels: { moneyIn: 'Rent received', moneyOut: 'Rent charged', closing: 'Balance owed' },
+    labels: { opening: 'Owed at start', moneyIn: 'Rent received', moneyOut: 'Rent charged', closing: 'Balance owed' },
     summary: {
       transactionCount: entries.length,
       openingBalance: ledger.openingBalance,
@@ -853,7 +875,7 @@ const buildTenantReportData = async (base, requestedTenantId) => {
       .sort((a, b) => a.key.localeCompare(b.key))
       .map((g) => ({
         month: g.key,
-        monthLabel: new Date(`${g.key}-01T00:00:00Z`).toLocaleString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }),
+        monthLabel: shortMonth(g.key),
         count: g.count, moneyIn: g.moneyIn, moneyOut: g.moneyOut, net: round2(g.moneyIn - g.moneyOut),
       })),
     yearlyBreakdown: [],
@@ -868,6 +890,11 @@ const buildTenantReportData = async (base, requestedTenantId) => {
 export const generateExcelReport = async (reportData) => {
   const activeCompName = reportData.companyLegalName || reportData.companyName || 'PixxTechnologies UK Property Finance';
   const labels = reportData.labels;
+  // A reference that only repeats the voucher number says nothing new.
+  const ownReference = (tx) => (tx.reference && tx.reference !== tx.voucherNo ? tx.reference : '-');
+  const isDebt = Boolean(reportData.isMortgageDebt);
+  // Only a bank account, a tenant or one mortgage has a real opening balance.
+  const hasBalance = reportData.isLiquidity !== false || isDebt;
   const workbook = new ExcelJS.Workbook();
   workbook.creator = activeCompName;
   workbook.lastModifiedBy = `${activeCompName} Reporting Engine`;
@@ -889,8 +916,14 @@ export const generateExcelReport = async (reportData) => {
   // Embed Official Company Logo if available
   const logoPath = getCompanyLogoPath(reportData.companyId);
   let logoImageId = null;
+  let logoSize = { width: 140, height: 46 };
   if (fs.existsSync(logoPath)) {
     try {
+      // PNG files hold their real width and height at bytes 16-23: keep the logo's shape.
+      const png = fs.readFileSync(logoPath);
+      const [width, height] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+      const scale = Math.min(140 / width, 66 / height);
+      if (scale > 0 && Number.isFinite(scale)) logoSize = { width: Math.round(width * scale), height: Math.round(height * scale) };
       logoImageId = workbook.addImage({
         filename: logoPath,
         extension: 'png',
@@ -939,7 +972,7 @@ export const generateExcelReport = async (reportData) => {
   if (logoImageId !== null) {
     summarySheet.addImage(logoImageId, {
       tl: { col: 0.15, row: 0.15 },
-      ext: { width: 140, height: 46 },
+      ext: logoSize,
     });
   }
 
@@ -958,26 +991,26 @@ export const generateExcelReport = async (reportData) => {
 
   summarySheet.mergeCells('C3:F3');
   const h3 = summarySheet.getCell('C3');
-  h3.value = `${(reportData.reportTitle || 'General Ledger').toUpperCase()} — EXECUTIVE AUDIT REPORT`;
+  h3.value = reportData.reportTitle || 'Ledger';
   h3.font = { name: 'Segoe UI', size: 10.5, bold: true, color: { argb: 'FF' + brandIndigo } };
   h3.alignment = { vertical: 'middle', horizontal: 'left' };
 
   // Top Right Audit Metadata Pill (Cols G to H)
   summarySheet.mergeCells('G1:H1');
   const m1 = summarySheet.getCell('G1');
-  m1.value = `AUDIT REF: ${reportData.reportRef}`;
+  m1.value = `Reference: ${reportData.reportRef}`;
   m1.font = { name: 'Segoe UI', size: 9, bold: true, color: { argb: 'FF' + brandHeaderDarkText } };
   m1.alignment = { vertical: 'middle', horizontal: 'right' };
 
   summarySheet.mergeCells('G2:H2');
   const m2 = summarySheet.getCell('G2');
-  m2.value = `PERIOD: ${reportData.periodLabel}`;
+  m2.value = `Period: ${reportData.periodLabel}`;
   m2.font = { name: 'Segoe UI', size: 8.5, bold: true, color: { argb: 'FF475569' } };
   m2.alignment = { vertical: 'middle', horizontal: 'right' };
 
   summarySheet.mergeCells('G3:H3');
   const m3 = summarySheet.getCell('G3');
-  m3.value = `GENERATED: ${formatUKDate(reportData.generatedAt)} ${new Date(reportData.generatedAt).toLocaleTimeString('en-GB')}`;
+  m3.value = `Generated: ${formatUKDate(reportData.generatedAt)}`;
   m3.font = { name: 'Segoe UI', size: 8, color: { argb: 'FF64748B' } };
   m3.alignment = { vertical: 'middle', horizontal: 'right' };
 
@@ -1003,18 +1036,18 @@ export const generateExcelReport = async (reportData) => {
 
   // Card 1: OPENING BALANCE (B/F) - Slate Card
   summarySheet.mergeCells('A6:B6');
-  summarySheet.getCell('A6').value = 'OPENING BALANCE (B/F)';
+  summarySheet.getCell('A6').value = labels?.opening?.toUpperCase() || (isDebt ? 'DEBT AT START' : hasBalance ? 'OPENING BALANCE' : 'TRANSACTIONS');
   summarySheet.getCell('A6').font = { name: 'Segoe UI', size: 8.5, bold: true, color: { argb: 'FF475569' } };
   summarySheet.getCell('A6').alignment = { vertical: 'middle', horizontal: 'center' };
 
   summarySheet.mergeCells('A7:B7');
-  summarySheet.getCell('A7').value = reportData.summary.openingBalance;
-  summarySheet.getCell('A7').numFmt = '"£"#,##0.00;[Red]-"£"#,##0.00;"£"0.00';
+  summarySheet.getCell('A7').value = hasBalance ? reportData.summary.openingBalance : reportData.summary.transactionCount;
+  summarySheet.getCell('A7').numFmt = hasBalance ? gbpNumberFormat : '#,##0';
   summarySheet.getCell('A7').font = { name: 'Segoe UI', size: 15, bold: true, color: { argb: 'FF0F172A' } };
   summarySheet.getCell('A7').alignment = { vertical: 'middle', horizontal: 'center' };
 
   summarySheet.mergeCells('A8:B8');
-  summarySheet.getCell('A8').value = 'Brought Forward Status';
+  summarySheet.getCell('A8').value = hasBalance ? 'Brought forward' : 'In this report';
   summarySheet.getCell('A8').font = { name: 'Segoe UI', size: 7.5, italic: true, color: { argb: 'FF64748B' } };
   summarySheet.getCell('A8').alignment = { vertical: 'middle', horizontal: 'center' };
 
@@ -1022,18 +1055,18 @@ export const generateExcelReport = async (reportData) => {
 
   // Card 2: TOTAL RECEIPTS (IN) - Emerald Card
   summarySheet.mergeCells('C6:D6');
-  summarySheet.getCell('C6').value = labels ? labels.moneyIn.toUpperCase() : 'TOTAL RECEIPTS (IN)';
+  summarySheet.getCell('C6').value = labels ? labels.moneyIn.toUpperCase() : isDebt ? 'CAPITAL REPAID' : 'MONEY IN';
   summarySheet.getCell('C6').font = { name: 'Segoe UI', size: 8.5, bold: true, color: { argb: 'FF065F46' } };
   summarySheet.getCell('C6').alignment = { vertical: 'middle', horizontal: 'center' };
 
   summarySheet.mergeCells('C7:D7');
-  summarySheet.getCell('C7').value = reportData.summary.totalMoneyIn;
+  summarySheet.getCell('C7').value = isDebt ? reportData.summary.totalMortgagePrincipal : reportData.summary.totalMoneyIn;
   summarySheet.getCell('C7').numFmt = '"£"#,##0.00;[Red]-"£"#,##0.00;"£"0.00';
   summarySheet.getCell('C7').font = { name: 'Segoe UI', size: 15, bold: true, color: { argb: 'FF059669' } };
   summarySheet.getCell('C7').alignment = { vertical: 'middle', horizontal: 'center' };
 
   summarySheet.mergeCells('C8:D8');
-  summarySheet.getCell('C8').value = labels ? 'Paid by the tenant' : 'Total Credited Inflows';
+  summarySheet.getCell('C8').value = labels ? 'Paid by the tenant' : isDebt ? 'Taken off the debt' : 'Received';
   summarySheet.getCell('C8').font = { name: 'Segoe UI', size: 7.5, italic: true, color: { argb: 'FF047857' } };
   summarySheet.getCell('C8').alignment = { vertical: 'middle', horizontal: 'center' };
 
@@ -1041,7 +1074,7 @@ export const generateExcelReport = async (reportData) => {
 
   // Card 3: TOTAL PAYMENTS (OUT) - Rose Card
   summarySheet.mergeCells('E6:F6');
-  summarySheet.getCell('E6').value = labels ? labels.moneyOut.toUpperCase() : 'TOTAL PAYMENTS (OUT)';
+  summarySheet.getCell('E6').value = labels ? labels.moneyOut.toUpperCase() : isDebt ? 'TOTAL PAID' : 'MONEY OUT';
   summarySheet.getCell('E6').font = { name: 'Segoe UI', size: 8.5, bold: true, color: { argb: 'FF9F1239' } };
   summarySheet.getCell('E6').alignment = { vertical: 'middle', horizontal: 'center' };
 
@@ -1052,7 +1085,7 @@ export const generateExcelReport = async (reportData) => {
   summarySheet.getCell('E7').alignment = { vertical: 'middle', horizontal: 'center' };
 
   summarySheet.mergeCells('E8:F8');
-  summarySheet.getCell('E8').value = labels ? 'Billed to the tenant' : 'Total Debited Disbursements';
+  summarySheet.getCell('E8').value = labels ? 'Billed to the tenant' : isDebt ? 'Interest, capital and fees' : 'Paid';
   summarySheet.getCell('E8').font = { name: 'Segoe UI', size: 7.5, italic: true, color: { argb: 'FFBE123C' } };
   summarySheet.getCell('E8').alignment = { vertical: 'middle', horizontal: 'center' };
 
@@ -1061,18 +1094,18 @@ export const generateExcelReport = async (reportData) => {
   // Card 4: CLOSING BALANCE (C/F) or NET CASH MOVEMENT - Indigo Card
   const isLiq = reportData.isLiquidity !== false;
   summarySheet.mergeCells('G6:H6');
-  summarySheet.getCell('G6').value = labels ? labels.closing.toUpperCase() : isLiq ? 'CLOSING BALANCE (C/F)' : 'NET CASH MOVEMENT';
+  summarySheet.getCell('G6').value = labels ? labels.closing.toUpperCase() : isDebt ? 'DEBT LEFT' : isLiq ? 'CLOSING BALANCE' : 'NET MOVEMENT';
   summarySheet.getCell('G6').font = { name: 'Segoe UI', size: 8.5, bold: true, color: { argb: 'FF3730A3' } };
   summarySheet.getCell('G6').alignment = { vertical: 'middle', horizontal: 'center' };
 
   summarySheet.mergeCells('G7:H7');
-  summarySheet.getCell('G7').value = isLiq ? reportData.summary.closingBalance : reportData.summary.netCashMovement;
+  summarySheet.getCell('G7').value = isLiq || isDebt ? reportData.summary.closingBalance : reportData.summary.netCashMovement;
   summarySheet.getCell('G7').numFmt = '"£"#,##0.00;[Red]-"£"#,##0.00;"£"0.00';
   summarySheet.getCell('G7').font = { name: 'Segoe UI', size: 15, bold: true, color: { argb: 'FF4338CA' } };
   summarySheet.getCell('G7').alignment = { vertical: 'middle', horizontal: 'center' };
 
   summarySheet.mergeCells('G8:H8');
-  summarySheet.getCell('G8').value = isLiq ? 'Carried Forward Position' : 'Receipts Less Disbursements';
+  summarySheet.getCell('G8').value = isDebt ? 'After these payments' : isLiq ? 'At the end of the period' : 'Money in less money out';
   summarySheet.getCell('G8').font = { name: 'Segoe UI', size: 7.5, italic: true, color: { argb: 'FF4F46E5' } };
   summarySheet.getCell('G8').alignment = { vertical: 'middle', horizontal: 'center' };
 
@@ -1084,34 +1117,38 @@ export const generateExcelReport = async (reportData) => {
   // Secondary Performance Metrics Bar (Rows 10-11)
   // -------------------------------------------------------------------------
   summarySheet.mergeCells('A10:B10');
-  summarySheet.getCell('A10').value = 'Recorded Operational Income:';
+  summarySheet.getCell('A10').value = isDebt ? 'Interest paid' : 'Income';
   summarySheet.getCell('A10').font = { name: 'Segoe UI', size: 8.5, bold: true, color: { argb: 'FF475569' } };
   summarySheet.mergeCells('A11:B11');
-  summarySheet.getCell('A11').value = reportData.summary.totalIncome;
+  summarySheet.getCell('A11').value = isDebt ? reportData.summary.totalMortgageInterest : reportData.summary.totalIncome;
   summarySheet.getCell('A11').numFmt = '"£"#,##0.00;[Red]-"£"#,##0.00;"£"0.00';
   summarySheet.getCell('A11').font = { name: 'Segoe UI', size: 11, bold: true, color: { argb: 'FF059669' } };
 
   summarySheet.mergeCells('C10:D10');
-  summarySheet.getCell('C10').value = 'Operating Expenses:';
+  summarySheet.getCell('C10').value = isDebt ? 'Capital repaid' : 'Running costs (with lender fees)';
   summarySheet.getCell('C10').font = { name: 'Segoe UI', size: 8.5, bold: true, color: { argb: 'FF475569' } };
   summarySheet.mergeCells('C11:D11');
-  summarySheet.getCell('C11').value = reportData.summary.totalOperatingExpenses;
+  summarySheet.getCell('C11').value = isDebt
+    ? reportData.summary.totalMortgagePrincipal
+    : round2(reportData.summary.totalOperatingExpenses + reportData.summary.totalMortgageFees);
   summarySheet.getCell('C11').numFmt = '"£"#,##0.00;[Red]-"£"#,##0.00;"£"0.00';
   summarySheet.getCell('C11').font = { name: 'Segoe UI', size: 11, bold: true, color: { argb: 'FFE11D48' } };
 
   summarySheet.mergeCells('E10:F10');
-  summarySheet.getCell('E10').value = 'Net Cash Flow:';
+  summarySheet.getCell('E10').value = isDebt ? 'Lender fees' : 'Mortgage interest and capital';
   summarySheet.getCell('E10').font = { name: 'Segoe UI', size: 8.5, bold: true, color: { argb: 'FF475569' } };
   summarySheet.mergeCells('E11:F11');
-  summarySheet.getCell('E11').value = reportData.summary.netCashMovement;
+  summarySheet.getCell('E11').value = isDebt
+    ? reportData.summary.totalMortgageFees
+    : round2(reportData.summary.totalMortgageInterest + reportData.summary.totalMortgagePrincipal);
   summarySheet.getCell('E11').numFmt = '"£"#,##0.00;[Red]-"£"#,##0.00;"£"0.00';
   summarySheet.getCell('E11').font = { name: 'Segoe UI', size: 11, bold: true, color: { argb: 'FF4338CA' } };
 
   summarySheet.mergeCells('G10:H10');
-  summarySheet.getCell('G10').value = 'Total Audit Volume:';
+  summarySheet.getCell('G10').value = 'Transactions';
   summarySheet.getCell('G10').font = { name: 'Segoe UI', size: 8.5, bold: true, color: { argb: 'FF475569' } };
   summarySheet.mergeCells('G11:H11');
-  summarySheet.getCell('G11').value = `${reportData.summary.transactionCount} Posted Transactions`;
+  summarySheet.getCell('G11').value = reportData.summary.transactionCount;
   summarySheet.getCell('G11').font = { name: 'Segoe UI', size: 11, bold: true, color: { argb: 'FF0F172A' } };
 
   for (let r = 10; r <= 11; r++) {
@@ -1127,6 +1164,10 @@ export const generateExcelReport = async (reportData) => {
     }
   }
 
+  for (const column of ['A', 'C', 'E', 'G']) {
+    for (const row of [10, 11]) summarySheet.getCell(`${column}${row}`).alignment = { vertical: 'middle', horizontal: 'center' };
+  }
+
   summarySheet.getRow(12).height = 14; // Spacing
 
   let nextRow = 13;
@@ -1137,7 +1178,7 @@ export const generateExcelReport = async (reportData) => {
   if (reportData.monthlyBreakdown && reportData.monthlyBreakdown.length > 0) {
     summarySheet.mergeCells(`A${nextRow}:H${nextRow}`);
     const secM = summarySheet.getCell(`A${nextRow}`);
-    secM.value = 'MONTHLY CASHFLOW & TRANSACTION VOLUME SUMMARY';
+    secM.value = 'MONTH BY MONTH';
     secM.font = { name: 'Segoe UI', size: 9.5, bold: true, color: { argb: 'FF' + brandRoyal } };
     secM.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + brandSectionFill } };
     secM.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
@@ -1146,13 +1187,13 @@ export const generateExcelReport = async (reportData) => {
 
     // Table Header
     summarySheet.mergeCells(`A${nextRow}:B${nextRow}`);
-    summarySheet.getCell(`A${nextRow}`).value = 'Reporting Month';
+    summarySheet.getCell(`A${nextRow}`).value = 'Month';
     summarySheet.mergeCells(`C${nextRow}:D${nextRow}`);
     summarySheet.getCell(`C${nextRow}`).value = labels ? `${labels.moneyIn} (£)` : 'Money In (£)';
     summarySheet.mergeCells(`E${nextRow}:F${nextRow}`);
     summarySheet.getCell(`E${nextRow}`).value = labels ? `${labels.moneyOut} (£)` : 'Money Out (£)';
     summarySheet.getCell(`G${nextRow}`).value = 'Net Movement (£)';
-    summarySheet.getCell(`H${nextRow}`).value = 'Vouchers';
+    summarySheet.getCell(`H${nextRow}`).value = 'Transactions';
 
     summarySheet.getRow(nextRow).height = 22;
     for (let c = 1; c <= 8; c++) {
@@ -1208,7 +1249,7 @@ export const generateExcelReport = async (reportData) => {
 
     // Total Row
     summarySheet.mergeCells(`A${nextRow}:B${nextRow}`);
-    summarySheet.getCell(`A${nextRow}`).value = 'CUMULATIVE CASHFLOW TOTALS';
+    summarySheet.getCell(`A${nextRow}`).value = 'TOTAL';
     summarySheet.mergeCells(`C${nextRow}:D${nextRow}`);
     summarySheet.getCell(`C${nextRow}`).value = { formula: `SUM(C${mStartRow}:C${nextRow - 1})` };
     summarySheet.getCell(`C${nextRow}`).numFmt = '"£"#,##0.00;[Red]-"£"#,##0.00;"£"0.00';
@@ -1240,7 +1281,7 @@ export const generateExcelReport = async (reportData) => {
   if (reportData.categoryBreakdown && reportData.categoryBreakdown.length > 0) {
     summarySheet.mergeCells(`A${nextRow}:H${nextRow}`);
     const sec1 = summarySheet.getCell(`A${nextRow}`);
-    sec1.value = 'NOMINAL ACCOUNT HEAD & CATEGORY BREAKDOWN';
+    sec1.value = 'BY CATEGORY';
     sec1.font = { name: 'Segoe UI', size: 9.5, bold: true, color: { argb: 'FF' + brandRoyal } };
     sec1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + brandSectionFill } };
     sec1.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
@@ -1249,12 +1290,12 @@ export const generateExcelReport = async (reportData) => {
 
     // Table Header
     summarySheet.mergeCells(`A${nextRow}:C${nextRow}`);
-    summarySheet.getCell(`A${nextRow}`).value = 'Category / Nominal Head';
-    summarySheet.getCell(`D${nextRow}`).value = 'Accounting Type';
-    summarySheet.getCell(`E${nextRow}`).value = 'Voucher Count';
-    summarySheet.mergeCells(`F${nextRow}:G${nextRow}`);
-    summarySheet.getCell(`F${nextRow}`).value = 'Total Volume (£)';
-    summarySheet.getCell(`H${nextRow}`).value = '% Share';
+    summarySheet.getCell(`A${nextRow}`).value = 'Category';
+    summarySheet.getCell(`D${nextRow}`).value = 'Type';
+    summarySheet.getCell(`E${nextRow}`).value = 'Transactions';
+    summarySheet.getCell(`F${nextRow}`).value = labels ? `${labels.moneyIn} (£)` : 'Money In (£)';
+    summarySheet.getCell(`G${nextRow}`).value = labels ? `${labels.moneyOut} (£)` : 'Money Out (£)';
+    summarySheet.getCell(`H${nextRow}`).value = 'Net (£)';
 
     summarySheet.getRow(nextRow).height = 22;
     for (let c = 1; c <= 8; c++) {
@@ -1274,19 +1315,19 @@ export const generateExcelReport = async (reportData) => {
 
     // Data Rows
     const catStartRow = nextRow;
-    const grandCatTotal = reportData.categoryBreakdown.reduce((sum, c) => sum + Math.abs(c.total), 0) || 1;
 
     reportData.categoryBreakdown.forEach((cat, idx) => {
       const isEven = idx % 2 === 0;
       summarySheet.mergeCells(`A${nextRow}:C${nextRow}`);
       summarySheet.getCell(`A${nextRow}`).value = cat.name;
-      summarySheet.getCell(`D${nextRow}`).value = cat.type;
+      summarySheet.getCell(`D${nextRow}`).value = plainLabel(cat.type);
       summarySheet.getCell(`E${nextRow}`).value = cat.count;
-      summarySheet.mergeCells(`F${nextRow}:G${nextRow}`);
-      summarySheet.getCell(`F${nextRow}`).value = cat.total;
-      summarySheet.getCell(`F${nextRow}`).numFmt = '"£"#,##0.00;[Red]-"£"#,##0.00;"£"0.00';
-      summarySheet.getCell(`H${nextRow}`).value = Math.abs(cat.total) / grandCatTotal;
-      summarySheet.getCell(`H${nextRow}`).numFmt = '0.0%';
+      const catIn = cat.moneyIn ?? (cat.type === 'INCOME' ? cat.total : 0);
+      const catOut = cat.moneyOut ?? (cat.type === 'INCOME' ? 0 : cat.total);
+      [['F', catIn], ['G', catOut], ['H', round2(catIn - catOut)]].forEach(([column, value]) => {
+        summarySheet.getCell(`${column}${nextRow}`).value = value;
+        summarySheet.getCell(`${column}${nextRow}`).numFmt = '"£"#,##0.00;[Red]-"£"#,##0.00;"-"';
+      });
 
       summarySheet.getRow(nextRow).height = 20;
       for (let c = 1; c <= 8; c++) {
@@ -1311,13 +1352,12 @@ export const generateExcelReport = async (reportData) => {
 
     // Total Row
     summarySheet.mergeCells(`A${nextRow}:D${nextRow}`);
-    summarySheet.getCell(`A${nextRow}`).value = 'TOTAL NOMINAL VOLUME';
+    summarySheet.getCell(`A${nextRow}`).value = 'TOTAL';
     summarySheet.getCell(`E${nextRow}`).value = { formula: `SUM(E${catStartRow}:E${nextRow - 1})` };
-    summarySheet.mergeCells(`F${nextRow}:G${nextRow}`);
-    summarySheet.getCell(`F${nextRow}`).value = { formula: `SUM(F${catStartRow}:F${nextRow - 1})` };
-    summarySheet.getCell(`F${nextRow}`).numFmt = '"£"#,##0.00;[Red]-"£"#,##0.00;"£"0.00';
-    summarySheet.getCell(`H${nextRow}`).value = 1.0;
-    summarySheet.getCell(`H${nextRow}`).numFmt = '0.0%';
+    for (const column of ['F', 'G', 'H']) {
+      summarySheet.getCell(`${column}${nextRow}`).value = { formula: `SUM(${column}${catStartRow}:${column}${nextRow - 1})` };
+      summarySheet.getCell(`${column}${nextRow}`).numFmt = '"£"#,##0.00;[Red]-"£"#,##0.00;"£"0.00';
+    }
 
     summarySheet.getRow(nextRow).height = 22;
     for (let c = 1; c <= 8; c++) {
@@ -1340,7 +1380,7 @@ export const generateExcelReport = async (reportData) => {
   if (reportData.propertyBreakdown && reportData.propertyBreakdown.length > 0) {
     summarySheet.mergeCells(`A${nextRow}:H${nextRow}`);
     const sec2 = summarySheet.getCell(`A${nextRow}`);
-    sec2.value = 'PROPERTY ASSET & UNIT FINANCIAL SUMMARY';
+    sec2.value = 'BY PROPERTY';
     sec2.font = { name: 'Segoe UI', size: 9.5, bold: true, color: { argb: 'FF' + brandRoyal } };
     sec2.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + brandSectionFill } };
     sec2.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
@@ -1349,13 +1389,13 @@ export const generateExcelReport = async (reportData) => {
 
     // Table Header
     summarySheet.mergeCells(`A${nextRow}:B${nextRow}`);
-    summarySheet.getCell(`A${nextRow}`).value = 'Property Asset / Unit';
+    summarySheet.getCell(`A${nextRow}`).value = 'Property';
     summarySheet.getCell(`C${nextRow}`).value = 'Postcode';
-    summarySheet.getCell(`D${nextRow}`).value = 'Vouchers';
-    summarySheet.getCell(`E${nextRow}`).value = 'Rental Receipts (£)';
-    summarySheet.getCell(`F${nextRow}`).value = 'Operating Costs (£)';
+    summarySheet.getCell(`D${nextRow}`).value = 'Transactions';
+    summarySheet.getCell(`E${nextRow}`).value = 'Money In (£)';
+    summarySheet.getCell(`F${nextRow}`).value = 'Money Out (£)';
     summarySheet.mergeCells(`G${nextRow}:H${nextRow}`);
-    summarySheet.getCell(`G${nextRow}`).value = 'Net Surplus / Deficit (£)';
+    summarySheet.getCell(`G${nextRow}`).value = 'Net (£)';
 
     summarySheet.getRow(nextRow).height = 22;
     for (let c = 1; c <= 8; c++) {
@@ -1374,7 +1414,18 @@ export const generateExcelReport = async (reportData) => {
     nextRow++;
 
     const propStartRow = nextRow;
-    reportData.propertyBreakdown.forEach((prop, idx) => {
+    // Entries with no property get their own row, so this table adds up to the report total.
+    const linked = (key) => round2(reportData.propertyBreakdown.reduce((sum, p) => sum + (p[key] || 0), 0));
+    const otherIn = round2(reportData.summary.totalMoneyIn - linked('income'));
+    const otherOut = round2(reportData.summary.totalMoneyOut - linked('expense'));
+    const otherCount = reportData.summary.transactionCount - linked('count');
+    const propertyRows = [...reportData.propertyBreakdown];
+    if (otherCount > 0) {
+      propertyRows.push({
+        name: 'Not linked to a property', count: otherCount, income: otherIn, expense: otherOut, net: round2(otherIn - otherOut),
+      });
+    }
+    propertyRows.forEach((prop, idx) => {
       const isEven = idx % 2 === 0;
       summarySheet.mergeCells(`A${nextRow}:B${nextRow}`);
       summarySheet.getCell(`A${nextRow}`).value = prop.unitName ? `${prop.name} — ${prop.unitName}` : prop.name;
@@ -1411,7 +1462,7 @@ export const generateExcelReport = async (reportData) => {
 
     // Total Row
     summarySheet.mergeCells(`A${nextRow}:C${nextRow}`);
-    summarySheet.getCell(`A${nextRow}`).value = 'PORTFOLIO GRAND TOTALS';
+    summarySheet.getCell(`A${nextRow}`).value = 'TOTAL';
     summarySheet.getCell(`D${nextRow}`).value = { formula: `SUM(D${propStartRow}:D${nextRow - 1})` };
     summarySheet.getCell(`E${nextRow}`).value = { formula: `SUM(E${propStartRow}:E${nextRow - 1})` };
     summarySheet.getCell(`E${nextRow}`).numFmt = '"£"#,##0.00;[Red]-"£"#,##0.00;"£"0.00';
@@ -1446,7 +1497,7 @@ export const generateExcelReport = async (reportData) => {
   txSheet.columns = [
     { width: 14 }, // A: Date
     { width: 14 }, // B: Period
-    { width: 18 }, // C: Voucher No
+    { width: 24 }, // C: Voucher No
     { width: 18 }, // D: Reference
     { width: 38 }, // E: Narration
     { width: 18 }, // F: Type
@@ -1465,7 +1516,7 @@ export const generateExcelReport = async (reportData) => {
   if (logoImageId !== null) {
     txSheet.addImage(logoImageId, {
       tl: { col: 0.15, row: 0.15 },
-      ext: { width: 140, height: 46 },
+      ext: logoSize,
     });
   }
 
@@ -1478,20 +1529,20 @@ export const generateExcelReport = async (reportData) => {
 
   txSheet.mergeCells('C2:J2');
   const tH2 = txSheet.getCell('C2');
-  tH2.value = 'OFFICIAL TRANSACTIONS REGISTER & AUDIT JOURNAL';
+  tH2.value = 'All transactions in this report';
   tH2.font = { name: 'Segoe UI', size: 10.5, bold: true, color: { argb: 'FF' + brandIndigo } };
   tH2.alignment = { vertical: 'middle', horizontal: 'left' };
 
   txSheet.mergeCells('C3:J3');
   const tH3 = txSheet.getCell('C3');
-  tH3.value = `${(reportData.reportTitle || 'General Ledger').toUpperCase()} • REPORTING PERIOD: ${reportData.periodLabel}`;
+  tH3.value = `${reportData.reportTitle || 'Ledger'} | ${reportData.periodLabel}`;
   tH3.font = { name: 'Segoe UI', size: 8.5, color: { argb: 'FF64748B' } };
   tH3.alignment = { vertical: 'middle', horizontal: 'left' };
 
   // Sheet 2 Top Right Metadata
   txSheet.mergeCells('K1:O1');
   const tM1 = txSheet.getCell('K1');
-  tM1.value = `AUDIT REF: ${reportData.reportRef}`;
+  tM1.value = `Reference: ${reportData.reportRef}`;
   tM1.font = { name: 'Segoe UI', size: 9, bold: true, color: { argb: 'FF' + brandHeaderDarkText } };
   tM1.alignment = { vertical: 'middle', horizontal: 'right' };
 
@@ -1503,7 +1554,7 @@ export const generateExcelReport = async (reportData) => {
 
   txSheet.mergeCells('K3:O3');
   const tM3 = txSheet.getCell('K3');
-  tM3.value = `GENERATED: ${formatUKDate(reportData.generatedAt)} ${new Date(reportData.generatedAt).toLocaleTimeString('en-GB')}`;
+  tM3.value = `Generated: ${formatUKDate(reportData.generatedAt)}`;
   tM3.font = { name: 'Segoe UI', size: 8, color: { argb: 'FF64748B' } };
   tM3.alignment = { vertical: 'middle', horizontal: 'right' };
 
@@ -1522,17 +1573,17 @@ export const generateExcelReport = async (reportData) => {
     'Date',
     'Period',
     'Voucher No',
-    'Reference / Invoice',
-    'Particulars / Narration',
-    'Transaction Type',
-    'Nominal Head / Category',
-    'Property Asset',
+    'Reference',
+    'Description',
+    'Type',
+    'Category',
+    'Property',
     'Unit',
     'Tenant',
-    'Account Head',
+    'Account',
     labels ? `${labels.moneyIn} (£)` : 'Money In (£)',
     labels ? `${labels.moneyOut} (£)` : 'Money Out (£)',
-    'Running Balance (£)',
+    reportData.isMortgageDebt ? 'Debt Left (£)' : labels ? `${labels.closing} (£)` : reportData.isLiquidity ? 'Balance (£)' : 'Running Total (£)',
     'Status',
   ];
 
@@ -1576,11 +1627,11 @@ export const generateExcelReport = async (reportData) => {
       const isEven = idx % 2 === 0;
       const r = txSheet.getRow(currentTxRow);
       r.getCell(1).value = formatUKDate(tx.date);
-      r.getCell(2).value = sanitizeCell(tx.periodMonth);
+      r.getCell(2).value = sanitizeCell(shortMonth(tx.periodMonth || '-'));
       r.getCell(3).value = sanitizeCell(tx.voucherNo);
-      r.getCell(4).value = sanitizeCell(tx.reference);
-      r.getCell(5).value = sanitizeCell(tx.narration);
-      r.getCell(6).value = sanitizeCell(tx.transactionType);
+      r.getCell(4).value = sanitizeCell(ownReference(tx));
+      r.getCell(5).value = sanitizeCell(friendlyText(tx.narration));
+      r.getCell(6).value = sanitizeCell(plainLabel(tx.transactionType));
       r.getCell(7).value = sanitizeCell(tx.categoryName);
       r.getCell(8).value = sanitizeCell(tx.propertyName);
       r.getCell(9).value = sanitizeCell(tx.unitName);
@@ -1634,7 +1685,7 @@ export const generateExcelReport = async (reportData) => {
     const lastDataRow = currentTxRow - 1;
     txSheet.mergeCells(`A${currentTxRow}:K${currentTxRow}`);
     const totLabel = txSheet.getCell(`A${currentTxRow}`);
-    totLabel.value = `GRAND TOTALS (${reportData.entries.length} POSTED RECORDS)`;
+    totLabel.value = `TOTAL (${reportData.entries.length} transactions)`;
     totLabel.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
 
     txSheet.getCell(`L${currentTxRow}`).value = { formula: `SUM(L6:L${lastDataRow})` };
@@ -1668,42 +1719,102 @@ export const generateExcelReport = async (reportData) => {
     };
   }
 
+  // Columns nobody filled in only make the page harder to read. Hidden, not removed, so formulas still work.
+  if (reportData.entries.length) {
+    for (const [column, field] of [[2, 'periodMonth'], [8, 'propertyName'], [9, 'unitName'], [10, 'tenantName']]) {
+      txSheet.getColumn(column).hidden = reportData.entries.every((tx) => !tx[field] || tx[field] === '-');
+    }
+    txSheet.getColumn(4).hidden = reportData.entries.every((tx) => ownReference(tx) === '-');
+    txSheet.getColumn(15).hidden = reportData.entries.every((tx) => tx.status === 'POSTED');
+  }
+
   // Generate buffer
+  summarySheet.eachRow((row) => {
+    const cell = row.getCell(1);
+    if (typeof cell.value === 'string') cell.alignment = { horizontal: 'left', indent: 1, ...cell.alignment, vertical: 'middle' };
+  });
   configureReportSheet(summarySheet);
+  // A short summary stays on one page instead of splitting a table.
+  if (summarySheet.rowCount <= 60) summarySheet.pageSetup.fitToHeight = 1;
+  summarySheet.pageSetup.orientation = summarySheet.rowCount > 36 ? 'portrait' : 'landscape';
   configureReportSheet(txSheet, { freezeRows: 5, headerRow: 5, lastDataRow: 5 + reportData.entries.length });
   styleReportBand(txSheet, 5, 'header');
   if (reportData.entries.length) {
     styleReportRows(txSheet, 6, 5 + reportData.entries.length, { currencyColumns: [12, 13, 14] });
     styleReportBand(txSheet, 6 + reportData.entries.length, 'total');
+    for (const column of ['L', 'M']) {
+      for (let row = 6; row < 6 + reportData.entries.length; row++) {
+        txSheet.getCell(`${column}${row}`).numFmt = '"£"#,##0.00;[Red]-"£"#,##0.00;"-"';
+      }
+    }
   }
-  return workbook.xlsx.writeBuffer();
+  return writeReportWorkbook(workbook);
 };
 
 /** Generate a print-ready PDF for any ledger scope. */
 export const generatePdfReport = (reportData) => {
-  const summary = reportData.summary;
+  const { summary, entries, labels, scope } = reportData;
   const title = reportData.reportTitle || 'Transaction ledger';
-  const { moneyIn: inLabel, moneyOut: outLabel, closing: closingLabel } = reportData.labels || {};
-  const balanceLabel = closingLabel || (reportData.isLiquidity ? 'Closing balance' : 'Net cash movement');
-  const balance = reportData.isLiquidity ? summary.closingBalance : summary.netCashMovement;
-  const moneyIn = { label: inLabel || 'Money in', width: 86, align: 'right', tone: () => 'green' };
-  const moneyOut = { label: outLabel || 'Money out', width: 86, align: 'right', tone: () => 'red' };
-  const columns = [
-    { label: 'Date', width: 78 },
-    { label: 'Voucher', width: 96 },
-    { label: 'Description', width: 176 },
-    { label: 'Category', width: 100 },
-    { label: 'Account', width: 91 },
-    { label: 'Property / unit', width: 116 },
-    moneyIn,
-    moneyOut,
-    { label: 'Balance', width: 88, align: 'right' },
-  ];
+  const isDebt = Boolean(reportData.isMortgageDebt);
+  const isMortgage = scope === 'MORTGAGE';
+  const hasBalance = reportData.isLiquidity !== false;
+  const named = (name) => (name && name !== '-' ? name : '');
+  const money = (value) => (value ? formatGBP(value) : '-');
+  const amount = (label, get, total, tone) => ({
+    label, width: 80, align: 'right', get, total, ...(tone && { tone: () => tone }),
+  });
+
+  // Show only the columns that say something new in this report.
+  const text = [
+    { label: 'Date', width: 68, get: (tx) => formatUKDate(tx.date) },
+    { label: scope === 'TENANT' ? 'Reference' : 'Voucher', width: 118, get: (tx) => tx.voucherNo },
+    { label: 'Description', width: isMortgage ? 180 : 200, get: (tx) => friendlyText(isMortgage ? String(tx.narration || '').replace(/ - Total £.*$/, '') : tx.narration) },
+    !isMortgage && scope !== 'TENANT' && { label: 'Category', width: 104, get: (tx) => tx.categoryName },
+    !['BANK', 'CASH'].includes(scope) && { label: 'Account', width: 104, get: (tx) => tx.accountName },
+    !isDebt && !(scope === 'PROPERTY' && entries.every((tx) => !named(tx.unitName))) && {
+      label: 'Property', width: 112, get: (tx) => [tx.propertyName, tx.unitName].filter(named).join(' / '),
+    },
+  ].filter(Boolean);
+
+  const figures = isMortgage
+    ? [
+        amount('Interest', (tx) => money(tx.interestComponent), summary.totalMortgageInterest),
+        amount('Capital', (tx) => money(tx.principalComponent), summary.totalMortgagePrincipal, 'green'),
+        amount('Fees', (tx) => money(tx.feeComponent), summary.totalMortgageFees),
+        amount('Total paid', (tx) => money(tx.moneyOut), summary.totalMoneyOut, 'red'),
+        ...(isDebt ? [amount('Debt left', (tx) => formatGBP(tx.runningBalance), summary.closingBalance)] : []),
+      ]
+    : [
+        amount(labels?.moneyIn || 'Money in', (tx) => money(tx.moneyIn), summary.totalMoneyIn, 'green'),
+        amount(labels?.moneyOut || 'Money out', (tx) => money(tx.moneyOut), summary.totalMoneyOut, 'red'),
+        amount(labels?.closing || (hasBalance ? 'Balance' : 'Running total'), (tx) => formatGBP(tx.runningBalance), summary.closingBalance),
+      ];
+  const columns = [...text, ...figures];
+
+  const metric = (label, value, tone) => ({ label, value: formatGBP(value), tone });
+  const count = { label: 'Transactions', value: summary.transactionCount, tone: 'blue' };
+  const metrics = isMortgage
+    ? [
+        isDebt ? metric('Debt at start', summary.openingBalance, 'blue') : count,
+        metric('Interest paid', summary.totalMortgageInterest, 'amber'),
+        metric('Capital repaid', summary.totalMortgagePrincipal, 'green'),
+        metric('Total paid', summary.totalMoneyOut, 'red'),
+        ...(isDebt ? [metric('Debt left', summary.closingBalance, 'teal')] : []),
+      ]
+    : [
+        hasBalance ? metric(labels?.opening || 'Opening balance', summary.openingBalance, 'blue') : count,
+        metric(labels?.moneyIn || 'Money in', summary.totalMoneyIn, 'green'),
+        metric(labels?.moneyOut || 'Money out', summary.totalMoneyOut, 'red'),
+        hasBalance
+          ? metric(labels?.closing || 'Closing balance', summary.closingBalance, 'teal')
+          : metric('Net movement', summary.netCashMovement, 'teal'),
+      ];
 
   return renderReportPdf({
     title,
     sections: [{
       title,
+      subtitle: reportData.scopeDescription,
       company: reportData.companyLegalName || reportData.companyName || 'PIXX Property',
       logo: getCompanyLogoPath(reportData.companyId),
       details: [
@@ -1711,22 +1822,12 @@ export const generatePdfReport = (reportData) => {
         reportData.reportRef && `Reference: ${reportData.reportRef}`,
         `Generated: ${formatUKDate(reportData.generatedAt)} | GBP`,
       ].filter(Boolean),
-      metrics: [
-        { label: 'Opening balance', value: formatGBP(summary.openingBalance), tone: 'blue' },
-        { label: inLabel || 'Money in', value: formatGBP(summary.totalMoneyIn), tone: 'green' },
-        { label: outLabel || 'Money out', value: formatGBP(summary.totalMoneyOut), tone: 'red' },
-        { label: balanceLabel, value: formatGBP(balance), tone: 'teal' },
-      ],
+      metrics,
       tables: [{
-        heading: `Transactions (${reportData.entries.length})`,
+        heading: `Transactions (${entries.length})`,
         columns,
-        rows: reportData.entries.map(tx => [
-          formatUKDate(tx.date), tx.voucherNo, tx.narration, tx.categoryName, tx.accountName,
-          [tx.propertyName, tx.unitName].filter(name => name && name !== '-').join(' / '),
-          tx.moneyIn ? formatGBP(tx.moneyIn) : '-', tx.moneyOut ? formatGBP(tx.moneyOut) : '-',
-          formatGBP(tx.runningBalance),
-        ]),
-        total: ['Total', '', '', '', '', '', formatGBP(summary.totalMoneyIn), formatGBP(summary.totalMoneyOut), formatGBP(summary.closingBalance)],
+        rows: entries.map((tx) => columns.map((column) => column.get(tx))),
+        total: columns.map((column, index) => (index === 0 ? 'Total' : column.total === undefined ? '' : formatGBP(column.total))),
         empty: 'No transactions match the selected period and filters.',
       }],
     }],
@@ -1748,5 +1849,5 @@ export const generateLandlordRentStatementExcel = async (companyId, { endMonth }
     periodTitle: statement.periodTitle,
     labels: statement.labels,
   });
-  return await wb.xlsx.writeBuffer();
+  return writeReportWorkbook(wb);
 };

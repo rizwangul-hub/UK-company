@@ -36,7 +36,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { formatGBP, formatUKDate } from '../utils/formatters.js';
-import { appliancesAPI, propertiesAPI, triggerBlobDownload } from '../services/api.js';
+import { appliancesAPI, propertiesAPI, downloadCsvRows } from '../services/api.js';
 import { ModalPortal } from '../components/ModalPortal.jsx';
 import ApplianceModal from '../components/ApplianceModal.jsx';
 import { APPLIANCE_ICONS, APPLIANCE_TYPE_TITLES } from '../components/PropertyAppliancesSection.jsx';
@@ -385,30 +385,28 @@ export function AppliancesPage({ selectedCompany }) {
     ];
 
     const rows = appliances.map((a) => [
-      `"${a.propertyId?.name || 'Unassigned Property'}"`,
-      `"${a.propertyAssignmentStatus || 'ASSIGNED'}"`,
-      `"${a.name || ''}"`,
-      `"${APPLIANCE_TYPE_TITLES[a.applianceType] || a.applianceType}"`,
-      `"${a.brand || ''}"`,
-      `"${a.modelNumber || ''}"`,
-      `"${a.serialNumber || 'UNVERIFIED'}"`,
-      `"${a.supplier || ''}"`,
-      `"${a.itemCode || ''}"`,
-      `"${a.purchaseDate ? a.purchaseDate.substring(0, 10) : ''}"`,
-      `"${a.purchasePrice || 0}"`,
-      `"${a.careServicesChargeGBP || a.serviceAgreement?.chargeGBP || 0}"`,
-      `"${a.serviceAgreement?.agreementReference || a.currysCareAndRepair?.planReferenceNumber || ''}"`,
-      `"${a.serviceAgreement?.durationYears || 5}"`,
-      `"${a.serviceAgreement?.endDate ? a.serviceAgreement.endDate.substring(0, 10) : ''}"`,
-      `"${a.squeakyCleanValet?.eligibilityStatus || 'NOT_VERIFIED'}"`,
-      `"${a.squeakyCleanValet?.nextValetDueDate ? a.squeakyCleanValet.nextValetDueDate.substring(0, 10) : ''}"`,
-      `"${a.documents?.length || 0}"`,
+      a.propertyId?.name || 'Unassigned Property',
+      a.propertyAssignmentStatus || 'ASSIGNED',
+      a.name || '',
+      APPLIANCE_TYPE_TITLES[a.applianceType] || a.applianceType,
+      a.brand || '',
+      a.modelNumber || '',
+      a.serialNumber || 'UNVERIFIED',
+      a.supplier || '',
+      a.itemCode || '',
+      a.purchaseDate ? a.purchaseDate.substring(0, 10) : '',
+      a.purchasePrice || 0,
+      a.careServicesChargeGBP || a.serviceAgreement?.chargeGBP || 0,
+      a.serviceAgreement?.agreementReference || a.currysCareAndRepair?.planReferenceNumber || '',
+      a.serviceAgreement?.durationYears || 5,
+      a.serviceAgreement?.endDate ? a.serviceAgreement.endDate.substring(0, 10) : '',
+      a.squeakyCleanValet?.eligibilityStatus || 'NOT_VERIFIED',
+      a.squeakyCleanValet?.nextValetDueDate ? a.squeakyCleanValet.nextValetDueDate.substring(0, 10) : '',
+      a.documents?.length || 0,
     ]);
 
-    const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const filename = `${selectedCompany?.slug || 'company'}_appliances_and_contracts_${new Date().toISOString().slice(0, 10)}.csv`;
-    triggerBlobDownload(blob, filename);
+    downloadCsvRows([headers, ...rows], filename);
   };
 
   return (

@@ -15,7 +15,7 @@ import {
   generateLandlordRentStatementExcel,
 } from '../src/services/reportExportService.js';
 import { round2 } from '../src/services/ledgerService.js';
-import { renderReportPdf } from '../src/services/reportPresentation.js';
+import { renderReportPdf, styleReportBand } from '../src/services/reportPresentation.js';
 
 test('REPORT SERVICE: Sanitize against CSV & Excel formula injection', () => {
   assert.equal(sanitizeCell('=SUM(A1:A10)'), "'=SUM(A1:A10)");
@@ -282,4 +282,48 @@ test('REPORT PRESENTATION: Handles empty and multi-page tables', async () => {
   });
   const pageCount = (multiPagePdf.toString('latin1').match(/\/Type \/Page\b/g) || []).length;
   assert.ok(pageCount > 1, 'Long registers should paginate instead of clipping off the page');
+});
+
+test('REPORT SERVICE: Excel tables agree with the report total and keep their answers', async () => {
+  const entry = { date: new Date('2026-10-02'), transactionType: 'INCOME', accountName: 'Main', status: 'POSTED', unitName: '-', tenantName: '-', propertyName: '-', periodMonth: '2026-10' };
+  const buffer = await generateExcelReport({
+    reportTitle: 'Complete Ledger', periodLabel: 'All', generatedAt: new Date(), isLiquidity: false,
+    summary: {
+      transactionCount: 2, openingBalance: 0, totalMoneyIn: 1000, totalMoneyOut: 40, totalIncome: 1000, totalOperatingExpenses: 40,
+      totalMortgageInterest: 0, totalMortgagePrincipal: 0, totalMortgageFees: 0, netCashMovement: 960, closingBalance: 960,
+    },
+    categoryBreakdown: [
+      { name: 'Rent', type: 'INCOME', count: 1, total: 1000, moneyIn: 1000, moneyOut: 0 },
+      { name: 'Keys', type: 'OPERATING_EXPENSE', count: 1, total: 40, moneyIn: 0, moneyOut: 40 },
+    ],
+    propertyBreakdown: [{ name: '14 Elm Road', postcode: 'NW1', income: 1000, expense: 0, net: 1000, count: 1 }],
+    monthlyBreakdown: [{ month: '2026-10', monthLabel: 'Oct 2026', count: 2, moneyIn: 1000, moneyOut: 40, net: 960 }],
+    entries: [
+      { ...entry, voucherNo: 'V1', reference: 'V1', narration: 'Rent - Period: 2026-10', moneyIn: 1000, moneyOut: 0, runningBalance: 1000 },
+      { ...entry, voucherNo: 'V2', reference: '-', narration: 'Keys', transactionType: 'EXPENSE', moneyIn: 0, moneyOut: 40, runningBalance: 960 },
+    ],
+  });
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(buffer);
+  const [summary, register] = workbook.worksheets;
+  const totals = [];
+  const names = [];
+  summary.eachRow((row) => {
+    names.push(row.getCell(1).value);
+    if (row.getCell(1).value === 'TOTAL') totals.push(row);
+  });
+  assert.ok(names.includes('Not linked to a property'));
+  assert.equal(totals.length, 3, 'month, category and property totals');
+  assert.equal(totals[0].getCell(7).result, 960);
+  assert.equal(totals[1].getCell(8).result, 960);
+  assert.equal(totals[2].getCell(7).result, 960);
+  assert.equal(register.getCell('E6').value, 'Rent - Period: Oct 2026');
+  assert.equal(register.getColumn(4).hidden, true, 'a reference that repeats the voucher is hidden');
+});
+
+test('REPORT SERVICE: Styling a heading does not create an extra row', () => {
+  const sheet = new ExcelJS.Workbook().addWorksheet('Test');
+  sheet.addRow(['Property', 'Amount']);
+  styleReportBand(sheet, 1, 'header');
+  assert.equal(sheet.rowCount, 1);
 });

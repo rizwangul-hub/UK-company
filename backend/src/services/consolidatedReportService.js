@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import { configureReportSheet, gbpNumberFormat, renderReportPdf, reportSum, styleReportBand, styleReportRows } from './reportPresentation.js';
+import { plainLabel, writeReportWorkbook, configureReportSheet, gbpNumberFormat, renderReportPdf, reportSum, styleReportBand, styleReportRows } from './reportPresentation.js';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -226,9 +226,15 @@ export async function generateConsolidatedGroupExcelReport({ companyIds = null, 
 
   // Iterate over each company in standard corporate order
   let statementPropertyCount = 0;
+  const emptyCompanies = [];
   for (const comp of visibleCompanies) {
     const compProps = statement.byCompany.get(comp.id) || [];
     statementPropertyCount += compProps.length;
+    // A company with no properties is named in one line below instead of printing an empty table.
+    if (!compProps.length) {
+      emptyCompanies.push(comp.name);
+      continue;
+    }
 
     // Company Header Banner
     ws1.mergeCells(`A${currentRow}:L${currentRow}`);
@@ -395,7 +401,7 @@ export async function generateConsolidatedGroupExcelReport({ companyIds = null, 
 
     ws1.mergeCells(`A${totR}:B${totR}`);
     const totLabel = ws1.getCell(`A${totR}`);
-    totLabel.value = `Grand Total Income — ${comp.name} (${compProps.length} Properties)`;
+    totLabel.value = `Total — ${comp.name} (${compProps.length})`;
     totLabel.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F172A' } };
     totLabel.alignment = { horizontal: 'center', vertical: 'middle' };
 
@@ -435,6 +441,15 @@ export async function generateConsolidatedGroupExcelReport({ companyIds = null, 
     currentRow += 3; // Spacer between companies
   }
 
+  if (emptyCompanies.length) {
+    ws1.mergeCells(`A${currentRow}:L${currentRow}`);
+    const note = ws1.getCell(`A${currentRow}`);
+    note.value = `No properties recorded yet: ${emptyCompanies.join(', ')}`;
+    note.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF64748B' } };
+    note.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+    currentRow += 2;
+  }
+
   // Master Group Grand Total (Summing all 6 companies)
   const masterTotR = currentRow;
   const masterTotRow = ws1.getRow(masterTotR);
@@ -442,17 +457,17 @@ export async function generateConsolidatedGroupExcelReport({ companyIds = null, 
 
   ws1.mergeCells(`A${masterTotR}:B${masterTotR}`);
   const mTotLabel = ws1.getCell(`A${masterTotR}`);
-  mTotLabel.value = `MASTER GROUP GRAND TOTAL (${visibleCompanies.length} COMPANIES • ${statementPropertyCount} DIRECT PROPERTIES)`;
+  mTotLabel.value = `GROUP TOTAL (${statementPropertyCount} properties)`;
   mTotLabel.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
   mTotLabel.alignment = { horizontal: 'center', vertical: 'middle' };
 
   // Construct sum formula across the 6 company subtotal rows
-  const rentSum = companyTotalRows.map((r) => `C${r}`).join('+');
-  const mFeeSum = companyTotalRows.map((r) => `D${r}`).join('+');
-  const netRentSum = companyTotalRows.map((r) => `F${r}`).join('+');
-  const julSum = companyTotalRows.map((r) => `H${r}`).join('+');
-  const augSum = companyTotalRows.map((r) => `J${r}`).join('+');
-  const sepSum = companyTotalRows.map((r) => `L${r}`).join('+');
+  const rentSum = companyTotalRows.map((r) => `C${r}`).join('+') || '0';
+  const mFeeSum = companyTotalRows.map((r) => `D${r}`).join('+') || '0';
+  const netRentSum = companyTotalRows.map((r) => `F${r}`).join('+') || '0';
+  const julSum = companyTotalRows.map((r) => `H${r}`).join('+') || '0';
+  const augSum = companyTotalRows.map((r) => `J${r}`).join('+') || '0';
+  const sepSum = companyTotalRows.map((r) => `L${r}`).join('+') || '0';
 
   masterTotRow.getCell(3).value = { formula: rentSum };
   masterTotRow.getCell(3).numFmt = '£#,##0.00';
@@ -572,7 +587,7 @@ export async function generateConsolidatedGroupExcelReport({ companyIds = null, 
     row.getCell(6).alignment = { horizontal: 'center', vertical: 'middle' };
     row.getCell(6).font = { name: 'Calibri', size: 9.5 };
 
-    row.getCell(7).value = mort.repaymentType || 'INTEREST_ONLY';
+    row.getCell(7).value = plainLabel(mort.repaymentType || 'INTEREST_ONLY');
     row.getCell(7).alignment = { horizontal: 'center', vertical: 'middle' };
     row.getCell(7).font = { name: 'Calibri', size: 9 };
 
@@ -646,7 +661,7 @@ export async function generateConsolidatedGroupExcelReport({ companyIds = null, 
   // Header Title
   ws3.mergeCells('A1:I1');
   const ws3Title = ws3.getCell('A1');
-  ws3Title.value = `PIXX TECHNOLOGIES UK — DIRECT PROPERTY ASSET INVENTORY (${data.allProperties.length} PROPERTIES)`;
+  ws3Title.value = `PIXX TECHNOLOGIES UK — PROPERTY LIST (${data.allProperties.length} PROPERTIES)`;
   ws3Title.font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FF1E40AF' } };
   ws3Title.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEAF1F8' } }; // Soft Indigo Tint
   ws3Title.alignment = { horizontal: 'center', vertical: 'middle' };
@@ -701,7 +716,7 @@ export async function generateConsolidatedGroupExcelReport({ companyIds = null, 
     row.getCell(3).alignment = { horizontal: 'left', vertical: 'middle' };
     row.getCell(3).font = { name: 'Calibri', size: 9.5 };
 
-    row.getCell(4).value = p.propertyType || 'Residential';
+    row.getCell(4).value = plainLabel(p.propertyType || 'Residential');
     row.getCell(4).alignment = { horizontal: 'center', vertical: 'middle' };
     row.getCell(4).font = { name: 'Calibri', size: 9.5 };
 
@@ -715,7 +730,7 @@ export async function generateConsolidatedGroupExcelReport({ companyIds = null, 
       color: { argb: isOccupied ? 'FF16634C' : 'FF64748B' },
     };
 
-    row.getCell(6).value = p.tenantName || '— (Direct Asset Available)';
+    row.getCell(6).value = p.tenantName || 'Vacant';
     row.getCell(6).alignment = { horizontal: 'left', vertical: 'middle' };
     row.getCell(6).font = {
       name: 'Calibri',
@@ -759,7 +774,7 @@ export async function generateConsolidatedGroupExcelReport({ companyIds = null, 
 
   ws3.mergeCells(`A${s3Row}:F${s3Row}`);
   const s3TotLabel = ws3.getCell(`A${s3Row}`);
-  s3TotLabel.value = `Grand Portfolio Total (${data.allProperties.length} Direct Independent Assets)`;
+  s3TotLabel.value = `Grand Portfolio Total (${data.allProperties.length} Properties)`;
   s3TotLabel.font = { name: 'Calibri', size: 10.5, bold: true, color: { argb: 'FF0F172A' } };
   s3TotLabel.alignment = { horizontal: 'center', vertical: 'middle' };
 
@@ -796,7 +811,7 @@ export async function generateConsolidatedGroupExcelReport({ companyIds = null, 
   styleReportRows(ws3, s3StartRow, s3EndRow, { currencyColumns: [7, 8, 9] });
   styleReportBand(ws3, s3Row, 'total');
   for (const column of [7, 8, 9]) s3TotRow.getCell(column).numFmt = gbpNumberFormat;
-  return wb.xlsx.writeBuffer();
+  return writeReportWorkbook(wb);
 }
 
 /** Generate the group overview or a single company's portfolio PDF. */
@@ -871,7 +886,7 @@ export async function generateConsolidatedGroupPdfReport({ companyId, companyIds
             { label: 'Tenant', width: 177 }, money('Monthly rent', 101, 'green'), money('Annual rent', 108),
           ],
           rows: properties.map(p => [
-            p.name || p.address?.line1, p.propertyType,
+            p.name || p.address?.line1, plainLabel(p.propertyType),
             p.currentStatus || p.status || (p.tenantName ? 'Occupied' : 'Available'),
             p.tenantName, formatGBP(p.contractualRent), formatGBP((p.contractualRent || 0) * 12),
           ]),

@@ -25,6 +25,71 @@ export const reportSum = (column, first, last) =>
 const argb = color => ({ argb: 'FF' + color });
 const fill = color => ({ type: 'pattern', pattern: 'solid', fgColor: argb(color) });
 
+/** "SAFETY_COMPLIANCE" -> "Safety compliance". Normal text is returned unchanged. */
+export const plainLabel = (value) => {
+  const text = String(value ?? '');
+  if (!/^[A-Z]{4,}$|^[A-Z0-9]+(_[A-Z0-9]+)+$/.test(text)) return text;
+  const words = text.toLowerCase().replaceAll('_', ' ').replace(/^hmo\b/, 'HMO');
+  return words[0].toUpperCase() + words.slice(1);
+};
+
+/** "2026-09" -> "Sep 2026" (the built-in UK format gives "Sept"). */
+export const shortMonth = (key) => {
+  const names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const [year, month] = String(key).split('-');
+  return names[Number(month) - 1] ? `${names[Number(month) - 1]} ${year}` : String(key);
+};
+
+// Works out the few formula shapes these reports use: SUM(A1:A9), C5+D5, C5-E5, G4*12 and MAX(0, H4-I4).
+const formulaResult = (sheet, formula) => {
+  const read = (address) => {
+    const { value } = sheet.getCell(address);
+    if (value && typeof value === 'object') return value.result ?? formulaResult(sheet, value.formula || '0');
+    return Number(value) || 0;
+  };
+  const range = /^SUM\(([A-Z]+)(\d+):\1(\d+)\)$/.exec(formula);
+  if (range) {
+    let sum = 0;
+    for (let row = Number(range[2]); row <= Number(range[3]); row++) sum += read(range[1] + row);
+    return sum;
+  }
+  const max = /^MAX\(0, ?([A-Z]+\d+)-([A-Z]+\d+)\)$/.exec(formula);
+  if (max) return Math.max(0, read(max[1]) - read(max[2]));
+  const minus = /^([A-Z]+\d+)-([A-Z]+\d+)$/.exec(formula);
+  if (minus) return read(minus[1]) - read(minus[2]);
+  if (!/^[A-Z0-9.]+([+*][A-Z0-9.]+)*$/.test(formula)) return undefined;
+  return formula.split('+').reduce((sum, term) =>
+    sum + term.split('*').reduce((product, part) => product * (/^[A-Z]/.test(part) ? read(part) : Number(part)), 1), 0);
+};
+
+/**
+ * Save a workbook with every formula's answer stored beside it. Without this, totals look
+ * empty or zero in Excel's Protected View, phone previews and email previews.
+ */
+export const writeReportWorkbook = (workbook) => {
+  workbook.calcProperties.fullCalcOnLoad = true;
+  for (const sheet of workbook.worksheets) {
+    sheet.eachRow((row) => row.eachCell((cell) => {
+      if (cell.master !== cell || !cell.value?.formula || cell.value.result !== undefined) return;
+      const result = formulaResult(sheet, cell.value.formula);
+      if (result !== undefined) cell.value = { formula: cell.value.formula, result: Math.round(result * 100) / 100 };
+    }));
+  }
+  return workbook.xlsx.writeBuffer();
+};
+
+/** "Period: 2026-06" -> "Period: Jun 2026" in a stored description. */
+export const friendlyText = (value) =>
+  String(value ?? '').replace(/(Period:|Invoice -|Receipt -) (\d{4}-\d{2})(?![\d-])/g, (_, label, month) => `${label} ${shortMonth(month)}`);
+
+// Width available to a cell, counting the columns merged into it.
+const cellWidth = (sheet, row, column) => {
+  const { master } = row.getCell(column);
+  let width = 0;
+  for (let c = column; c <= sheet.columnCount && row.getCell(c).master === master; c++) width += sheet.getColumn(c).width || 9;
+  return width;
+};
+
 // Style existing rows in place so export formulas and references stay intact.
 export function styleReportBand(sheet, rowNumber, variant, columnCount = sheet.columnCount) {
   const row = sheet.getRow(rowNumber);
@@ -40,7 +105,15 @@ export function styleReportBand(sheet, rowNumber, variant, columnCount = sheet.c
       ...cell.font, name: 'Calibri', bold: true, size: isTitle ? 15 : 11,
       color: argb(isTitle ? reportColors.white : reportColors.navy),
     };
-    cell.alignment = { ...cell.alignment, vertical: 'middle', wrapText: true };
+    const isLeft = !cell.alignment?.horizontal || cell.alignment.horizontal === 'left';
+    cell.alignment = { ...(isLeft && { horizontal: 'left', indent: 1 }), ...cell.alignment, vertical: 'middle', wrapText: true };
+    // findCell, not getCell: getCell would create the next row and shift everything added after it.
+    const isTall = sheet.findCell(rowNumber + 1, index)?.master === cell.master;
+    if (typeof cell.value === 'string' && cell.master === cell && !isTall) {
+      // Bold headings need about 15% more room than plain text.
+      const lines = Math.ceil((cell.value.length * (isTitle ? 1.5 : 1.15)) / Math.max(4, cellWidth(sheet, row, index) - 2));
+      row.height = Math.max(row.height, Math.min(4, lines) * (isTitle ? 20 : 15) + 6);
+    }
   }
 }
 
@@ -52,9 +125,11 @@ export function configureReportSheet(sheet, { freezeRows = 0, headerRow, lastDat
     : { showGridLines: false }];
   sheet.pageSetup = {
     ...sheet.pageSetup, orientation: columnCount > 6 ? 'landscape' : 'portrait',
-    paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+    paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0, horizontalCentered: true,
+    margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.6, header: 0.3, footer: 0.3 },
     ...(headerRow ? { printTitlesRow: `${headerRow}:${headerRow}` } : {}),
   };
+  sheet.headerFooter.oddFooter = '&L&8Confidential&R&8Page &P of &N';
   if (headerRow && lastDataRow >= headerRow) {
     sheet.autoFilter = {
       from: { row: headerRow, column: 1 },
@@ -64,6 +139,13 @@ export function configureReportSheet(sheet, { freezeRows = 0, headerRow, lastDat
 }
 
 export function styleReportRows(sheet, first, last, { currencyColumns = [] } = {}) {
+  // Put a money column's heading above its figures.
+  for (const column of first > 1 ? currencyColumns : []) {
+    const heading = sheet.getCell(first - 1, column);
+    if (!heading.alignment?.horizontal || heading.alignment.horizontal === 'left') {
+      heading.alignment = { ...heading.alignment, horizontal: 'right', indent: 1 };
+    }
+  }
   for (let number = first; number <= last; number++) {
     const row = sheet.getRow(number);
     let lines = 1;
@@ -71,10 +153,13 @@ export function styleReportRows(sheet, first, last, { currencyColumns = [] } = {
       if (cell.value === '') cell.value = null;
       cell.fill = fill((number - first) % 2 === 0 ? reportColors.white : reportColors.stripe);
       cell.font = { name: 'Calibri', size: 11, color: argb(reportColors.ink), ...cell.font };
-      cell.alignment = { ...cell.alignment, vertical: 'middle', wrapText: true };
+      cell.alignment = {
+        ...(typeof cell.value === 'string' && (cell.alignment?.horizontal || 'left') === 'left' && { horizontal: 'left', indent: 1 }),
+        ...cell.alignment, vertical: 'middle', wrapText: true,
+      };
       if (currencyColumns.includes(column)) {
         cell.numFmt = gbpNumberFormat;
-        cell.alignment = { vertical: 'middle', horizontal: 'right' };
+        cell.alignment = { vertical: 'middle', horizontal: 'right', indent: 1 };
       }
       if (typeof cell.value === 'string') {
         const charsPerLine = Math.max(6, Math.floor((sheet.getColumn(column).width || 12) * 0.9));
@@ -134,15 +219,22 @@ export function renderReportPdf({ title, sections }) {
       const titleWidth = margin + width - x - metaWidth - 16;
       font(9, 'teal', true);
       write(section.company, x, margin, titleWidth, 13);
-      font(continued ? 15 : 22, 'navy', true);
-      write(continued ? `${section.title} (continued)` : section.title, x, margin + 15, titleWidth, 51);
+      const heading = display(continued ? `${section.title} (continued)` : section.title);
+      let size = continued ? 13 : 20;
+      font(size, 'navy', true);
+      while (size > 11 && doc.widthOfString(heading) > titleWidth - 12) font(--size, 'navy', true);
+      write(heading, x, margin + 14, titleWidth, 28);
+      if (section.subtitle) {
+        font(8.5, 'muted');
+        write(section.subtitle, x, margin + 38, titleWidth, 12);
+      }
       font(9, 'muted');
       for (const [index, detail] of (section.details || []).entries()) {
-        write(detail, margin + width - metaWidth, margin + index * 15, metaWidth, 14, 'right');
+        write(detail, margin + width - metaWidth, margin + index * 14, metaWidth, 13, 'right');
       }
-      y = margin + 72;
+      y = margin + 54;
       divider(y);
-      y += 13;
+      y += 10;
     };
 
     const metricCards = metrics => {
@@ -151,33 +243,33 @@ export function renderReportPdf({ title, sections }) {
       const cardWidth = (width - (metrics.length - 1) * gap) / metrics.length;
       for (const [index, { label, value, tone = 'teal' }] of metrics.entries()) {
         const x = margin + index * (cardWidth + gap);
-        doc.roundedRect(x, y, cardWidth, 54, 6).fill(hex(tone + 'Light'));
+        doc.roundedRect(x, y, cardWidth, 46, 6).fill(hex(tone + 'Light'));
         font(8, 'muted', true);
-        write(label, x + 9, y + 8, cardWidth - 18, 20);
+        write(label, x + 9, y + 7, cardWidth - 18, 12);
         font(14, tone, true);
         if (doc.widthOfString(display(value)) > cardWidth - 18) font(11, tone, true);
-        write(value, x + 9, y + 30, cardWidth - 18, 18);
+        write(value, x + 9, y + 23, cardWidth - 18, 18);
       }
-      y += 70;
+      y += 58;
     };
 
     const table = (section, definition) => {
       const { columns, rows, heading, total, empty = 'No records to display.' } = definition;
       const weight = columns.reduce((sum, col) => sum + col.width, 0);
       const widths = columns.map(col => width * col.width / weight);
-      const headingHeight = 24;
-      const headerHeight = 26;
-      const lineHeight = 13;
-      const pad = 7;
+      const headingHeight = 20;
+      const headerHeight = 21;
+      const lineHeight = 9;
+      const pad = 5;
 
       const rowHeight = values => {
-        font(8.8);
+        font(8);
         const needed = values.reduce((height, value, index) => {
           const text = display(value);
           const cellHeight = doc.heightOfString(text, { width: widths[index] - 2 * pad, lineGap: 1 });
           return Math.max(height, cellHeight);
         }, lineHeight);
-        return Math.min(82, Math.max(24, needed + 2 * pad));
+        return Math.min(82, Math.max(19, needed + 2 * pad));
       };
       const drawHeader = (continued = false) => {
         font(12, 'navy', true);
@@ -186,8 +278,8 @@ export function renderReportPdf({ title, sections }) {
         doc.roundedRect(margin, y, width, headerHeight, 4).fill(hex('navy'));
         let x = margin;
         columns.forEach((column, i) => {
-          font(8.4, 'white', true);
-          write(column.label, x + pad, y + 5, widths[i] - 2 * pad, headerHeight - 7, column.align);
+          font(8, 'white', true);
+          write(column.label, x + pad, y + 7, widths[i] - 2 * pad, headerHeight - 8, column.align);
           x += widths[i];
         });
         y += headerHeight;
@@ -201,12 +293,13 @@ export function renderReportPdf({ title, sections }) {
             x += widths[i];
             return;
           }
-          const tone = column.tone ? column.tone(value) : 'ink';
-          font(8.8, tone, isTotal || Boolean(column.tone));
+          const isBlank = value === '-';
+          const tone = isBlank ? 'muted' : column.tone ? column.tone(value) : 'ink';
+          font(8, tone, isTotal || Boolean(column.tone));
           if (column.align === 'right' && doc.widthOfString(display(value)) > widths[i] - 2 * pad) {
-            font(7.5, tone, isTotal || Boolean(column.tone));
+            font(7, tone, isTotal || Boolean(column.tone));
           }
-          write(value, x + pad, y + pad - 1, widths[i] - 2 * pad, height - 2 * pad + 2, column.align);
+          write(value, x + pad, y + pad, widths[i] - 2 * pad, height - 2 * pad + 2, column.align);
           x += widths[i];
         });
         y += height;
@@ -216,7 +309,12 @@ export function renderReportPdf({ title, sections }) {
         doc.addPage();
         header(section, true);
       };
-      if (y + headingHeight + headerHeight + (rows.length ? rowHeight(rows[0]) : 34) > limit) newPage();
+      // Keep a short table in one piece; a long one only needs room for its first row.
+      const allRows = total && rows.length ? [...rows, total] : rows;
+      const needed = rows.length > 0 && rows.length <= 12
+        ? allRows.reduce((sum, row) => sum + rowHeight(row), 0)
+        : rows.length ? rowHeight(rows[0]) : 34;
+      if (y + headingHeight + headerHeight + needed > limit) newPage();
       drawHeader();
       if (!rows.length) {
         doc.rect(margin, y, width, 34).fill(hex('stripe'));

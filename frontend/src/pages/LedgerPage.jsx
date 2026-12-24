@@ -37,7 +37,7 @@ import {
   Trash2,
   History,
 } from 'lucide-react';
-import { ledgerAPI, accountsAPI, reportsAPI, getApiCache } from '../services/api.js';
+import { ledgerAPI, accountsAPI, reportsAPI, getApiCache, downloadCsvRows } from '../services/api.js';
 import { formatGBP, formatUKDate } from '../utils/formatters.js';
 import SingleVoucherPrintModal from '../components/SingleVoucherPrintModal.jsx';
 import ReportExportModal from '../components/ReportExportModal.jsx';
@@ -342,21 +342,14 @@ export function LedgerPage({ selectedCompany }) {
     const rows = [];
     const formatAmount = (value) => Number(value || 0).toFixed(2);
     headSummaryData.heads.forEach((h) => {
-      rows.push([`"${h.head}"`, 'TOTAL (HEAD)', h.count, formatAmount(h.totalPayments), formatAmount(h.totalReceipts), formatAmount(h.net)]);
+      rows.push([h.head, 'TOTAL (HEAD)', h.count, formatAmount(h.totalPayments), formatAmount(h.totalReceipts), formatAmount(h.net)]);
       (h.subHeads || []).forEach((sh) => {
-        rows.push([`"${h.head}"`, `"${sh.subHead}"`, sh.count, formatAmount(sh.payments), formatAmount(sh.receipts), formatAmount(sh.net)]);
+        rows.push([h.head, sh.subHead, sh.count, formatAmount(sh.payments), formatAmount(sh.receipts), formatAmount(sh.net)]);
       });
     });
     rows.push(['GRAND TOTAL', '', headSummaryData.grandTotalCount, formatAmount(headSummaryData.grandTotalPayments), formatAmount(headSummaryData.grandTotalReceipts), formatAmount(headSummaryData.netLiquidity)]);
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
     const compPrefix = selectedCompany?.slug ? `${selectedCompany.slug}_` : 'UK_';
-    link.setAttribute('download', `${compPrefix}Head_Summary_${datePreset}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    downloadCsvRows([headers, ...rows], `${compPrefix}Head_Summary_${datePreset}.csv`);
   };
 
   // Query Ledger
@@ -439,32 +432,22 @@ export function LedgerPage({ selectedCompany }) {
 
     const rows = ledgerData.entries.map((tx) => [
       tx.date ? new Date(tx.date).toISOString().slice(0, 10) : '',
-      `"${tx.voucherNo || ''}"`,
-      `"${(tx.detail || '').replace(/"/g, '""')}"`,
-      `"${tx.categoryName || ''}"`,
-      `"${tx.drAccount || ''}"`,
-      `"${tx.crAccount || ''}"`,
+      tx.voucherNo || '',
+      tx.detail || '',
+      tx.categoryName || '',
+      tx.drAccount || '',
+      tx.crAccount || '',
       Number(tx.debit || 0).toFixed(2),
       Number(tx.credit || 0).toFixed(2),
       Number(tx.runningBalance || 0).toFixed(2),
-      `"${tx.propertyName || ''}"`,
-      `"${tx.tenantName || ''}"`,
-      `"${tx.reference || ''}"`,
+      tx.propertyName || '',
+      tx.tenantName || '',
+      tx.reference || '',
     ]);
 
-    const csvContent =
-      'data:text/csv;charset=utf-8,' +
-      [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
     const cleanTitle = (ledgerData.ledgerTitle || 'Ledger').replace(/[^a-zA-Z0-9_-]/g, '_');
     const compPrefix = selectedCompany?.slug ? `${selectedCompany.slug}_` : 'UK_';
-    link.setAttribute('download', `${compPrefix}Ledger_${cleanTitle}_${datePreset}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    downloadCsvRows([headers, ...rows], `${compPrefix}Ledger_${cleanTitle}_${datePreset}.csv`);
   };
 
   // --------------------------------------------------------------------------
