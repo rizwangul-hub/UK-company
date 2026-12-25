@@ -41,7 +41,7 @@ const statementContent = ({ statement, summary, companyLegalName, companyName })
     after: [
       ['Total Payments Received in Period:', received],
       ...(commission ? [['Commission Kept by the Agent:', commission]] : []),
-      [closing < 0 ? `${statement.tenantName ? 'Tenant in Credit' : 'Received, No Rent Due Entered'} at ${ukDate(to)}:` : `Total Outstanding at ${ukDate(to)}:`, Math.abs(closing)],
+      [`${statement.leaseMissing ? 'Balance, Not Final (Lease Missing)' : closing < 0 ? 'Tenant in Credit' : 'Total Outstanding'} at ${ukDate(to)}:`, Math.abs(closing)],
     ],
   };
 };
@@ -83,8 +83,8 @@ export const renderTenantStatementPdf = (reportData, logoPath) => new Promise((r
   const totals = (lines) => {
     for (const [label, value, isBalance] of lines) {
       if (y > bottom - 16) { doc.addPage(); y = 36; }
-      font(9).text(label, left, y, { width: 190, lineBreak: false });
-      font(9, true).text(isBalance ? balanceText(value) : pounds(value), left + 190, y, { width: 90, align: 'right', lineBreak: false });
+      font(9).text(label, left, y, { width: 240, lineBreak: false });
+      font(9, true).text(isBalance ? balanceText(value) : pounds(value), left + 240, y, { width: 90, align: 'right', lineBreak: false });
       y += 17;
     }
   };

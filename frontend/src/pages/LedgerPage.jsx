@@ -162,7 +162,7 @@ function AccountStatement({ statement, summary, entries, onOpen }) {
         <Line label="Total Payments Received in Period:" value={formatGBP(summary.totalCredit - (statement.commission || 0))} />
         {statement.commission > 0 && <Line label="Commission Kept by the Agent:" value={formatGBP(statement.commission)} />}
         <Line
-          label={`${summary.closingBalance < 0 ? (statement.tenantName ? 'Tenant in Credit' : 'Received, No Rent Due Entered') : 'Total Outstanding'} at ${to}:`}
+          label={`${statement.leaseMissing ? 'Balance, Not Final (Lease Missing)' : summary.closingBalance < 0 ? 'Tenant in Credit' : 'Total Outstanding'} at ${to}:`}
           value={formatGBP(Math.abs(summary.closingBalance))}
         />
         <p className="text-xs text-slate-500">Amounts in brackets are owed by the tenant.</p>

@@ -6,3 +6,11 @@
   RewriteCond %{REQUEST_FILENAME} !-d
   RewriteRule . /index.html [L]
 </IfModule>
+
+# Always check for a new version of the page, so a deploy is seen at once.
+# Files in /assets have a new name in every build, so they may be kept.
+<IfModule mod_headers.c>
+  <FilesMatch "(\.html|^sw\.js)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>

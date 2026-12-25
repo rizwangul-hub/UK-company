@@ -92,3 +92,23 @@ test('STATEMENT: one tenant gets the statement layout, with balances that follow
   assert.deepEqual(rows.slice(start, start + 3).map((r) => r[6]), [-1345.84, -3012.51, -2812.51]);
   assert.ok(rows.some((r) => String(r[0]).startsWith('Total Outstanding') && r[3] === 2812.51));
 });
+
+test('STATEMENT: a missing lease is never shown as tenant credit', async () => {
+  const report = (leaseMissing) => ({
+    companyId: 'old-street', companyLegalName: 'Old Street Holdings Ltd',
+    statement: { tenantName: 'A', tenantAddress: '', properties: ['P'], from: '2026-02-01', to: '2026-12-24', commission: 0, leaseMissing },
+    summary: { openingBalance: 0, totalMoneyOut: 0, totalMoneyIn: 200, closingBalance: -200 },
+    entries: [{ date: '2026-02-16', voucherNo: 'X', description: 'Payment', moneyOut: 0, moneyIn: 200, runningBalance: -200 }],
+  });
+  const labels = async (leaseMissing) => {
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(await generateExcelReport(report(leaseMissing)));
+    const found = [];
+    book.worksheets[0].eachRow((r) => found.push(String(r.getCell(1).value)));
+    return found.join('\n');
+  };
+  assert.match(await labels(false), /Tenant in Credit/);
+  assert.match(await labels(true), /Not Final \(Lease Missing\)/);
+  assert.doesNotMatch(await labels(true), /Tenant in Credit/);
+  assert.equal((await generatePdfReport(report(true))).subarray(0, 4).toString(), '%PDF');
+});

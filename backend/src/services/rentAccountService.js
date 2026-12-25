@@ -272,7 +272,7 @@ export const buildTenantLedger = async ({ companyId, tenant, periodStart, period
   return { ...ledger, statement: statementDetails({ ...ledger, tenantName: tenant.fullName }, address) };
 };
 
-const statementDetails = (ledger, tenantAddress = '', note = '') => ({
+const statementDetails = (ledger, tenantAddress = '', note = '', leaseMissing = false) => ({
   tenantName: ledger.tenantName,
   tenantAddress,
   properties: ledger.properties,
@@ -280,6 +280,7 @@ const statementDetails = (ledger, tenantAddress = '', note = '') => ({
   to: ledger.to,
   commission: ledger.totalCommission,
   note,
+  leaseMissing, // some rent has no lease, so the balance is not what the tenant owes
 });
 
 /**
@@ -319,7 +320,7 @@ export const buildPropertyRentLedger = async ({ companyId, entityId, periodStart
   const note = loose.length
     ? `${loose.length} payment${loose.length === 1 ? '' : 's'} (${formatGBP(loose.reduce((sum, tx) => sum + tx.amount, 0))}) ${loose.length === 1 ? 'has' : 'have'} no lease, so the rent due for ${loose.length === 1 ? 'it' : 'them'} is not included. Add the lease to see the real balance.`
     : own.length ? '' : 'No lease or rent has been entered for this property.';
-  return { ...ledger, name: placeName(property, unit), statement: statementDetails(ledger, '', note) };
+  return { ...ledger, name: placeName(property, unit), statement: statementDetails(ledger, '', note, loose.length > 0) };
 };
 
 /** One line per lease: what was due, what came in and what is still owed. */
