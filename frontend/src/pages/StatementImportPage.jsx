@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   FileUp,
   FileSpreadsheet,
@@ -79,6 +79,7 @@ export function StatementImportPage({ selectedCompany }) {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedRowIds, setSelectedRowIds] = useState(new Set());
+  const [rowNotice, setRowNotice] = useState('');
   const [submittingProcess, setSubmittingProcess] = useState(false);
 
   // Posting Modal & Reconciliation State
@@ -354,9 +355,7 @@ export function StatementImportPage({ selectedCompany }) {
         payload.status = 'APPROVED';
       }
       if (field === 'suggestedCategoryId') {
-        const foundCat = categories.find((c) => c._id === value);
-        payload.suggestedCategoryName = foundCat ? foundCat.name : '';
-        payload.status = 'APPROVED';
+        payload.status = value ? 'APPROVED' : 'NEEDS_REVIEW';
       }
 
       // Optimistic update in UI
@@ -364,9 +363,31 @@ export function StatementImportPage({ selectedCompany }) {
         prev.map((r) => (r._id === rowId ? { ...r, ...payload } : r))
       );
 
-      await statementImportAPI.updateBatchRow(activeBatchId, rowId, payload);
+      const res = await statementImportAPI.updateBatchRow(activeBatchId, rowId, payload);
+
+      if (field === 'suggestedCategoryId' && res?.success) {
+        // The server sets the Head, Sub Head and type, and files waiting rows with the same words.
+        const saved = new Map([res.data, ...(res.alsoUpdated || [])].map((r) => [r._id, r]));
+        setStagedRows((prev) =>
+          prev.map((r) => {
+            const next = saved.get(r._id);
+            if (!next) return r;
+            const fields = ['head', 'subHead', 'suggestedHead', 'suggestedSubHead', 'suggestedCategoryId', 'suggestedType', 'status', 'classificationReason'];
+            return { ...r, ...Object.fromEntries(fields.map((f) => [f, next[f]])) };
+          })
+        );
+        setSelectedRowIds((prev) => {
+          const next = new Set(prev);
+          saved.forEach((r, savedId) => (r.status === 'APPROVED' && !r.isExcluded ? next.add(savedId) : next.delete(savedId)));
+          return next;
+        });
+        const others = res.alsoUpdated?.length || 0;
+        setRowNotice(others ? `${others} more ${others === 1 ? 'row' : 'rows'} with the same words got the same head.` : '');
+      }
     } catch (err) {
       console.error('Failed to update staged row:', err);
+      setRowNotice('This change was not saved. Please try again.');
+      await loadBatchRows(activeBatchId);
     }
   };
 
@@ -700,7 +721,29 @@ export function StatementImportPage({ selectedCompany }) {
   };
 
   // Summary Metrics for Active Batch
+  // Sub heads listed under their head, with the head itself first.
+  const headGroups = useMemo(() => {
+    const parentOf = (c) => c.parentCategoryId?._id || c.parentCategoryId || null;
+    const byName = (a, b) => a.name.localeCompare(b.name);
+    const heads = categories.filter((c) => c.isMainHead && !parentOf(c)).sort(byName);
+    const groups = heads.map((h) => ({
+      key: h._id,
+      label: h.name,
+      options: [
+        { _id: h._id, label: `${h.name} (no sub head)` },
+        ...categories.filter((c) => parentOf(c) === h._id).sort(byName).map((c) => ({ _id: c._id, label: c.name })),
+      ],
+    }));
+    const others = categories.filter((c) => !c.isMainHead && !parentOf(c)).sort(byName);
+    if (others.length) {
+      groups.push({ key: 'other', label: 'Other categories', options: others.map((c) => ({ _id: c._id, label: c.name })) });
+    }
+    return groups;
+  }, [categories]);
   const approvedCount = stagedRows.filter((r) => r.status === 'APPROVED' && !r.isExcluded).length;
+  const withoutHeadCount = stagedRows.filter(
+    (r) => selectedRowIds.has(r._id) && r.status !== 'POSTED' && !r.isExcluded && !r.suggestedCategoryId
+  ).length;
   const duplicateCount = stagedRows.filter((r) => r.isDuplicate).length;
   const postedCount = stagedRows.filter((r) => r.status === 'POSTED').length;
   const needsReviewCount = stagedRows.filter((r) => r.status === 'NEEDS_REVIEW' && !r.isExcluded).length;
@@ -1388,6 +1431,17 @@ export function StatementImportPage({ selectedCompany }) {
                 </div>
               </div>
 
+              <div role="status" className="px-1 text-sm text-slate-600 dark:text-slate-300">
+                {/* A filtered list holds only some of the rows, so its counts would mislead. */}
+                {statusFilter === 'ALL' && !searchTerm && (
+                  <span className="mr-2">
+                    {approvedCount} rows are ready to post.
+                    {needsReviewCount > 0 && ` ${needsReviewCount} still need you to check the head or property.`}
+                  </span>
+                )}
+                {rowNotice && <span className="font-semibold text-slate-900 dark:text-white">{rowNotice}</span>}
+              </div>
+
               {/* Transactions Review Grid */}
               <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xl overflow-hidden">
                 {rowsLoading ? (
@@ -1419,15 +1473,13 @@ export function StatementImportPage({ selectedCompany }) {
                           <th className="px-2 py-3 w-12 text-slate-400 font-mono text-[10px]">#Row</th>
                           <th className="px-3 py-3 w-24">Date</th>
                           <th className="px-3 py-3 min-w-[200px]">Memo</th>
-                          <th className="px-3 py-3 w-28">Head</th>
-                          <th className="px-3 py-3 w-28">Sub Head</th>
+                          <th className="px-3 py-3 min-w-[220px]">Head / Sub Head</th>
                           <th className="px-3 py-3 text-right w-24">Payments</th>
                           <th className="px-3 py-3 text-right w-24">Receipts</th>
                           <th className="px-3 py-3 text-right w-24">Balance</th>
-                          <th className="px-3 py-3 w-32">Type</th>
+                          <th className="px-3 py-3 min-w-[150px]">Type</th>
                           <th className="px-3 py-3 min-w-[150px]">Property</th>
-                          <th className="px-3 py-3 min-w-[140px]">Category</th>
-                          <th className="px-3 py-3 w-28">Status</th>
+                          <th className="px-3 py-3 min-w-[190px]">Status</th>
                           <th className="px-3 py-3 text-center w-12">Action</th>
                         </tr>
                       </thead>
@@ -1488,18 +1540,40 @@ export function StatementImportPage({ selectedCompany }) {
                                 )}
                               </td>
 
-                              {/* Head */}
-                              <td className="px-3 py-3 text-slate-700 dark:text-slate-300 font-medium whitespace-nowrap">
-                                <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold">
-                                  {row.head || row.suggestedHead || '—'}
-                                </span>
-                              </td>
-
-                              {/* Sub Head */}
-                              <td className="px-3 py-3 text-slate-600 dark:text-slate-400 font-medium whitespace-nowrap">
-                                <span className="text-[11px]">
-                                  {row.subHead || row.suggestedSubHead || '—'}
-                                </span>
+                              {/* Head and Sub Head */}
+                              <td className="px-3 py-3">
+                                {isPosted ? (
+                                  <span className="text-slate-700 dark:text-slate-300 font-semibold">
+                                    {[row.head || row.suggestedHead, row.subHead || row.suggestedSubHead].filter(Boolean).join(' → ') || '—'}
+                                  </span>
+                                ) : (
+                                  <>
+                                    <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                                      {row.head || 'No head yet'}
+                                    </div>
+                                    <select
+                                      aria-label={`Head and Sub Head for ${row.description}`}
+                                      value={row.suggestedCategoryId?._id || row.suggestedCategoryId || ''}
+                                      onChange={(e) => handleUpdateRow(row._id, 'suggestedCategoryId', e.target.value)}
+                                      className={`w-full bg-slate-50 dark:bg-slate-800 border rounded-lg px-2 py-1 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-indigo-500 truncate ${
+                                        row.suggestedCategoryId
+                                          ? 'border-slate-200 dark:border-slate-700'
+                                          : 'border-amber-400 dark:border-amber-600'
+                                      }`}
+                                    >
+                                      <option value="">Choose a head</option>
+                                      {headGroups.map((g) => (
+                                        <optgroup key={g.key} label={g.label}>
+                                          {g.options.map((c) => (
+                                            <option key={c._id} value={c._id}>
+                                              {c.label}
+                                            </option>
+                                          ))}
+                                        </optgroup>
+                                      ))}
+                                    </select>
+                                  </>
+                                )}
                               </td>
 
                               {/* Payments (Debit/Out) */}
@@ -1532,8 +1606,11 @@ export function StatementImportPage({ selectedCompany }) {
                                     className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-indigo-500"
                                   >
                                     <option value="RENT">Rent (Income)</option>
+                                    <option value="INCOME">Other income</option>
                                     <option value="EXPENSE">Expense</option>
                                     <option value="MORTGAGE_PAYMENT">Mortgage Servicing</option>
+                                    <option value="LOAN">Loan</option>
+                                    <option value="CAPITAL_EXPENDITURE">Property purchase</option>
                                     <option value="TRANSFER">Internal Transfer</option>
                                     <option value="UNCATEGORIZED">Uncategorized</option>
                                   </select>
@@ -1596,30 +1673,6 @@ export function StatementImportPage({ selectedCompany }) {
                                 )}
                               </td>
 
-                              {/* Category Selector */}
-                              <td className="px-3 py-3">
-                                {isPosted ? (
-                                  <span className="text-slate-700 dark:text-slate-300 truncate block max-w-[160px]">
-                                    {row.suggestedCategoryName || '—'}
-                                  </span>
-                                ) : (
-                                  <select
-                                    value={row.suggestedCategoryId?._id || row.suggestedCategoryId || ''}
-                                    onChange={(e) =>
-                                      handleUpdateRow(row._id, 'suggestedCategoryId', e.target.value)
-                                    }
-                                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-indigo-500 truncate"
-                                  >
-                                    <option value="">-- General Head --</option>
-                                    {categories.map((c) => (
-                                      <option key={c._id} value={c._id}>
-                                        {c.name}
-                                      </option>
-                                    ))}
-                                  </select>
-                                )}
-                              </td>
-
                               {/* Status Badge & Tooltip */}
                               <td className="px-3 py-3 whitespace-nowrap">
                                 {isPosted ? (
@@ -1645,6 +1698,11 @@ export function StatementImportPage({ selectedCompany }) {
                                     <HelpCircle className="w-3 h-3" />
                                     Review
                                   </span>
+                                )}
+                                {!isPosted && !row.isDuplicate && row.classificationReason && (
+                                  <div className="mt-1 max-w-[180px] whitespace-normal text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                                    {row.classificationReason}
+                                  </div>
                                 )}
                               </td>
 
@@ -2003,6 +2061,13 @@ export function StatementImportPage({ selectedCompany }) {
                 </strong>{' '}
                 to the authoritative Central Ledger. This will create official financial vouchers and adjust the bank account liquidity.
               </p>
+
+              {withoutHeadCount > 0 && (
+                <p className="text-sm font-semibold text-amber-700 dark:text-amber-300">
+                  {withoutHeadCount} selected {withoutHeadCount === 1 ? 'row has' : 'rows have'} no head and will not appear under any
+                  expense head. Close this and choose a head first.
+                </p>
+              )}
 
               {/* Financial Impact Breakdown Card */}
               <div className="bg-slate-50 dark:bg-slate-800/60 p-4 rounded-2xl border border-slate-200 dark:border-slate-700/60 space-y-2 text-xs">

@@ -9,6 +9,7 @@ import Property from '../models/Property.js';
 import Unit from '../models/Unit.js';
 import Category from '../models/Category.js';
 import Tenant from '../models/Tenant.js';
+import TenancyAgreement from '../models/TenancyAgreement.js';
 import Mortgage from '../models/Mortgage.js';
 import RentSchedule from '../models/RentSchedule.js';
 import RentPayment from '../models/RentPayment.js';
@@ -17,34 +18,7 @@ import PropertyChargePayment from '../models/PropertyChargePayment.js';
 import PropertyDemand from '../models/PropertyDemand.js';
 import Voucher from '../models/Voucher.js';
 import { postLedgerTransaction, deleteLedgerTransaction, generateVoucherNo, round2 } from './ledgerService.js';
-
-/**
- * Tokenize string into alphanumeric search tokens for fuzzy matching
- */
-const normalizeTokens = (str) => {
-  if (!str) return [];
-  return String(str)
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .split(/\s+/)
-    .filter((t) => t.length > 2);
-};
-
-/**
- * Calculate similarity / overlap score between two strings
- */
-const calculateTokenOverlap = (textA, textB) => {
-  const tokensA = normalizeTokens(textA);
-  const tokensB = normalizeTokens(textB);
-  if (!tokensA.length || !tokensB.length) return 0;
-  let matches = 0;
-  for (const tA of tokensA) {
-    if (tokensB.some((tB) => tB.includes(tA) || tA.includes(tB))) {
-      matches++;
-    }
-  }
-  return matches / Math.min(tokensA.length, tokensB.length);
-};
+import { buildMatcher } from './importMatcher.js';
 
 /**
  * Parse date from various formats (Excel Date object, ISO, DD/MM/YYYY, DD-MM-YYYY, or Excel serial)
@@ -147,6 +121,8 @@ export const detectColumnMapping = (headerCells) => {
   headerCells.forEach((cell, idx) => {
     if (!cell) return;
     const h = String(cell).toLowerCase().trim();
+    // "Report Type", "Report Property"... are the workbook's own report columns, not the bank's.
+    if (/^report\b/.test(h)) return;
 
     if (mapping.dateCol === -1 && /date|posting date|trx date/i.test(h)) {
       mapping.dateCol = idx;
@@ -317,6 +293,11 @@ export const parseStatementBuffer = async (fileBuffer, filename, customMapping =
       lastValidRowBalance = runningBalance;
     }
 
+    // A line without an amount that is only a copied-down balance formula, or the opening balance, is not a transaction.
+    const text = [primaryDesc, origNarrative, headText, subHeadText].filter(Boolean).join(' ');
+    const isBalanceLine = !text || /^\s*(opening |closing )?balance\b/i.test(text);
+    if (!direction && isBalanceLine && (text || !parsedDate)) return;
+
     // Extract Reference
     const refVal = activeMapping.refCol >= 0 && cells[activeMapping.refCol] ? String(cells[activeMapping.refCol]).trim() : '';
 
@@ -395,58 +376,34 @@ export const classifyAndMatchRows = async (companyId, accountId, parsedRows) => 
   if (!companyId) throw new Error('Company ID is required for classification.');
   if (!accountId) throw new Error('Account ID is required for classification.');
 
-  // Fetch company context in parallel
-  const [properties, tenants, categories, mortgages, accounts, recentTxns, units] = await Promise.all([
-    Property.find({ companyId }).lean(),
-    Tenant.find({ companyId }).lean(),
-    Category.find({ $or: [{ companyId }, { companyId: null }] }).lean(),
-    Mortgage.find({ companyId }).populate('propertyId').lean(),
-    Account.find({ companyId }).lean(),
-    Transaction.find({
-      companyId,
-      accountId,
-      isDeleted: false,
-    })
+  const [properties, units, tenants, leases, categories, mortgages, recentTxns, entries, importedRows] = await Promise.all([
+    Property.find({ companyId }).select('name addressLine1').lean(),
+    Unit.find({ companyId }).select('propertyId unitName unitType').lean(),
+    Tenant.find({ companyId }).select('fullName').lean(),
+    TenancyAgreement.find({ companyId }).select('tenantId propertyId unitId status').lean(),
+    Category.find({ companyId }).lean(),
+    Mortgage.find({ companyId }).select('propertyId lenderName mortgageReference accountNumber status').lean(),
+    Transaction.find({ companyId, accountId, isDeleted: false })
+      .select('transactionDate amount direction reference voucherNo')
       .sort({ transactionDate: -1 })
       .limit(2000)
       .lean(),
-    Unit.find({ companyId }).lean(),
+    // How this company filed its earlier entries, with every later correction included.
+    Transaction.find({ companyId, isDeleted: { $ne: true }, status: 'POSTED', headId: { $ne: null } })
+      .select('narration direction amount headId subHeadId propertyId unitId')
+      .sort({ transactionDate: -1, _id: -1 })
+      .limit(5000)
+      .lean(),
+    StatementImportRow.find({ companyId, status: 'POSTED', postedTransactionId: { $ne: null } })
+      .select('postedTransactionId originalNarrative')
+      .lean(),
   ]);
 
-  // Known Category Heads Cache
-  const rentCategory = categories.find((c) => /rent.*income|^rental/i.test(c.name)) || categories.find((c) => /rent/i.test(c.name)) || null;
-  const storageCategory = categories.find((c) => /storage|parking/i.test(c.name)) || null;
-  const bankChargesCategory = categories.find((c) => /bank.*charge/i.test(c.name)) || null;
-  const repairsCategory = categories.find((c) => /repair|maintenance/i.test(c.name)) || null;
-  const utilitiesCategory = categories.find((c) => /utilit|electric|water|gas|council/i.test(c.name)) || null;
-  const adminCategory = categories.find((c) => /admin|office|general/i.test(c.name)) || null;
-  const insuranceCategory = categories.find((c) => /insurance/i.test(c.name)) || null;
-  const legalCategory = categories.find((c) => /legal|eviction|professional/i.test(c.name)) || null;
-  const managementCategory = categories.find((c) => /management|letting.*agent|commission/i.test(c.name)) || null;
-  const mortgageInterestCategory = categories.find((c) => /mortgage.*interest|finance.*cost/i.test(c.name)) || null;
-  const mortgageFeesCategory = categories.find((c) => /mortgage.*fee|arrangement|valuation|broker/i.test(c.name)) || null;
-  const taxCategory = categories.find((c) => /tax/i.test(c.name)) || null;
-
-  // Pre-tokenize entities once for 100x performance boost
-  const preparedProps = properties.map((prop) => {
-    const propText = [prop.title, prop.addressLine1, prop.city, prop.postcode].filter(Boolean).join(' ');
-    const streetNumMatch = prop.addressLine1?.match(/^\d+/);
-    return {
-      prop,
-      tokens: normalizeTokens(propText),
-      streetNum: streetNumMatch ? streetNumMatch[0] : null,
-    };
+  const bankTexts = new Map(importedRows.map((r) => [String(r.postedTransactionId), r.originalNarrative]));
+  entries.forEach((e) => {
+    e.bankText = bankTexts.get(String(e._id)) || '';
   });
-
-  const preparedTenants = tenants.map((t) => ({
-    tenant: t,
-    tokens: normalizeTokens([t.name, t.fullName, t.tradingName].filter(Boolean).join(' ')),
-  }));
-
-  const preparedMortgages = mortgages.map((m) => ({
-    mortgage: m,
-    tokens: normalizeTokens([m.lenderName, m.mortgageReference, m.accountNumber].filter(Boolean).join(' ')),
-  }));
+  const matchRow = buildMatcher({ companyId, categories, properties, units, tenants, leases, mortgages, entries });
 
   // Index recent transactions by amount for O(1) duplicate checks
   const txByAmountMap = new Map();
@@ -467,20 +424,7 @@ export const classifyAndMatchRows = async (companyId, accountId, parsedRows) => 
       };
     }
 
-    const combinedSearchText = [
-      row.description,
-      row.originalNarrative,
-      row.reference,
-      row.head,
-      row.subHead,
-    ]
-      .filter(Boolean)
-      .join(' ')
-      .toLowerCase();
-
-    const rowTokens = normalizeTokens(combinedSearchText);
-
-    // 1. FAST DUPLICATE CHECK via Hash Map
+    // Already in the ledger?
     let isDuplicate = false;
     let duplicateReason = '';
     let matchedTransactionId = null;
@@ -510,357 +454,40 @@ export const classifyAndMatchRows = async (companyId, accountId, parsedRows) => 
       }
     }
 
-    // 2. FAST PROPERTY MATCHING using pre-tokenized sets
-    let matchedProperty = null;
-    let bestPropScore = 0;
-
-    for (const item of preparedProps) {
-      if (!item.tokens.length) continue;
-      let matches = 0;
-      for (const t of item.tokens) {
-        if (rowTokens.includes(t)) matches++;
-      }
-      const score = matches / Math.min(rowTokens.length || 1, item.tokens.length);
-      if (item.streetNum && combinedSearchText.includes(item.streetNum)) {
-        if (score + 0.35 > bestPropScore && (score > 0.1 || matches >= 1)) {
-          bestPropScore = score + 0.35;
-          matchedProperty = item.prop;
-        }
-      } else if (score > bestPropScore && score >= 0.25) {
-        bestPropScore = score;
-        matchedProperty = item.prop;
-      }
-    }
-
-    // 3. FAST TENANT MATCHING
-    let matchedTenant = null;
-    let bestTenantScore = 0;
-    for (const item of preparedTenants) {
-      if (!item.tokens.length) continue;
-      let matches = 0;
-      for (const t of item.tokens) {
-        if (rowTokens.includes(t)) matches++;
-      }
-      const score = matches / Math.min(rowTokens.length || 1, item.tokens.length);
-      if (score > bestTenantScore && score >= 0.4) {
-        bestTenantScore = score;
-        matchedTenant = item.tenant;
-      }
-    }
-
-    // 4. FAST MORTGAGE MATCHING
-    let matchedMortgage = null;
-    let bestMortgageScore = 0;
-    for (const item of preparedMortgages) {
-      if (!item.tokens.length) continue;
-      let matches = 0;
-      for (const t of item.tokens) {
-        if (rowTokens.includes(t)) matches++;
-      }
-      const score = matches / Math.min(rowTokens.length || 1, item.tokens.length);
-      if (score > bestMortgageScore && score >= 0.3) {
-        bestMortgageScore = score;
-        matchedMortgage = item.mortgage;
-      }
-    }
-
-    // 5. CLASSIFICATION INFERENCE & PROPERTY/UNIT RESOLUTION
-    const normText = (str) => {
-      if (!str) return '';
-      return String(str)
-        .toLowerCase()
-        .replace(/claracne|clarance|clarnece|clarnce/g, 'clarence')
-        .replace(/orset\b/g, 'orsett')
-        .replace(/alaxandra|alexander/g, 'alexandra')
-        .replace(/sounthend/g, 'southend')
-        .replace(/protori|pretoria/g, 'pretoria')
-        .replace(/vansitart|vansitratt|vanaitratt|vanistrat/g, 'vansittart')
-        .replace(/landsbury|landsbbury/g, 'lansbury')
-        .replace(/admin expeses/g, 'admin expenses')
-        .replace(/repair and maintainance/g, 'repair and maintenance')
-        .replace(/rent depsit refund/g, 'rent deposit refund')
-        .replace(/[^a-z0-9\s]/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-    };
-
-    const normSearch = normText(`${row.description} ${row.originalNarrative} ${row.reference} ${row.head} ${row.subHead}`);
-    const normHead = normText(row.head);
-    const normSubHead = normText(row.subHead);
-
-    let suggestedType = 'UNCATEGORIZED';
-    let suggestedCategoryId = null;
-    let suggestedCategoryName = '';
-    let suggestedHeadId = null;
-    let suggestedHead = (row.head || '').trim();
-    let suggestedSubHeadId = null;
-    let suggestedSubHead = (row.subHead || '').trim();
-    let suggestedPropertyId = null;
-    let suggestedPropertyName = '';
-    let suggestedUnitId = null;
-    let suggestedUnitName = '';
-    let suggestedTenantId = matchedTenant ? matchedTenant._id : null;
-    let suggestedTenantName = matchedTenant ? (matchedTenant.name || matchedTenant.fullName) : '';
-    let suggestedMortgageId = matchedMortgage ? matchedMortgage._id : null;
-    let suggestedMortgageName = matchedMortgage ? `${matchedMortgage.lenderName} (${matchedMortgage.mortgageReference || 'Facility'})` : '';
-    let suggestedCounterAccountId = null;
-    let suggestedCounterAccountName = '';
-    let confidenceScore = 50;
-    let classificationReason = 'Heuristic pattern detection';
-
-    // 5.1 Match Property by Address/Street/Postcode
-    let matchedProp = null;
-    for (const p of properties) {
-      const pNameNorm = normText(p.name);
-      if (pNameNorm.includes('cromwell') && (normSearch.includes('cromwell') || normSearch.includes('ceomwell'))) {
-        matchedProp = p; break;
-      }
-      if (pNameNorm.includes('clarence') && (normSearch.includes('clarence') || normSearch.includes('claracne') || normSearch.includes('clarnece') || normSearch.includes('clarnce'))) {
-        if (pNameNorm.includes('26') && normSearch.includes('26')) {
-          matchedProp = p; break;
-        } else if (pNameNorm.includes('13') && (normSearch.includes('13') || normSearch.includes('15'))) {
-          matchedProp = p; break;
-        }
-      }
-      if (pNameNorm.includes('alexandra') && normSearch.includes('alexandra')) {
-        matchedProp = p; break;
-      }
-      if (pNameNorm.includes('orsett') && normSearch.includes('orsett')) {
-        matchedProp = p; break;
-      }
-      if (pNameNorm.includes('southend') && normSearch.includes('southend')) {
-        matchedProp = p; break;
-      }
-      if (pNameNorm.includes('pretoria') && normSearch.includes('pretoria')) {
-        matchedProp = p; break;
-      }
-      if (pNameNorm.includes('millard') && normSearch.includes('millard')) {
-        matchedProp = p; break;
-      }
-      if (pNameNorm.includes('como') && normSearch.includes('como')) {
-        matchedProp = p; break;
-      }
-      if (pNameNorm.includes('vansittart') && normSearch.includes('vansittart')) {
-        matchedProp = p; break;
-      }
-      if (pNameNorm.includes('lakewalk') && (normSearch.includes('lakewalk') || normSearch.includes('lake walk'))) {
-        matchedProp = p; break;
-      }
-      if (pNameNorm.includes('lansbury') && normSearch.includes('lansbury')) {
-        matchedProp = p; break;
-      }
-      if (pNameNorm.includes('morley') && normSearch.includes('morley')) {
-        matchedProp = p; break;
-      }
-    }
-
-    if (!matchedProp) {
-      matchedProp = matchedProperty;
-    }
-
-    // 5.2 Direct Category & Head / Sub Head Resolution from Workbook
-    const cleanHead = (row.head || '').trim();
-    const cleanSubHead = (row.subHead || '').trim();
-
-    // Match parent Main Head category
-    const mainHeadCat = categories.find((c) => {
-      if (!c.isMainHead && c.parentCategoryId) return false;
-      const cNorm = normText(c.name);
-      return (normHead && cNorm === normHead) || (cNorm === 'admin expenses' && normHead.includes('admin'));
-    });
-
-    if (mainHeadCat) {
-      suggestedHeadId = mainHeadCat._id;
-      suggestedHead = mainHeadCat.name;
-    }
-
-    // Match Sub Head category
-    const subCat = categories.find((c) => {
-      const cNorm = normText(c.name);
-      if (normSubHead && cNorm === normSubHead) return true;
-      if (normSubHead && Array.isArray(c.aliases) && c.aliases.some((a) => normText(a) === normSubHead)) return true;
-      return false;
-    });
-
-    if (subCat) {
-      suggestedSubHeadId = subCat._id;
-      suggestedSubHead = subCat.name;
-      suggestedCategoryId = subCat._id;
-      suggestedCategoryName = subCat.name;
-      if (!suggestedHeadId && subCat.parentCategoryId) {
-        suggestedHeadId = subCat.parentCategoryId?._id || subCat.parentCategoryId;
-      }
-    } else if (mainHeadCat) {
-      suggestedCategoryId = mainHeadCat._id;
-      suggestedCategoryName = mainHeadCat.name;
-    }
-
-    // 5.3 Type & Property / Unit Allocation Rules
-    const isRent = (normHead.includes('income') && normSubHead.includes('rent')) || /rent|tenant/i.test(normSearch);
-    const isInterest = normHead.includes('interest') || normText(cleanHead).includes('interest');
-    const isLoan = normHead.includes('loan') || normText(cleanHead).includes('loan');
-    const isAdmin = normHead.includes('admin') || normText(cleanHead).includes('admin');
-    const isPropertyPurchase = normHead.includes('property purchase') || normSearch.includes('auction deposit');
-
-    let matchedUnit = null;
-
-    if (isRent && row.direction === 'IN') {
-      suggestedType = 'RENT';
-      confidenceScore = 95;
-      classificationReason = 'Rental collection income';
-
-      if (matchedProp) {
-        suggestedPropertyId = matchedProp._id;
-        suggestedPropertyName = matchedProp.name;
-
-        const propUnits = units.filter((u) => u.propertyId.toString() === matchedProp._id.toString());
-        if (propUnits.length === 1) {
-          matchedUnit = propUnits[0];
-        } else if (propUnits.length > 1) {
-          const isShop =
-            normSearch.includes('shop') ||
-            normSearch.includes('barber') ||
-            normSearch.includes('latin plaza') ||
-            normSearch.includes('heathway') ||
-            normSearch.includes('penns') ||
-            normSearch.includes('habib') ||
-            normSearch.includes('abualela') ||
-            normSearch.includes('ivape') ||
-            normSearch.includes('shelby') ||
-            normSearch.includes('wickford') ||
-            normSearch.includes('rashed');
-
-          const isFlat =
-            normSearch.includes('flat') ||
-            normSearch.includes('flats') ||
-            normSearch.includes('ideal letting') ||
-            normSearch.includes('12a') ||
-            normSearch.includes('12b') ||
-            normSearch.includes('12c') ||
-            normSearch.includes('12d') ||
-            normSearch.includes('62a') ||
-            normSearch.includes('26a') ||
-            normSearch.includes('127a');
-
-          if (isShop) {
-            if (normSearch.includes('13') && !normSearch.includes('13 15') && !normSearch.includes('13/15')) {
-              matchedUnit = propUnits.find((u) => u.unitName.includes('13') && !u.unitName.includes('15') && u.unitType === 'RETAIL_SHOP');
-            } else if (normSearch.includes('15') && !normSearch.includes('13 15') && !normSearch.includes('13/15')) {
-              matchedUnit = propUnits.find((u) => u.unitName.includes('15') && !u.unitName.includes('13') && u.unitType === 'RETAIL_SHOP');
-            } else {
-              matchedUnit = propUnits.find((u) => u.unitType === 'RETAIL_SHOP' || u.unitName.toLowerCase().includes('shop'));
-            }
-          } else if (isFlat) {
-            matchedUnit = propUnits.find((u) => u.unitType === 'FLAT' || u.unitName.toLowerCase().includes('flat'));
-          } else {
-            const specific = propUnits.find((u) => normSearch.includes(u.unitName.toLowerCase()));
-            if (specific) matchedUnit = specific;
-            else matchedUnit = propUnits.find((u) => u.unitType === 'FLAT') || null;
-          }
-        }
-      }
-    } else if (isInterest) {
-      suggestedType = 'MORTGAGE_PAYMENT';
-      confidenceScore = 95;
-      classificationReason = 'Mortgage and financing interest expense';
-      if (matchedProp) {
-        suggestedPropertyId = matchedProp._id;
-        suggestedPropertyName = matchedProp.name;
-      }
-      matchedUnit = null; // User rule: whole property finance cost
-    } else if (isLoan) {
-      suggestedType = 'LOAN';
-      confidenceScore = 95;
-      classificationReason = 'Company loan, financing, or remortgage transaction';
-      if (normSubHead.includes('remortgage') && matchedProp) {
-        suggestedPropertyId = matchedProp._id;
-        suggestedPropertyName = matchedProp.name;
-        matchedUnit = null; // User rule: whole property remortgage
-      } else {
-        suggestedPropertyId = null;
-        suggestedPropertyName = '';
-        matchedUnit = null;
-      }
-    } else if (isPropertyPurchase) {
-      suggestedType = 'CAPITAL_EXPENDITURE';
-      confidenceScore = 95;
-      classificationReason = 'Capital property purchase deposit / fee';
-      matchedUnit = null;
-    } else if (isAdmin) {
-      suggestedType = 'EXPENSE';
-      confidenceScore = 95;
-      classificationReason = 'Administrative & Operating overhead expense';
-      if (normSubHead.includes('repair') && matchedProp) {
-        suggestedPropertyId = matchedProp._id;
-        suggestedPropertyName = matchedProp.name;
-      } else {
-        suggestedPropertyId = null;
-        suggestedPropertyName = '';
-      }
-      matchedUnit = null;
-    } else if (normHead.includes('other')) {
-      suggestedType = 'TRANSFER';
-      confidenceScore = 90;
-      classificationReason = 'Sundry movement or cash transaction';
-      matchedUnit = null;
-    } else if (row.direction === 'IN') {
-      suggestedType = 'INCOME';
-      confidenceScore = 90;
-      classificationReason = 'Operating refund or sundry income';
-      matchedUnit = null;
-    } else {
-      suggestedType = 'EXPENSE';
-      confidenceScore = 80;
-      classificationReason = 'Operating expense';
-      matchedUnit = null;
-    }
-
-    if (matchedUnit) {
-      suggestedUnitId = matchedUnit._id;
-      suggestedUnitName = matchedUnit.unitName;
-    }
-
-    const finalHead = (row.head || suggestedHead || '').trim();
-    const finalSubHead = (row.subHead || suggestedSubHead || '').trim();
-
-    // Determine row status (all recognized rows are automatically approved)
-    let status = 'NEW';
-    if (isDuplicate) {
-      status = 'POSSIBLE_DUPLICATE';
-    } else if (confidenceScore >= 80) {
-      status = 'APPROVED';
-    } else {
-      status = 'NEEDS_REVIEW';
-    }
+    const match = matchRow(row);
+    const headName = match.head?.name || '';
+    const subHeadName = match.sub?.name || '';
+    const category = match.sub || match.head;
+    const fileWords = [row.head, row.subHead].filter(Boolean).join(' / ');
 
     return {
       ...row,
-      head: finalHead,
-      subHead: finalSubHead,
-      suggestedHeadId: suggestedHeadId || null,
-      suggestedHead: finalHead,
-      suggestedSubHeadId: suggestedSubHeadId || null,
-      suggestedSubHead: finalSubHead,
-      suggestedType,
-      suggestedPropertyId,
-      suggestedPropertyName,
-      suggestedUnitId,
-      suggestedUnitName,
-      suggestedTenantId,
-      suggestedTenantName,
-      suggestedMortgageId,
-      suggestedMortgageName,
-      suggestedCategoryId,
-      suggestedCategoryName,
-      suggestedCounterAccountId,
-      suggestedCounterAccountName,
-      confidenceScore,
-      classificationReason,
+      head: headName,
+      subHead: subHeadName,
+      suggestedHeadId: match.head?._id || null,
+      suggestedHead: headName,
+      suggestedSubHeadId: match.sub?._id || null,
+      suggestedSubHead: subHeadName,
+      suggestedCategoryId: category?._id || null,
+      suggestedCategoryName: category?.name || '',
+      suggestedType: match.type,
+      suggestedPropertyId: match.property?._id || null,
+      suggestedPropertyName: match.property?.name || '',
+      suggestedUnitId: match.unit?._id || null,
+      suggestedUnitName: match.unit?.unitName || '',
+      suggestedTenantId: match.tenant?._id || null,
+      suggestedTenantName: match.tenant?.fullName || '',
+      suggestedMortgageId: match.mortgage?._id || null,
+      suggestedMortgageName: match.mortgage?.lenderName || '',
+      suggestedCounterAccountId: null,
+      suggestedCounterAccountName: '',
+      confidenceScore: match.sure ? 95 : match.head ? 60 : 0,
+      classificationReason: !match.head && fileWords ? `${match.reason} (the file says "${fileWords}")` : match.reason,
       isDuplicate,
       duplicateReason,
       matchedTransactionId,
       matchedTransactionSummary,
-      status,
+      status: isDuplicate ? 'POSSIBLE_DUPLICATE' : match.sure ? 'APPROVED' : 'NEEDS_REVIEW',
       isExcluded: isDuplicate,
     };
   });
@@ -947,7 +574,14 @@ export const saveStatementBatch = async ({
     const CHUNK_SIZE = 250;
     for (let i = 0; i < rowDocs.length; i += CHUNK_SIZE) {
       const chunk = rowDocs.slice(i, i + CHUNK_SIZE);
-      await StatementImportRow.insertMany(chunk, { ordered: false });
+      try {
+        await StatementImportRow.insertMany(chunk);
+      } catch (error) {
+        // Never keep half a statement: a missing row would leave the bank balance wrong.
+        await StatementImportRow.deleteMany({ batchId: batch._id, companyId });
+        await StatementImportBatch.deleteOne({ _id: batch._id, companyId });
+        throw error;
+      }
     }
   }
 
@@ -957,6 +591,8 @@ export const saveStatementBatch = async ({
       totalRows,
       newRows,
       duplicateRows,
+      readyRows: rowDocs.filter((r) => r.status === 'APPROVED').length,
+      reviewRows: rowDocs.filter((r) => r.status === 'NEEDS_REVIEW').length,
       openingBalance: parsed.openingBalance,
       closingBalance: parsed.closingBalance,
       statementPeriodStart: parsed.statementPeriodStart,

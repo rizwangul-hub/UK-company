@@ -255,3 +255,113 @@ test('SCHEMA: StatementImportBatch and StatementImportRow have sheet and head/su
 test('BATCH DELETION: deleteStatementBatch service is defined and exported', () => {
   assert.equal(typeof deleteStatementBatch, 'function', 'deleteStatementBatch must be an exported function');
 });
+
+// -----------------------------------------------------------------------------
+// AUTOMATIC HEADS
+// -----------------------------------------------------------------------------
+const matcherFor = async (extra = {}) => {
+  const { buildMatcher } = await import('../src/services/importMatcher.js');
+  const { AUTHORITATIVE_HEADS_HIERARCHY } = await import('../src/scripts/seedHeadsAndSubHeads.js');
+  const categories = AUTHORITATIVE_HEADS_HIERARCHY.flatMap((h) => [
+    { ...h, _id: h.name },
+    ...h.subHeads.map((s) => ({ ...s, _id: `${h.name}>${s.name}`, type: h.type, parentCategoryId: h.name })),
+  ]);
+  const match = buildMatcher({
+    companyId: 'old-street',
+    categories,
+    properties: [
+      { _id: 'como', name: '82 Como Street' },
+      { _id: 'c13', name: '13 Clarence Road' },
+      { _id: 'c1315', name: '13A, 15A & 15B Clarence Road' },
+      { _id: 'orsett', name: '62 Orsett Road (Shop)' },
+    ],
+    units: [
+      { _id: 'shop', propertyId: 'orsett', unitName: '62 Orsett Road (Shop)', unitType: 'RETAIL_SHOP' },
+      { _id: 'flat', propertyId: 'orsett', unitName: '62A Orsett Road (Flat)', unitType: 'FLAT' },
+    ],
+    tenants: [],
+    leases: [],
+    mortgages: [],
+    entries: [],
+    ...extra,
+  });
+  return (description, direction, head = '', subHead = '', more = {}) => {
+    const m = match({ description, direction, head, subHead, amount: 100, originalNarrative: '', ...more });
+    return { is: [m.head?.name, m.sub?.name].filter(Boolean).join(' > '), property: m.property?._id, unit: m.unit?._id, sure: m.sure, type: m.type };
+  };
+};
+
+test('AUTO HEADS: the workbook\'s own headings find the real heads, even misspelt', async () => {
+  const match = await matcherFor();
+  assert.deepEqual(match('82 Como Street, Romford, Essex, RM7 7DT', 'OUT', 'Expenses ', 'Interest '), {
+    is: 'Interest Expenses > 82 Como Street', property: 'como', unit: undefined, sure: true, type: 'MORTGAGE_PAYMENT',
+  });
+  assert.equal(match('Council Tax ', 'OUT', 'Expenses', 'Admin Expenses').is, 'Admin Expenses > Council Tax');
+  assert.equal(match('Capital on Tab', 'OUT', 'Loan', 'Bank').is, 'Loan > Capital on Tap');
+  assert.equal(match('Elite Corporate Alliance Ltd', 'IN', 'Loan', 'Intra Company Loan').is, 'Loan > Elite Corporate Alliance Ltd');
+  assert.equal(match('13/15 Clarance Road Flat', 'IN', 'Income', 'Rent').property, 'c1315');
+  assert.equal(match('13 Clarance Road', 'IN', 'Income', 'Rent').property, 'c13');
+  assert.equal(match('62 Orset Flat Rent', 'IN', 'Income', 'Rent').unit, 'flat');
+  assert.equal(match('62 Orset Shop Rent', 'IN', 'Income', 'Rent').unit, 'shop');
+});
+
+test('AUTO HEADS: a different door number or an unknown row is never guessed', async () => {
+  const match = await matcherFor();
+  const other = match('28 Como Street', 'IN', 'Income', 'Rent');
+  assert.equal(other.property, undefined);
+  assert.equal(other.sure, false);
+  assert.deepEqual(match('WATERSTONE', 'OUT'), { is: '', property: undefined, unit: undefined, sure: false, type: 'EXPENSE' });
+  assert.equal(match('62 Orsett Road', 'OUT', 'Expenses', 'Interest').unit, undefined);
+});
+
+test('AUTO HEADS: earlier entries are followed, the newest first, and a mixed payee is left to the person', async () => {
+  const entry = (narration, headId, subHeadId, more = {}) => ({ narration, bankText: '', direction: 'OUT', amount: 50, headId, subHeadId, ...more });
+  const legal = ['Admin Expenses', 'Admin Expenses>Legal Expenses'];
+  const repair = ['Admin Expenses', 'Admin Expenses>Repair and Maintainance'];
+  const match = await matcherFor({
+    entries: [
+      ...Array.from({ length: 12 }, () => entry('Waterstone', ...legal)),
+      ...Array.from({ length: 30 }, () => entry('Waterstone', ...repair)),
+      entry('Mixed Payee', ...legal),
+      entry('Mixed Payee', 'Loan', 'Loan>Director Loan'),
+      entry('Property Repairs', ...repair, { bankText: 'GURCHARAN SINGH 123 FT', propertyId: 'como' }),
+    ],
+  });
+  const same = match('WATERSTONE', 'OUT');
+  assert.equal(same.is, 'Admin Expenses > Legal Expenses');
+  assert.equal(same.sure, true);
+  assert.equal(match('Mixed Payee', 'OUT').is, '');
+  assert.equal(match('Waterstone', 'IN').is, '');
+  // The bank's own wording is recognised too, but another amount must be checked, and no property is assumed.
+  const raw = match('GURCHARAN SINGH 999 FT', 'OUT');
+  assert.equal(raw.is, 'Admin Expenses > Repair and Maintainance');
+  assert.equal(raw.sure, false);
+  assert.equal(raw.property, undefined);
+});
+
+test('AUTO HEADS: every type the matcher gives can be saved, and report columns are not references', async () => {
+  const { typeForHead } = await import('../src/services/importMatcher.js');
+  const allowed = StatementImportRow.schema.path('suggestedType').enumValues;
+  const { AUTHORITATIVE_HEADS_HIERARCHY } = await import('../src/scripts/seedHeadsAndSubHeads.js');
+  for (const direction of ['IN', 'OUT']) {
+    for (const head of [null, ...AUTHORITATIVE_HEADS_HIERARCHY]) {
+      for (const sub of [null, ...(head?.subHeads || [])]) assert.ok(allowed.includes(typeForHead(head, sub, direction)));
+    }
+  }
+  assert.equal(detectColumnMapping(['Date', 'Memo', 'Report Type']).refCol, -1);
+});
+
+test('PARSER: balance-only lines are not transactions, but a dated line without an amount is still reported', async () => {
+  const csv = [
+    'Date,Memo,Payments,Receipts,Balance',
+    '31/01/2026,Balance As on 31/01/2026,,,100',
+    '02/02/2026,Council Tax,40,,60',
+    '03/02/2026,Rent,,,60',
+    ',,,,60',
+    ',,,,60',
+  ].join('\n');
+  const parsed = await parseStatementBuffer(Buffer.from(csv), 'bank.csv');
+  assert.deepEqual(parsed.parsedRows.map((r) => [r.description, r.status]), [['Council Tax', 'NEW'], ['Rent', 'INVALID']]);
+  assert.equal(parsed.openingBalance, 100);
+  assert.equal(parsed.closingBalance, 60);
+});

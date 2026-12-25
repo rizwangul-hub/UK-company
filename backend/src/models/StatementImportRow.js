@@ -85,7 +85,7 @@ const statementImportRowSchema = new mongoose.Schema(
     // Classification Suggestions / User Selections
     suggestedType: {
       type: String,
-      enum: ['RENT', 'EXPENSE', 'MORTGAGE_PAYMENT', 'TRANSFER', 'LOAN', 'UNCATEGORIZED'],
+      enum: ['RENT', 'INCOME', 'EXPENSE', 'MORTGAGE_PAYMENT', 'TRANSFER', 'LOAN', 'CAPITAL_EXPENDITURE', 'UNCATEGORIZED'],
       default: 'UNCATEGORIZED',
       index: true,
     },
@@ -103,6 +103,10 @@ const statementImportRowSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Unit',
       default: null,
+    },
+    suggestedUnitName: {
+      type: String,
+      default: '',
     },
     suggestedCategoryId: {
       type: mongoose.Schema.Types.ObjectId,

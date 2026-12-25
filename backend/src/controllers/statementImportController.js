@@ -3,6 +3,7 @@ import multer from 'multer';
 import StatementImportBatch from '../models/StatementImportBatch.js';
 import StatementImportRow from '../models/StatementImportRow.js';
 import Account from '../models/Account.js';
+import Category from '../models/Category.js';
 import {
   parseStatementBuffer,
   classifyAndMatchRows,
@@ -12,6 +13,7 @@ import {
   deleteStatementBatch,
   getReconciliationReport,
 } from '../services/statementImportService.js';
+import { typeForHead } from '../services/importMatcher.js';
 
 // Multer memory storage configuration for statement uploads (max 15MB)
 const storage = multer.memoryStorage();
@@ -218,6 +220,28 @@ export const getBatchById = async (req, res) => {
   }
 };
 
+/** Head, sub head and type of a row for the category the operator picked, or null if it is not theirs. */
+const headFieldsFor = async (companyId, categoryId, direction) => {
+  const category = categoryId ? await Category.findOne({ _id: categoryId, companyId }).lean() : null;
+  if (categoryId && !category) return null;
+  const parent = category?.parentCategoryId
+    ? await Category.findOne({ _id: category.parentCategoryId, companyId }).lean()
+    : null;
+  const head = parent || (category?.isMainHead ? category : null);
+  const sub = parent ? category : null;
+  return {
+    suggestedCategoryId: category?._id || null,
+    suggestedCategoryName: category?.name || '',
+    suggestedHeadId: head?._id || null,
+    suggestedHead: head?.name || '',
+    head: head?.name || '',
+    suggestedSubHeadId: sub?._id || null,
+    suggestedSubHead: sub?.name || '',
+    subHead: sub?.name || '',
+    suggestedType: typeForHead(head || category, sub, direction),
+  };
+};
+
 /**
  * Update single staged row classification
  */
@@ -242,6 +266,7 @@ export const updateBatchRow = async (req, res) => {
       'suggestedPropertyId',
       'suggestedPropertyName',
       'suggestedUnitId',
+      'suggestedUnitName',
       'suggestedCategoryId',
       'suggestedCategoryName',
       'suggestedTenantId',
@@ -266,12 +291,51 @@ export const updateBatchRow = async (req, res) => {
       }
     });
 
+    // The ledger is posted from the Head and Sub Head, so a chosen category must set both.
+    let alsoUpdated = [];
+    if (updates.suggestedCategoryId !== undefined) {
+      const chosen = await headFieldsFor(companyId, updates.suggestedCategoryId, row.direction);
+      if (!chosen) {
+        return res.status(400).json({ success: false, message: 'Category not found in active company.' });
+      }
+      row.set({ ...chosen, classificationReason: 'Chosen by you' });
+      if (chosen.suggestedCategoryId) {
+        // Rows with the same words that are still waiting for a sub head get the same answer.
+        const waiting = await StatementImportRow.distinct('_id', {
+          _id: { $ne: row._id },
+          batchId,
+          companyId,
+          description: row.description,
+          direction: row.direction,
+          status: 'NEEDS_REVIEW',
+          isExcluded: false,
+          suggestedSubHeadId: null,
+        });
+        if (waiting.length) {
+          // Rent and interest still need their property checked.
+          const needsProperty = ['RENT', 'MORTGAGE_PAYMENT'].includes(chosen.suggestedType);
+          await StatementImportRow.updateMany(
+            { _id: { $in: waiting } },
+            {
+              $set: {
+                ...chosen,
+                classificationReason: 'Same words as a row you filed',
+                ...(needsProperty ? {} : { status: 'APPROVED' }),
+              },
+            }
+          );
+          alsoUpdated = await StatementImportRow.find({ _id: { $in: waiting } }).lean();
+        }
+      }
+    }
+
     await row.save();
 
     res.status(200).json({
       success: true,
       message: 'Row updated successfully.',
       data: row,
+      alsoUpdated,
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
