@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import ExcelJS from 'exceljs';
-import { friendlyText, plainLabel, shortMonth, writeReportWorkbook, configureReportSheet, gbpNumberFormat, renderReportPdf, reportColors, styleReportBand, styleReportRows } from './reportPresentation.js';
+import { friendlyText, plainLabel, shortMonth, writeReportWorkbook, configureReportSheet, gbpNumberFormat, reportColors, styleReportBand, styleReportRows } from './reportPresentation.js';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -17,6 +17,7 @@ import RentPayment from '../models/RentPayment.js';
 import { accountMovement, round2 } from './ledgerService.js';
 import { rentTransactionCondition, unitTransactionCondition } from './ledgerScopes.js';
 import { buildAllTenantsLedger, buildPropertyRentLedger, buildTenantLedger } from './rentAccountService.js';
+import { renderLedgerStatementPdf } from './ledgerStatementService.js';
 import { renderTenantStatementExcel, renderTenantStatementPdf } from './tenantStatementService.js';
 import { escapeRegex } from '../utils/queryHelpers.js';
 import { getCompanyById, normalizeCompanyId } from '../config/companies.js';
@@ -314,6 +315,9 @@ export const buildLedgerReportData = async (filters = {}) => {
         } else {
           throw notFound('The selected mortgage');
         }
+      } else {
+        query.transactionType = 'MORTGAGE_PAYMENT';
+        reportTitle = 'All Mortgage Payments';
       }
       break;
     }
@@ -417,8 +421,8 @@ export const buildLedgerReportData = async (filters = {}) => {
 
     case 'COMPLETE':
     default: {
-      reportTitle = 'Complete Ledger';
-      scopeDescription = 'All transactions across every account and property';
+      reportTitle = selectedIds?.length ? 'Selected Transactions' : 'Complete Ledger';
+      scopeDescription = selectedIds?.length ? 'Only the transactions you selected' : 'All transactions across every account and property';
       break;
     }
   }
@@ -1771,87 +1775,8 @@ export const generateExcelReport = async (reportData) => {
 
 /** Generate a print-ready PDF for any ledger scope. */
 export const generatePdfReport = (reportData) => {
-  if (reportData.statement) return renderTenantStatementPdf(reportData, getCompanyLogoPath(reportData.companyId));
-  const { summary, entries, labels, scope } = reportData;
-  const title = reportData.reportTitle || 'Transaction ledger';
-  const isDebt = Boolean(reportData.isMortgageDebt);
-  const isMortgage = scope === 'MORTGAGE';
-  const isProperty = scope === 'PROPERTY' || scope === 'UNIT';
-  const hasBalance = reportData.isLiquidity !== false;
-  const named = (name) => (name && name !== '-' ? name : '');
-  const money = (value) => (value ? formatGBP(value) : '-');
-  const amount = (label, get, total, tone) => ({
-    label, width: 80, align: 'right', get, total, ...(tone && { tone: () => tone }),
-  });
-
-  // Show only the columns that say something new in this report.
-  const text = [
-    { label: 'Date', width: 68, get: (tx) => formatUKDate(tx.date) },
-    { label: scope === 'TENANT' ? 'Reference' : 'Voucher', width: 118, get: (tx) => tx.voucherNo },
-    { label: 'Description', width: isMortgage ? 180 : 200, get: (tx) => friendlyText(isMortgage ? String(tx.narration || '').replace(/ - Total £.*$/, '') : tx.narration) },
-    !isMortgage && scope !== 'TENANT' && { label: 'Category', width: 104, get: (tx) => tx.categoryName },
-    !['BANK', 'CASH'].includes(scope) && (!entries.length || entries.some((tx) => named(tx.accountName))) && { label: 'Account', width: 104, get: (tx) => tx.accountName },
-    !isDebt && !(scope === 'PROPERTY' && entries.every((tx) => !named(tx.unitName))) && {
-      label: 'Property', width: 112, get: (tx) => [tx.propertyName, tx.unitName].filter(named).join(' / '),
-    },
-  ].filter(Boolean);
-
-  const figures = isMortgage
-    ? [
-        amount('Interest', (tx) => money(tx.interestComponent), summary.totalMortgageInterest),
-        amount('Capital', (tx) => money(tx.principalComponent), summary.totalMortgagePrincipal, 'green'),
-        amount('Fees', (tx) => money(tx.feeComponent), summary.totalMortgageFees),
-        amount('Total paid', (tx) => money(tx.moneyOut), summary.totalMoneyOut, 'red'),
-        ...(isDebt ? [amount('Debt left', (tx) => formatGBP(tx.runningBalance), summary.closingBalance)] : []),
-      ]
-    : [
-        amount(labels?.moneyIn || (isProperty ? 'Credit (in)' : 'Money in'), (tx) => money(tx.moneyIn), summary.totalMoneyIn, 'green'),
-        amount(labels?.moneyOut || (isProperty ? 'Debit (out)' : 'Money out'), (tx) => money(tx.moneyOut), summary.totalMoneyOut, 'red'),
-        amount(labels?.closing || (hasBalance ? 'Balance' : 'Running total'), (tx) => formatGBP(tx.runningBalance), summary.closingBalance),
-      ];
-  const columns = [...text, ...figures];
-
-  const metric = (label, value, tone) => ({ label, value: formatGBP(value), tone });
-  const count = { label: 'Transactions', value: summary.transactionCount, tone: 'blue' };
-  const metrics = isMortgage
-    ? [
-        isDebt ? metric('Debt at start', summary.openingBalance, 'blue') : count,
-        metric('Interest paid', summary.totalMortgageInterest, 'amber'),
-        metric('Capital repaid', summary.totalMortgagePrincipal, 'green'),
-        metric('Total paid', summary.totalMoneyOut, 'red'),
-        ...(isDebt ? [metric('Debt left', summary.closingBalance, 'teal')] : []),
-      ]
-    : [
-        hasBalance ? metric(labels?.opening || 'Opening balance', summary.openingBalance, 'blue') : count,
-        metric(labels?.moneyIn || 'Money in', summary.totalMoneyIn, 'green'),
-        metric(labels?.moneyOut || 'Money out', summary.totalMoneyOut, 'red'),
-        hasBalance
-          ? metric(labels?.closing || 'Closing balance', summary.closingBalance, 'teal')
-          : metric('Net movement', summary.netCashMovement, 'teal'),
-      ];
-
-  return renderReportPdf({
-    title,
-    sections: [{
-      title,
-      subtitle: reportData.scopeDescription,
-      company: reportData.companyLegalName || reportData.companyName || 'PIXX Property',
-      logo: getCompanyLogoPath(reportData.companyId),
-      details: [
-        reportData.periodLabel,
-        reportData.reportRef && `Reference: ${reportData.reportRef}`,
-        `Generated: ${formatUKDate(reportData.generatedAt)} | GBP`,
-      ].filter(Boolean),
-      metrics,
-      tables: [{
-        heading: `Transactions (${entries.length})`,
-        columns,
-        rows: entries.map((tx) => columns.map((column) => column.get(tx))),
-        total: columns.map((column, index) => (index === 0 ? 'Total' : column.total === undefined ? '' : formatGBP(column.total))),
-        empty: 'No transactions match the selected period and filters.',
-      }],
-    }],
-  });
+  const render = reportData.statement ? renderTenantStatementPdf : renderLedgerStatementPdf;
+  return render(reportData, getCompanyLogoPath(reportData.companyId));
 };
 
 /**

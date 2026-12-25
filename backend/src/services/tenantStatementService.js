@@ -1,6 +1,6 @@
 import ExcelJS from 'exceljs';
 import fs from 'fs';
-import PDFDocument from 'pdfkit';
+import { pounds, renderStatementPdf } from './statementPdf.js';
 
 /**
  * Statement of Account for one tenant or property, laid out like the Holdings statement:
@@ -13,8 +13,7 @@ const ukDate = (date) => {
   const [y, m, d] = new Date(date).toISOString().slice(0, 10).split('-');
   return `${d}/${m}/${y}`;
 };
-const pounds = (value) => `£${Math.abs(value).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const balanceText = (owed) => (owed > 0 ? `(${pounds(owed)})` : pounds(owed));
+const balanceText = (owed) => pounds(-owed);
 const noFormula = (value) => (/^[=+\-@\t\r]/.test(value) ? `'${value}` : value);
 
 /** The wording and figures both files share. */
@@ -46,99 +45,37 @@ const statementContent = ({ statement, summary, companyLegalName, companyName })
   };
 };
 
-export const renderTenantStatementPdf = (reportData, logoPath) => new Promise((resolve, reject) => {
+export const renderTenantStatementPdf = (reportData, logoPath) => {
   const { statement, summary, entries } = reportData;
   const content = statementContent(reportData);
-  const doc = new PDFDocument({ size: 'A4', margin: 36, bufferPages: true, info: { Title: `Statement of Account - ${statement.tenantName || statement.properties[0] || ''}` } });
-  const chunks = [];
-  doc.on('data', (chunk) => chunks.push(chunk));
-  doc.on('end', () => resolve(Buffer.concat(chunks)));
-  doc.on('error', reject);
-
-  const left = 36;
-  const width = doc.page.width - left * 2;
-  const bottom = doc.page.height - 50;
-  const font = (size, bold = false, color = '#111111') => doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(size).fillColor(color);
-  const columns = [
-    ['Date', 58], ['Reference', 102], ['Description', statement.hidePayee ? 223 : 139], ...(statement.hidePayee ? [] : [['Payee', 84]]), ['Debit', 44, 'right'], ['Credit', 46, 'right'], ['Balance', 50, 'right'],
-  ].map(([label, size, align = 'left']) => ({ label, align, width: (size / 523) * width }));
-
-  const firstMoney = columns.length - 3;
   const withPayee = (before, payee, after) => [...before, ...(statement.hidePayee ? [] : [payee]), ...after];
-
-  let y = 36;
-  if (fs.existsSync(logoPath)) {
-    try {
-      doc.image(logoPath, left, y, { fit: [120, 90] });
-      y += 96;
-    } catch { /* a damaged logo must not stop the statement */ }
-  }
-  font(19).text('Statement of Account', left, y, { width, align: 'center' });
-  y = doc.y + 6;
-  for (const [label, value] of content.details) {
-    font(9.5).text(`${label}: ${value}`, left + 40, y, { width: width - 80, align: 'center' });
-    y = doc.y + 3;
-  }
-
-  y += 16;
-  font(9).text('Period: ', left, y, { continued: true }).font('Helvetica-Bold').text(content.period);
-  y += 17;
-  const totals = (lines) => {
-    for (const [label, value, isBalance] of lines) {
-      if (y > bottom - 16) { doc.addPage(); y = 36; }
-      font(9).text(label, left, y, { width: 240, lineBreak: false });
-      font(9, true).text(isBalance ? balanceText(value) : pounds(value), left + 240, y, { width: 90, align: 'right', lineBreak: false });
-      y += 17;
-    }
-  };
-  totals(content.before);
-
-  y += 8;
-  font(16).text('Statement Transactions', left, y);
-  y += 27;
-
-  const drawRow = (cells, { bold = false, line = '#D0D0D0' } = {}) => {
-    const isBold = (i) => bold || i >= firstMoney;
-    const height = Math.max(...cells.map((cell, i) => font(7.5, isBold(i)).heightOfString(cell || ' ', { width: columns[i].width - 6 }))) + 10;
-    if (y + height > bottom) {
-      doc.addPage();
-      y = 36;
-      drawHeader();
-    }
-    let x = left;
-    cells.forEach((cell, i) => {
-      font(7.5, isBold(i), isBold(i) ? '#111111' : '#444444')
-        .text(cell, x + 3, y + 5, { width: columns[i].width - 6, align: columns[i].align });
-      x += columns[i].width;
-    });
-    y += height;
-    doc.moveTo(left, y).lineTo(left + width, y).lineWidth(0.6).strokeColor(line).stroke();
-  };
-  const drawHeader = () => drawRow(columns.map((c) => c.label), { bold: true, line: '#999999' });
-
-  drawHeader();
-  drawRow(withPayee([ukDate(content.startDate), '', 'Starting Balance'], '', ['', '', balanceText(summary.openingBalance)]), { bold: true });
-  for (const row of entries) {
-    drawRow(withPayee(
-      [ukDate(row.date), row.voucherNo || '', row.description],
-      row.payee ?? statement.tenantName,
-      [row.moneyOut ? pounds(row.moneyOut) : '', row.moneyIn ? pounds(row.moneyIn) : '', balanceText(row.runningBalance)]
-    ));
-  }
-
-  y += 12;
-  if (y + content.after.length * 17 + 14 > bottom) { doc.addPage(); y = 36; }
-  totals(content.after);
-  font(7.5, false, '#666666').text([statement.note, 'Amounts in brackets are owed by the tenant.'].filter(Boolean).join('\n'), left, y + 2, { width });
-
-  const { count } = doc.bufferedPageRange();
-  for (let page = 0; page < count; page += 1) {
-    doc.switchToPage(page);
-    doc.page.margins.bottom = 0; // the footer sits below the text area
-    font(7.5, false, '#666666').text(`Page ${page + 1} of ${count}`, left, doc.page.height - 30, { width, align: 'right', lineBreak: false });
-  }
-  doc.end();
-});
+  const money = (value) => (value ? pounds(value) : '');
+  const amount = (label, width) => ({ label, width, align: 'right', fit: true });
+  return renderStatementPdf({
+    title: 'Statement of Account',
+    details: content.details,
+    period: content.period,
+    before: content.before.map(([label, value, isBalance]) => [label, isBalance ? balanceText(value) : value]),
+    columns: withPayee(
+      [{ label: 'Date', width: 58 }, { label: 'Reference', width: 102, fit: true }, { label: 'Description', width: statement.hidePayee ? 223 : 139 }],
+      { label: 'Payee', width: 84 },
+      [amount('Debit', 44), amount('Credit', 46), amount('Balance', 50)]
+    ),
+    rows: [
+      { bold: true, cells: withPayee([ukDate(content.startDate), '', 'Starting Balance'], '', ['', '', balanceText(summary.openingBalance)]) },
+      ...entries.map((row) => ({
+        cells: withPayee(
+          [ukDate(row.date), row.voucherNo || '', row.description],
+          row.payee ?? statement.tenantName,
+          [money(row.moneyOut), money(row.moneyIn), balanceText(row.runningBalance)]
+        ),
+      })),
+    ],
+    after: content.after.map(([label, value]) => [label, value]),
+    notes: [statement.note, 'Amounts in brackets are owed by the tenant.'].filter(Boolean),
+    logoPath,
+  });
+};
 
 export const renderTenantStatementExcel = async (reportData, logoPath) => {
   const { statement, summary, entries } = reportData;
