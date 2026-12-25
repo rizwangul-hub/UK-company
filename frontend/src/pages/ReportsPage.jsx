@@ -16,9 +16,10 @@ import {
 import { formatGBP } from '../utils/formatters.js';
 import { reportsAPI, getApiCache, downloadCsvRows as downloadCsv } from '../services/api.js';
 import ReportExportModal from '../components/ReportExportModal.jsx';
+import MonthlyReports from '../components/MonthlyReports.jsx';
 
 export function ReportsPage({ selectedCompany }) {
-  const [activeTab, setActiveTab] = useState('tax'); // 'tax' | 'profitability'
+  const [activeTab, setActiveTab] = useState('monthly'); // 'monthly' | 'tax' | 'profitability'
 
   // Tax Report State
   const cachedTax = getApiCache('/reports/financial-year', { params: { taxYear: '2026-2027' } });
@@ -189,7 +190,7 @@ export function ReportsPage({ selectedCompany }) {
           </button>
 
           {/* Quick Export Active Tab */}
-          {activeTab === 'tax' ? (
+          {activeTab === 'tax' && (
             <button
               onClick={handleExportTaxScheduleCSV}
               disabled={taxLoading || !taxData}
@@ -199,7 +200,8 @@ export function ReportsPage({ selectedCompany }) {
               <FileSpreadsheet size={14} />
               <span>Export Tax (.csv)</span>
             </button>
-          ) : (
+          )}
+          {activeTab === 'profitability' && (
             <button
               onClick={handleExportProfitabilityCSV}
               disabled={profitabilityLoading || profitabilityData.length === 0}
@@ -223,6 +225,16 @@ export function ReportsPage({ selectedCompany }) {
           {/* Tab Switcher */}
           <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-900 border border-slate-800">
             <button
+              onClick={() => setActiveTab('monthly')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                activeTab === 'monthly'
+                  ? 'bg-indigo-600 text-white shadow'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Monthly Reports
+            </button>
+            <button
               onClick={() => setActiveTab('tax')}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                 activeTab === 'tax'
@@ -245,6 +257,8 @@ export function ReportsPage({ selectedCompany }) {
           </div>
         </div>
       </div>
+
+      {activeTab === 'monthly' && <MonthlyReports selectedCompany={selectedCompany} />}
 
       {/* Tab 1: UK Tax Year Schedule (Section 24) */}
       {activeTab === 'tax' && (

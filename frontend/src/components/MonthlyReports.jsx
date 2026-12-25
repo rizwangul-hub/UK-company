@@ -1,0 +1,190 @@
+import React, { useEffect, useState } from 'react';
+import { AlertCircle, CheckCircle2, FileSpreadsheet, FileText, Loader2, RefreshCw } from 'lucide-react';
+import { reportsAPI } from '../services/api.js';
+import { formatGBP, formatUKDate } from '../utils/formatters.js';
+
+const TABS = [
+  { label: 'Summary', tables: ['summary', 'summary-months'] },
+  { label: 'Profit and Loss', tables: ['profit-and-loss'] },
+  { label: 'Balance Sheet', tables: ['balance-sheet', 'balance-movements'] },
+  { label: 'Rent Receipts', tables: ['rent-receipts'] },
+  { label: 'Interest Payments', tables: ['interest-payments'] },
+  { label: 'Where Entries Go', tables: ['mapping'] },
+];
+
+const ROW_STYLE = {
+  heading: 'bg-slate-100 dark:bg-slate-800 font-bold text-slate-900 dark:text-white',
+  total: 'bg-teal-50 dark:bg-teal-950/40 font-bold text-slate-900 dark:text-white',
+  grand: 'bg-teal-100 dark:bg-teal-900/50 font-bold text-slate-900 dark:text-white',
+  line: 'hover:bg-slate-50 dark:hover:bg-slate-800/40',
+};
+// The first column stays in view while the months scroll, so it needs a solid background.
+const FIRST_CELL = {
+  heading: 'bg-slate-100 dark:bg-slate-800',
+  total: 'bg-teal-50 dark:bg-teal-950',
+  grand: 'bg-teal-100 dark:bg-teal-900',
+  line: 'bg-white dark:bg-slate-900',
+};
+
+const show = (value, type) => {
+  if (value === undefined || value === '') return '';
+  return type === 'money' ? formatGBP(value, true) : value;
+};
+
+function ReportTable({ table }) {
+  const cell = '!px-3 !py-2 !text-xs';
+  const side = (type) => (type === 'text' ? 'text-left' : 'text-right tabular-nums whitespace-nowrap');
+  return (
+    <section className="space-y-2">
+      <h3 className="text-base font-bold text-slate-900 dark:text-white">{table.title}</h3>
+      {table.note && <p className="text-xs text-slate-600 dark:text-slate-400">{table.note}</p>}
+      <div className="overflow-x-auto border border-slate-200 dark:border-slate-700 rounded-xl" tabIndex={0} role="region" aria-label={table.title}>
+        <table className="w-full text-xs text-slate-700 dark:text-slate-300">
+          <thead className="border-b-2 border-slate-300 dark:border-slate-600 text-slate-900 dark:text-white">
+            <tr>
+              {table.columns.map((column, i) => (
+                <th key={i} scope="col" className={`${cell} font-bold ${side(column.type)} ${i === 0 ? 'sticky left-0 z-10 bg-white dark:bg-slate-900' : ''}`}>{column.label}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+            {table.rows.map((row, r) => (
+              <tr key={r} className={ROW_STYLE[row.style]}>
+                {table.columns.map((column, i) => (
+                  <td key={i} className={`${cell} ${side(column.type)} ${i === 0 ? `sticky left-0 z-10 min-w-36 sm:min-w-52 ${FIRST_CELL[row.style]}` : ''} ${column.wide ? 'min-w-64' : ''}`}>
+                    {show(row.cells[i], column.type)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+/** The owner's reports: summary, profit and loss, balance sheet, rent and interest, by month. */
+export default function MonthlyReports({ selectedCompany }) {
+  const [report, setReport] = useState(null);
+  const [tab, setTab] = useState(0);
+  const [period, setPeriod] = useState({ from: '', to: '' });
+  const [loading, setLoading] = useState(true);
+  const [downloading, setDownloading] = useState('');
+  const [error, setError] = useState('');
+
+  const load = async (chosen = {}, forceRefresh = false) => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await reportsAPI.getMonthlyReport(chosen, { forceRefresh });
+      setReport(res.data);
+      setPeriod({ from: res.data.from, to: res.data.to });
+    } catch (err) {
+      setError(err.response?.data?.message || err.message || 'The reports could not be loaded.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    setReport(null);
+    load();
+  }, [selectedCompany?.id]);
+
+  const download = async (format) => {
+    setDownloading(format);
+    setError('');
+    try {
+      // Always the period on screen, even if the month boxes were changed since.
+      await reportsAPI.downloadMonthlyReport(format, { from: report.from, to: report.to }, selectedCompany?.slug);
+    } catch (err) {
+      setError(err.message || 'The file could not be downloaded.');
+    } finally {
+      setDownloading('');
+    }
+  };
+
+  const failed = report?.checks.filter((check) => check.value !== 0) || [];
+  const month = 'rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-sm text-slate-900 dark:text-white';
+  const button = 'inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold transition cursor-pointer disabled:opacity-50';
+
+  return (
+    <div className="space-y-5">
+      <form
+        onSubmit={(e) => { e.preventDefault(); load(period, true); }}
+        className="executive-card rounded-2xl p-4 flex flex-wrap items-end gap-3"
+      >
+        {[['from', 'First month'], ['to', 'Last month']].map(([key, label]) => (
+          <label key={key} className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
+            <span className="block">{label}</span>
+            <input type="month" required value={period[key]} onChange={(e) => setPeriod({ ...period, [key]: e.target.value })} className={month} />
+          </label>
+        ))}
+        <button type="submit" disabled={loading} className={`${button} border border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100`}>
+          <RefreshCw size={15} className={loading ? 'animate-spin' : ''} /> Show
+        </button>
+        <div className="flex gap-2 sm:ml-auto">
+          {[['pdf', 'PDF', FileText, 'bg-teal-700 hover:bg-teal-800'], ['excel', 'Excel', FileSpreadsheet, 'bg-emerald-700 hover:bg-emerald-800']].map(([format, label, Icon, color]) => (
+            <button key={format} type="button" onClick={() => download(format)} disabled={!report || Boolean(downloading)} className={`${button} ${color} !text-white`}>
+              {downloading === format ? <Loader2 size={15} className="animate-spin" /> : <Icon size={15} />} {label}
+            </button>
+          ))}
+        </div>
+      </form>
+
+      {error && (
+        <p role="alert" className="flex items-center gap-2 rounded-xl border border-rose-300 bg-rose-50 dark:bg-rose-950/40 px-4 py-3 text-sm text-rose-900 dark:text-rose-200">
+          <AlertCircle size={16} className="shrink-0" /> {error}
+        </p>
+      )}
+      {loading && !report && (
+        <div className="py-20 flex items-center justify-center gap-2 text-sm text-slate-500"><Loader2 size={18} className="animate-spin" /> Loading the reports...</div>
+      )}
+
+      {report && (
+        <>
+          <dl className="grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-3">
+            {[
+              ['Rent received', report.totals.rent], ['Running costs', report.totals.expenses], ['Mortgage interest', report.totals.interest],
+              ['Profit before tax', report.totals.profitBeforeTax], ['Profit after tax', report.totals.profitAfterTax], ['Cash at bank', report.totals.cash],
+            ].map(([label, value]) => (
+              <div key={label} className="executive-card rounded-xl p-3.5 min-w-0">
+                <dt className="text-xs text-slate-600 dark:text-slate-400">{label}</dt>
+                <dd className="mt-1 text-base font-bold tabular-nums text-slate-900 dark:text-white">{formatGBP(value)}</dd>
+              </div>
+            ))}
+          </dl>
+
+          {failed.length > 0 ? (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-sm text-amber-900 dark:text-amber-200">
+              <strong className="flex items-center gap-2"><AlertCircle size={16} /> Please check these. They should be 0:</strong>
+              <ul className="mt-1 list-disc pl-10">
+                {failed.map((check) => <li key={check.label}>{check.label}: {check.type === 'money' ? formatGBP(check.value) : check.value}</li>)}
+              </ul>
+            </div>
+          ) : (
+            <p className="flex items-center gap-2 text-sm text-emerald-800 dark:text-emerald-300"><CheckCircle2 size={16} /> All checks agree with the bank records.</p>
+          )}
+
+          <div className="executive-card rounded-2xl p-4 sm:p-5 space-y-6">
+            <div className="flex gap-1 overflow-x-auto border-b border-slate-200 dark:border-slate-700" role="tablist" aria-label="Monthly reports">
+              {TABS.map(({ label }, i) => (
+                <button
+                  key={label} type="button" role="tab" aria-selected={tab === i} onClick={() => setTab(i)}
+                  className={`shrink-0 px-3.5 py-2.5 text-sm font-semibold border-b-2 cursor-pointer ${tab === i ? 'border-teal-700 text-teal-800 dark:text-teal-300' : 'border-transparent text-slate-600 dark:text-slate-400'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="text-sm text-slate-700 dark:text-slate-300">
+              <strong>{report.companyName}</strong>, {TABS[tab].label === 'Balance Sheet' ? `as at ${formatUKDate(report.asAt)}` : report.periodLabel}
+            </p>
+            {TABS[tab].tables.map((id) => <ReportTable key={id} table={report.tables.find((table) => table.id === id)} />)}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

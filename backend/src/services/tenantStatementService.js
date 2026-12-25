@@ -5,7 +5,7 @@ import PDFDocument from 'pdfkit';
 /**
  * Statement of Account for one tenant or property, laid out like the Holdings statement:
  * logo, tenant details, totals, then Date / Reference / Description / Payee / Debit / Credit / Balance.
- * Money the tenant owes is shown in brackets.
+ * Money the tenant owes is shown in brackets. A property statement leaves the Payee column out.
  */
 
 const DAY = 86400000;
@@ -60,8 +60,11 @@ export const renderTenantStatementPdf = (reportData, logoPath) => new Promise((r
   const bottom = doc.page.height - 50;
   const font = (size, bold = false, color = '#111111') => doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(size).fillColor(color);
   const columns = [
-    ['Date', 58], ['Reference', 102], ['Description', 139], ['Payee', 84], ['Debit', 44, 'right'], ['Credit', 46, 'right'], ['Balance', 50, 'right'],
+    ['Date', 58], ['Reference', 102], ['Description', statement.hidePayee ? 223 : 139], ...(statement.hidePayee ? [] : [['Payee', 84]]), ['Debit', 44, 'right'], ['Credit', 46, 'right'], ['Balance', 50, 'right'],
   ].map(([label, size, align = 'left']) => ({ label, align, width: (size / 523) * width }));
+
+  const firstMoney = columns.length - 3;
+  const withPayee = (before, payee, after) => [...before, ...(statement.hidePayee ? [] : [payee]), ...after];
 
   let y = 36;
   if (fs.existsSync(logoPath)) {
@@ -95,7 +98,7 @@ export const renderTenantStatementPdf = (reportData, logoPath) => new Promise((r
   y += 27;
 
   const drawRow = (cells, { bold = false, line = '#D0D0D0' } = {}) => {
-    const isBold = (i) => bold || i >= 4;
+    const isBold = (i) => bold || i >= firstMoney;
     const height = Math.max(...cells.map((cell, i) => font(7.5, isBold(i)).heightOfString(cell || ' ', { width: columns[i].width - 6 }))) + 10;
     if (y + height > bottom) {
       doc.addPage();
@@ -104,7 +107,7 @@ export const renderTenantStatementPdf = (reportData, logoPath) => new Promise((r
     }
     let x = left;
     cells.forEach((cell, i) => {
-      font(7.5, isBold(i), bold || i >= 4 ? '#111111' : '#444444')
+      font(7.5, isBold(i), isBold(i) ? '#111111' : '#444444')
         .text(cell, x + 3, y + 5, { width: columns[i].width - 6, align: columns[i].align });
       x += columns[i].width;
     });
@@ -114,12 +117,13 @@ export const renderTenantStatementPdf = (reportData, logoPath) => new Promise((r
   const drawHeader = () => drawRow(columns.map((c) => c.label), { bold: true, line: '#999999' });
 
   drawHeader();
-  drawRow([ukDate(content.startDate), '', 'Starting Balance', '', '', '', balanceText(summary.openingBalance)], { bold: true });
+  drawRow(withPayee([ukDate(content.startDate), '', 'Starting Balance'], '', ['', '', balanceText(summary.openingBalance)]), { bold: true });
   for (const row of entries) {
-    drawRow([
-      ukDate(row.date), row.voucherNo || '', row.description, row.payee ?? statement.tenantName,
-      row.moneyOut ? pounds(row.moneyOut) : '', row.moneyIn ? pounds(row.moneyIn) : '', balanceText(row.runningBalance),
-    ]);
+    drawRow(withPayee(
+      [ukDate(row.date), row.voucherNo || '', row.description],
+      row.payee ?? statement.tenantName,
+      [row.moneyOut ? pounds(row.moneyOut) : '', row.moneyIn ? pounds(row.moneyIn) : '', balanceText(row.runningBalance)]
+    ));
   }
 
   y += 12;
@@ -145,11 +149,15 @@ export const renderTenantStatementExcel = async (reportData, logoPath) => {
     views: [{ showGridLines: false }],
     pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
   });
-  sheet.columns = [13, 24, 36, 26, 14, 14, 15].map((width) => ({ width }));
+  const withPayee = (before, payee, after) => [...before, ...(statement.hidePayee ? [] : [payee]), ...after];
+  sheet.columns = withPayee([13, 24, 36], 26, [14, 14, 15]).map((width) => ({ width }));
+  const balanceColumn = sheet.columns.length;
+  const debitColumn = balanceColumn - 2;
+  const [D, C, B] = [debitColumn, debitColumn + 1, balanceColumn].map((c) => sheet.getColumn(c).letter);
   const money = '"£"#,##0.00';
   const signed = '"£"#,##0.00;("£"#,##0.00);"£"0.00'; // owed is stored below zero and shown in brackets
   const line = (row, style, color) => {
-    for (let c = 1; c <= 7; c += 1) sheet.getCell(row, c).border = { bottom: { style, color: { argb: color } } };
+    for (let c = 1; c <= balanceColumn; c += 1) sheet.getCell(row, c).border = { bottom: { style, color: { argb: color } } };
   };
 
   if (fs.existsSync(logoPath)) {
@@ -162,7 +170,7 @@ export const renderTenantStatementExcel = async (reportData, logoPath) => {
   }
   let r = 7;
   const centred = (text, size) => {
-    sheet.mergeCells(r, 1, r, 7);
+    sheet.mergeCells(r, 1, r, balanceColumn);
     const cell = sheet.getCell(r, 1);
     cell.value = text;
     cell.font = { size };
@@ -197,11 +205,11 @@ export const renderTenantStatementExcel = async (reportData, logoPath) => {
   sheet.getRow(r).height = 24;
   r += 1;
   const headerRow = r;
-  ['Date', 'Reference', 'Description', 'Payee', 'Debit', 'Credit', 'Balance'].forEach((label, i) => {
+  withPayee(['Date', 'Reference', 'Description'], 'Payee', ['Debit', 'Credit', 'Balance']).forEach((label, i) => {
     const cell = sheet.getCell(r, i + 1);
     cell.value = label;
     cell.font = { bold: true };
-    cell.alignment = { horizontal: i >= 4 ? 'right' : 'left' };
+    cell.alignment = { horizontal: i + 1 >= debitColumn ? 'right' : 'left' };
   });
   line(r, 'medium', 'FF999999');
   sheet.views = [{ showGridLines: false, state: 'frozen', ySplit: headerRow }];
@@ -209,15 +217,15 @@ export const renderTenantStatementExcel = async (reportData, logoPath) => {
 
   const addRow = (date, reference, description, payee, debit, credit, balance, bold) => {
     r += 1;
-    sheet.getRow(r).values = [new Date(ukDate(date).split('/').reverse().join('-')), noFormula(reference), noFormula(description), noFormula(payee), debit || null, credit || null, balance];
+    sheet.getRow(r).values = withPayee([new Date(ukDate(date).split('/').reverse().join('-')), noFormula(reference), noFormula(description)], noFormula(payee), [debit || null, credit || null, balance]);
     sheet.getCell(r, 1).numFmt = 'dd/mm/yyyy';
     sheet.getCell(r, 1).alignment = { horizontal: 'left' };
     sheet.getCell(r, 3).alignment = { wrapText: true };
-    sheet.getCell(r, 5).numFmt = money;
-    sheet.getCell(r, 6).numFmt = money;
-    sheet.getCell(r, 7).numFmt = signed;
+    sheet.getCell(r, debitColumn).numFmt = money;
+    sheet.getCell(r, debitColumn + 1).numFmt = money;
+    sheet.getCell(r, balanceColumn).numFmt = signed;
     if (bold) sheet.getRow(r).font = { bold: true };
-    else sheet.getCell(r, 7).font = { bold: true };
+    else sheet.getCell(r, balanceColumn).font = { bold: true };
     line(r, 'thin', 'FFD0D0D0');
   };
   const minus = (value) => (value ? -value : 0);
@@ -225,12 +233,12 @@ export const renderTenantStatementExcel = async (reportData, logoPath) => {
   const first = r + 1;
   for (const row of entries) {
     addRow(row.date, row.voucherNo || '', row.description, row.payee ?? statement.tenantName, row.moneyOut, row.moneyIn,
-      { formula: `G${r}-E${r + 1}+F${r + 1}`, result: minus(row.runningBalance) });
+      { formula: `${B}${r}-${D}${r + 1}+${C}${r + 1}`, result: minus(row.runningBalance) });
   }
   const last = r;
   r += 2;
-  if (entries.length) dueCell.value = { formula: `SUM(E${first}:E${last})`, result: summary.totalMoneyOut };
-  amountDueCell.value = { formula: `${dueCell.address}-G${first - 1}`, result: content.before[2][1] };
+  if (entries.length) dueCell.value = { formula: `SUM(${D}${first}:${D}${last})`, result: summary.totalMoneyOut };
+  amountDueCell.value = { formula: `${dueCell.address}-${B}${first - 1}`, result: content.before[2][1] };
   totals(content.after);
   if (statement.note) {
     sheet.getCell(r, 1).value = statement.note;

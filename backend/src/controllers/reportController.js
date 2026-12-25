@@ -8,6 +8,8 @@ import RentSchedule from '../models/RentSchedule.js';
 import MortgagePayment from '../models/MortgagePayment.js';
 import { round2 } from '../services/ledgerService.js';
 import { rentReceiptTransactionIds } from '../services/ledgerScopes.js';
+import { buildMonthlyReport } from '../services/monthlyReportService.js';
+import { monthlyReportExcel, monthlyReportPdf } from '../services/monthlyReportExport.js';
 import { calculateProfitAndLoss, classifyTransaction } from '../services/profitLossService.js';
 import { apiSuccess, apiError } from '../utils/apiResponse.js';
 import { getCompanyById, normalizeCompanyId } from '../config/companies.js';
@@ -503,6 +505,30 @@ export const exportLandlordRentStatementExcel = async (req, res) => {
     return apiError(res, 'Failed to export Landlord Rent Statement Excel report', 500, error);
   }
 };
+
+/**
+ * GET /api/reports/monthly, /monthly/excel and /monthly/pdf?from=YYYY-MM&to=YYYY-MM
+ * The owner's monthly reports: summary, profit and loss, balance sheet, rent and interest.
+ */
+const monthlyReportHandler = (send) => async (req, res) => {
+  try {
+    const report = await buildMonthlyReport(req.companyId, { from: req.query.from, to: req.query.to });
+    return await send(res, report);
+  } catch (error) {
+    if (error.statusCode === 400) return apiError(res, error.message, 400);
+    return apiError(res, 'Failed to build the monthly reports', 500, error);
+  }
+};
+const sendMonthlyFile = (render, contentType, extension) => monthlyReportHandler(async (res, report) => {
+  const buffer = await render(report);
+  res.setHeader('Content-Type', contentType);
+  res.setHeader('Content-Disposition', `attachment; filename="${report.companyId}_Monthly_Reports_${report.from}_to_${report.to}.${extension}"`);
+  res.setHeader('Content-Length', buffer.length);
+  return res.end(buffer);
+});
+export const getMonthlyReport = monthlyReportHandler((res, report) => apiSuccess(res, report, 'Monthly reports ready'));
+export const exportMonthlyReportExcel = sendMonthlyFile(monthlyReportExcel, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx');
+export const exportMonthlyReportPdf = sendMonthlyFile(monthlyReportPdf, 'application/pdf', 'pdf');
 
 /**
  * Companies the signed-in user may see in group reports.

@@ -320,7 +320,7 @@ export const buildPropertyRentLedger = async ({ companyId, entityId, periodStart
   const note = loose.length
     ? `${loose.length} payment${loose.length === 1 ? '' : 's'} (${formatGBP(loose.reduce((sum, tx) => sum + tx.amount, 0))}) ${loose.length === 1 ? 'has' : 'have'} no lease, so the rent due for ${loose.length === 1 ? 'it' : 'them'} is not included. Add the lease to see the real balance.`
     : own.length ? '' : 'No lease or rent has been entered for this property.';
-  return { ...ledger, name: placeName(property, unit), statement: statementDetails(ledger, '', note, loose.length > 0) };
+  return { ...ledger, name: placeName(property, unit), statement: { ...statementDetails(ledger, '', note, loose.length > 0), hidePayee: true } };
 };
 
 /** One line per lease: what was due, what came in and what is still owed. */

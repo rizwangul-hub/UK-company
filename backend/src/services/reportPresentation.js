@@ -254,52 +254,71 @@ export function renderReportPdf({ title, sections }) {
     };
 
     const table = (section, definition) => {
-      const { columns, rows, heading, total, empty = 'No records to display.' } = definition;
+      const { columns, heading, note, total, empty = 'No records to display.' } = definition;
+      // A row is a list of values, or { style, cells } for a heading or total inside the table.
+      const rows = definition.rows.map((row) => (Array.isArray(row) ? row : row.cells));
+      const styles = definition.rows.map((row) => row.style);
       const weight = columns.reduce((sum, col) => sum + col.width, 0);
       const widths = columns.map(col => width * col.width / weight);
       const headingHeight = 20;
       const headerHeight = 21;
       const lineHeight = 9;
-      const pad = 5;
+      const pad = columns.some((column) => column.compact) ? 3 : 5;
+      const noteHeight = note ? 14 : 0;
+      const padY = definition.dense ? 3 : 5;
 
       const rowHeight = values => {
         font(8);
         const needed = values.reduce((height, value, index) => {
+          if (columns[index].compact && columns[index].align === 'right') return height; // shrunk to one line
           const text = display(value);
           const cellHeight = doc.heightOfString(text, { width: widths[index] - 2 * pad, lineGap: 1 });
           return Math.max(height, cellHeight);
         }, lineHeight);
-        return Math.min(82, Math.max(19, needed + 2 * pad));
+        return Math.min(82, Math.max(definition.dense ? 15 : 19, needed + 2 * padY));
       };
       const drawHeader = (continued = false) => {
-        font(12, 'navy', true);
-        write(continued ? `${heading} (continued)` : heading, margin, y, width, 20);
-        y += headingHeight;
+        // The page title already says it when the table has the same name.
+        if (continued || heading !== section.title) {
+          font(12, 'navy', true);
+          write(continued ? `${heading} (continued)` : heading, margin, y, width, 20);
+          y += headingHeight;
+        }
+        if (note && !continued) {
+          font(8, 'muted');
+          write(note, margin, y - 3, width, 12);
+          y += noteHeight;
+        }
         doc.roundedRect(margin, y, width, headerHeight, 4).fill(hex('navy'));
         let x = margin;
         columns.forEach((column, i) => {
           font(8, 'white', true);
+          for (let size = 7.5; size >= 5.5 && doc.widthOfString(display(column.label)) > widths[i] - 2 * pad; size -= 0.5) font(size, 'white', true);
           write(column.label, x + pad, y + 7, widths[i] - 2 * pad, headerHeight - 8, column.align);
           x += widths[i];
         });
         y += headerHeight;
       };
-      const drawRow = (values, index, height, isTotal = false) => {
-        doc.rect(margin, y, width, height).fill(hex(isTotal ? 'tealLight' : index % 2 ? 'stripe' : 'white'));
+      const drawRow = (values, index, height, isTotal = false, isHeading = false) => {
+        doc.rect(margin, y, width, height).fill(hex(isTotal ? 'tealLight' : isHeading ? 'blueLight' : index % 2 ? 'stripe' : 'white'));
         let x = margin;
         values.forEach((value, i) => {
           const column = columns[i];
-          if (isTotal && value === '') {
+          if ((isTotal || isHeading || styles[index]) && value === '') {
             x += widths[i];
             return;
           }
           const isBlank = value === '-';
           const tone = isBlank ? 'muted' : column.tone ? column.tone(value) : 'ink';
-          font(8, tone, isTotal || Boolean(column.tone));
+          font(8, tone, isTotal || isHeading || Boolean(column.tone));
           if (column.align === 'right' && doc.widthOfString(display(value)) > widths[i] - 2 * pad) {
-            font(7, tone, isTotal || Boolean(column.tone));
+            // Shrink a long amount until it fits, so a figure is never cut off.
+            for (let size = 7; size >= 5; size -= 0.5) {
+              font(size, tone, isTotal || Boolean(column.tone));
+              if (doc.widthOfString(display(value)) <= widths[i] - 2 * pad) break;
+            }
           }
-          write(value, x + pad, y + pad, widths[i] - 2 * pad, height - 2 * pad + 2, column.align);
+          write(value, x + pad, y + padY, widths[i] - 2 * pad, height - 2 * padY + 2, column.align);
           x += widths[i];
         });
         y += height;
@@ -314,7 +333,7 @@ export function renderReportPdf({ title, sections }) {
       const needed = rows.length > 0 && rows.length <= 12
         ? allRows.reduce((sum, row) => sum + rowHeight(row), 0)
         : rows.length ? rowHeight(rows[0]) : 34;
-      if (y + headingHeight + headerHeight + needed > limit) newPage();
+      if (y + headingHeight + noteHeight + headerHeight + needed > limit) newPage();
       drawHeader();
       if (!rows.length) {
         doc.rect(margin, y, width, 34).fill(hex('stripe'));
@@ -328,7 +347,7 @@ export function renderReportPdf({ title, sections }) {
           newPage();
           drawHeader(true);
         }
-        drawRow(values, index, height);
+        drawRow(values, index, height, ['total', 'grand'].includes(styles[index]), styles[index] === 'heading');
       });
       if (total && rows.length) {
         const height = rowHeight(total);

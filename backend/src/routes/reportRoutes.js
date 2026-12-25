@@ -10,6 +10,9 @@ import {
   getConsolidatedOverview,
   exportConsolidatedExcel,
   exportConsolidatedPdf,
+  getMonthlyReport,
+  exportMonthlyReportExcel,
+  exportMonthlyReportPdf,
 } from '../controllers/reportController.js';
 import { protect } from '../middleware/auth.js';
 import { requireCompanyContext } from '../middleware/companyContext.js';
@@ -35,6 +38,9 @@ router.get('/ledger/export/pdf', protect, requireCompanyContext, exportLedgerPdf
 router.post('/ledger/export/pdf', protect, requireCompanyContext, exportLedgerPdf);
 
 // Direct Property Landlord Rent Statement (No Inside Units)
+router.get('/monthly', protect, requireCompanyContext, getMonthlyReport);
+router.get('/monthly/excel', protect, requireCompanyContext, exportMonthlyReportExcel);
+router.get('/monthly/pdf', protect, requireCompanyContext, exportMonthlyReportPdf);
 router.get('/landlord-statement/excel', protect, requireCompanyContext, exportLandlordRentStatementExcel);
 
 export default router;

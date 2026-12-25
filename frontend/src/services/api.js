@@ -662,6 +662,15 @@ export const reportsAPI = {
   getFinancialYearReport: async (params, config = {}) => {
     return cachedGet('/reports/financial-year', { params, ...config });
   },
+  getMonthlyReport: (params, config = {}) => cachedGet('/reports/monthly', { params, ...config }),
+  downloadMonthlyReport: (format, params, company = 'company') => {
+    const extension = format === 'pdf' ? 'pdf' : 'xlsx';
+    return downloadReportFile(
+      api.get(`/reports/monthly/${format}`, { params, responseType: 'blob' }),
+      `${company}_Monthly_Reports_${params.from}_to_${params.to}.${extension}`,
+      extension
+    );
+  },
   getLedgerPreview: async (params) => {
     const res = await api.post('/reports/ledger/preview', params);
     return res.data;

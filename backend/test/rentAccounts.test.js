@@ -112,3 +112,29 @@ test('STATEMENT: a missing lease is never shown as tenant credit', async () => {
   assert.doesNotMatch(await labels(true), /Tenant in Credit/);
   assert.equal((await generatePdfReport(report(true))).subarray(0, 4).toString(), '%PDF');
 });
+
+test('STATEMENT: a property ledger has no Payee column, a tenant statement keeps it', async () => {
+  const report = (hidePayee) => ({
+    companyId: 'old-street', companyLegalName: 'Old Street Holdings Ltd',
+    statement: { tenantName: 'A', tenantAddress: '', properties: ['P'], from: '2026-02-01', to: '2026-12-24', commission: 0, hidePayee },
+    summary: { openingBalance: 100, totalMoneyOut: 500, totalMoneyIn: 200, closingBalance: 400 },
+    entries: [
+      { date: '2026-02-08', voucherNo: 'I', description: 'Rent', payee: 'SOMEONE', moneyOut: 500, moneyIn: 0, runningBalance: 600 },
+      { date: '2026-02-16', voucherNo: 'X', description: 'Payment', payee: 'SOMEONE', moneyOut: 0, moneyIn: 200, runningBalance: 400 },
+    ],
+  });
+  for (const hidePayee of [true, false]) {
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(await generateExcelReport(report(hidePayee)));
+    const sheet = book.worksheets[0];
+    const rows = [];
+    sheet.eachRow((row) => rows.push(row.values.slice(1)));
+    const at = rows.findIndex((row) => row[0] === 'Date');
+    assert.deepEqual(rows[at], ['Date', 'Reference', 'Description', ...(hidePayee ? [] : ['Payee']), 'Debit', 'Credit', 'Balance']);
+    assert.equal(JSON.stringify(rows).includes('SOMEONE'), !hidePayee);
+    assert.equal(rows[at + 3].at(-1).result, -400);
+    const [b, d, c] = hidePayee ? ['F', 'D', 'E'] : ['G', 'E', 'F'];
+    assert.match(rows[at + 3].at(-1).formula, new RegExp(`^${b}\\d+-${d}\\d+\\+${c}\\d+$`));
+    assert.equal((await generatePdfReport(report(hidePayee))).subarray(0, 4).toString(), '%PDF');
+  }
+});
