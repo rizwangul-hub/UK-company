@@ -132,14 +132,14 @@ function AccountStatement({ statement, summary, entries, onOpen }) {
         <table className="w-full text-xs text-left">
           <thead className="border-b-2 border-slate-300 dark:border-slate-600 text-slate-900 dark:text-white font-bold">
             <tr>
-              {['Date', 'Reference', 'Description', ...(statement.hidePayee ? [] : ['Payee'])].map((h) => <th key={h} className={cell}>{h}</th>)}
+              {['Date', 'Reference', 'Description', 'Payee'].map((h) => <th key={h} className={cell}>{h}</th>)}
               {['Debit', 'Credit', 'Balance'].map((h) => <th key={h} className={`${cell} text-right`}>{h}</th>)}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
             <tr className="font-bold text-slate-900 dark:text-white">
               <td className={cell} colSpan={2}>{startDay}</td>
-              <td className={cell} colSpan={statement.hidePayee ? 3 : 4}>Starting Balance</td>
+              <td className={cell} colSpan={4}>Starting Balance</td>
               <td className={`${cell} text-right tabular-nums`}>{formatOwed(summary.openingBalance)}</td>
             </tr>
             {entries.map((row) => (
@@ -149,7 +149,7 @@ function AccountStatement({ statement, summary, entries, onOpen }) {
                   <button type="button" onClick={() => onOpen(row)} className="text-left hover:underline cursor-pointer">{row.voucherNo}</button>
                 </td>
                 <td className={`${cell} min-w-32`}>{row.description}</td>
-                {!statement.hidePayee && <td className={cell}>{row.payee}</td>}
+                <td className={cell}>{row.payee}</td>
                 <td className={`${cell} text-right tabular-nums font-semibold`}>{row.debit > 0 ? formatGBP(row.debit) : ''}</td>
                 <td className={`${cell} text-right tabular-nums font-semibold`}>{row.credit > 0 ? formatGBP(row.credit) : ''}</td>
                 <td className={`${cell} text-right tabular-nums font-bold text-slate-900 dark:text-white`}>{formatOwed(row.runningBalance)}</td>

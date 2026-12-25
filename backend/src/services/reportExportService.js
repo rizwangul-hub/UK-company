@@ -16,7 +16,7 @@ import RentSchedule from '../models/RentSchedule.js';
 import RentPayment from '../models/RentPayment.js';
 import { accountMovement, round2 } from './ledgerService.js';
 import { rentTransactionCondition, unitTransactionCondition } from './ledgerScopes.js';
-import { buildAllTenantsLedger, buildPropertyRentLedger, buildTenantLedger } from './rentAccountService.js';
+import { buildAllTenantsLedger, buildPropertyRentLedger, buildTenantLedger, rentPayers } from './rentAccountService.js';
 import { renderLedgerStatementPdf } from './ledgerStatementService.js';
 import { renderTenantStatementExcel, renderTenantStatementPdf } from './tenantStatementService.js';
 import { escapeRegex } from '../utils/queryHelpers.js';
@@ -542,6 +542,8 @@ export const buildLedgerReportData = async (filters = {}) => {
     for (const s of splits) mortgageSplitByTx.set(String(s.transactionId), s);
   }
 
+  const payers = await rentPayers(companyId, rawTransactions.filter((tx) => tx.transactionType === 'INCOME').map((tx) => tx._id));
+
   // 5. Authoritatively Process Rows & Running Balances
   let runningBalance = openingBalance;
   let totalMoneyIn = 0;
@@ -724,7 +726,7 @@ export const buildLedgerReportData = async (filters = {}) => {
       propertyName: tx.propertyId?.name || '-',
       propertyPostcode: tx.propertyId?.postcode || '',
       unitName: tx.unitId?.unitName || '-',
-      tenantName: tx.tenantId?.fullName || '-',
+      tenantName: payers.get(String(tx._id)) || '-',
       accountName: tx.accountId?.name || '-',
       counterAccountName: tx.counterAccountId?.name || '-',
       direction: tx.direction,

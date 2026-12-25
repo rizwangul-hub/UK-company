@@ -21,7 +21,7 @@ const subjectLines = ({ scope, entityDetails, reportTitle }) => {
   if (e && scope === 'MORTGAGE') {
     return [['Lender', e.lenderName], ['Mortgage Reference', e.accountReference], ['Property', e.propertyId?.name], ['Interest Rate', e.interestRate ? `${e.interestRate}%` : '']];
   }
-  return [['Ledger', String(reportTitle || 'Transaction Ledger').replace(/^(Head Ledger|Sub Head Ledger|Account Head): /, '')]];
+  return [['Ledger', String(reportTitle || 'Transaction Ledger').replace(/^(Head Ledger|Sub Head Ledger|Account Head): |: Rent Accounts$/, '')]];
 };
 
 const TITLES = { PROPERTY: 'Property Statement', UNIT: 'Property Statement', BANK: 'Bank Statement', CASH: 'Cash Statement', MORTGAGE: 'Mortgage Statement' };
@@ -63,12 +63,15 @@ export const renderLedgerStatementPdf = (report, logoPath) => {
     return { text, sub };
   };
 
+  const hasPayee = !isMortgage && (isProperty || isRent || scope === 'RENT' || entries.some((tx) => named(tx.tenantName)));
   const money = (value) => (value ? pounds(value) : '');
   const amount = (label, get, width = 52) => ({ label, width, align: 'right', fit: true, get });
   const columns = [
     { label: 'Date', width: 50, fit: true, get: (tx) => ukDate(tx.date) },
-    { label: 'Reference', width: 92, fit: true, get: (tx) => named(tx.voucherNo) },
-    { label: 'Description', width: isMortgage ? 137 : 135, get: describe },
+    { label: 'Reference', width: hasPayee ? 84 : 92, fit: true, get: (tx) => named(tx.voucherNo) },
+    { label: 'Description', width: isMortgage ? 137 : isRent ? 150 : hasPayee ? 100 : 135, get: describe },
+    // The tenant who paid. It stays empty for costs, and for rent whose lease is not saved.
+    ...(hasPayee ? [{ label: 'Payee', width: isRent ? 95 : 78, get: (tx) => named(tx.tenantName) }] : []),
     ...(isMortgage
       ? [
           amount('Interest', (tx) => money(tx.interestComponent)),
@@ -78,18 +81,17 @@ export const renderLedgerStatementPdf = (report, logoPath) => {
           ...(isDebt ? [amount('Debt Left', (tx) => pounds(tx.runningBalance), 60)] : []),
         ]
       : [
-          isRent
-            ? { label: 'Tenant', width: 78, get: (tx) => named(tx.tenantName) }
-            : { label: 'Category', width: 78, get: (tx) => named(tx.categoryName) },
-          amount(isAccount ? 'Money Out' : 'Debit', (tx) => money(tx.moneyOut)),
-          amount(isAccount ? 'Money In' : 'Credit', (tx) => money(tx.moneyIn)),
-          amount(isAccount || isRent ? 'Balance' : 'Running Total', (tx) => pounds(isRent ? -tx.runningBalance : tx.runningBalance), 64),
+          ...(isRent ? [] : [{ label: 'Category', width: hasPayee ? 66 : 78, get: (tx) => named(tx.categoryName) }]),
+          amount(isAccount ? 'Money Out' : 'Debit', (tx) => money(tx.moneyOut), hasPayee ? 48 : 52),
+          amount(isAccount ? 'Money In' : 'Credit', (tx) => money(tx.moneyIn), hasPayee ? 48 : 52),
+          amount(isAccount || isRent ? 'Balance' : 'Running Total', (tx) => pounds(isRent ? -tx.runningBalance : tx.runningBalance), hasPayee ? 60 : 64),
         ]),
   ];
 
   const rows = entries.map((tx) => ({ cells: columns.map((column) => column.get(tx)) }));
   const opening = isRent ? -total('openingBalance') : total('openingBalance');
-  if (first && (isAccount || isDebt || isRent)) {
+  // All tenants together has one line per tenant, each with its own balance, so nothing runs on from a start.
+  if (first && (isAccount || isDebt)) {
     const start = new Date(new Date(first).getTime() - DAY);
     rows.unshift({ bold: true, cells: columns.map((_, i) => [ukDate(start), '', 'Starting Balance'][i] ?? (i === columns.length - 1 ? pounds(opening) : '')) });
   }
@@ -147,7 +149,7 @@ export const renderLedgerStatementPdf = (report, logoPath) => {
       filtered && 'Only the chosen rows are listed, so the totals are for these rows. The balances are the real account balances.',
       isProperty && 'Credit is money received and Debit is money paid. This shows real bank money only. For rent that is due, use the Statement of Account.',
       !isProperty && !isAccount && !isMortgage && !isRent && 'Credit is money received and Debit is money paid.',
-      isRent ? 'Amounts in brackets are owed by the tenants.' : !isMortgage && 'Amounts in brackets are below zero.',
+      isRent ? 'Each line is one tenant with their own balance. Amounts in brackets are owed by the tenants.' : !isMortgage && 'Amounts in brackets are below zero.',
     ].filter(Boolean),
     logoPath,
   });

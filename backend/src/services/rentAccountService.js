@@ -214,6 +214,29 @@ export const loadRentAccounts = async (companyId, now = new Date()) => {
   };
 };
 
+/** The tenant behind each rent receipt, as Map(transaction id -> name). Rent with no matching lease is left out. */
+export const rentPayers = async (companyId, transactionIds) => {
+  if (!transactionIds.length) return new Map();
+  const [receipts, payments, leases, units, tenants] = await Promise.all([
+    Transaction.find({ companyId, _id: { $in: transactionIds }, transactionType: 'INCOME', $and: [await rentTransactionCondition(companyId)] })
+      .select('transactionDate propertyId unitId').lean(),
+    RentPayment.find({ companyId, transactionId: { $in: transactionIds }, status: { $ne: 'VOID' }, isDeleted: { $ne: true } }).select('transactionId tenantId').lean(),
+    TenancyAgreement.find({ companyId }).select('tenantId propertyId unitId startDate endDate status').lean(),
+    Unit.find({ companyId, isActive: true }).select('propertyId').lean(),
+    Tenant.find({ companyId }).select('fullName').lean(),
+  ]);
+  const unitCounts = new Map();
+  for (const u of units) unitCounts.set(idOf(u.propertyId), (unitCounts.get(idOf(u.propertyId)) || 0) + 1);
+  const names = new Map(tenants.map((t) => [idOf(t), t.fullName]));
+  const paidBy = new Map(payments.filter((p) => p.tenantId).map((p) => [idOf(p.transactionId), idOf(p.tenantId)]));
+  const payers = new Map();
+  for (const tx of receipts) {
+    const tenantId = paidBy.get(idOf(tx)) || idOf(findLeaseForReceipt(tx, leases, unitCounts.get(idOf(tx.propertyId)) || 0)?.tenantId);
+    if (names.has(tenantId)) payers.set(idOf(tx), names.get(tenantId));
+  }
+  return payers;
+};
+
 /** Balance forward, period totals and rows for one or more rent accounts. */
 export const runRentAccounts = (accounts, { periodStart, periodEnd } = {}) => {
   let balance = round2(accounts.reduce((sum, a) => sum + a.openingBalance, 0));
@@ -320,7 +343,7 @@ export const buildPropertyRentLedger = async ({ companyId, entityId, periodStart
   const note = loose.length
     ? `${loose.length} payment${loose.length === 1 ? '' : 's'} (${formatGBP(loose.reduce((sum, tx) => sum + tx.amount, 0))}) ${loose.length === 1 ? 'has' : 'have'} no lease, so the rent due for ${loose.length === 1 ? 'it' : 'them'} is not included. Add the lease to see the real balance.`
     : own.length ? '' : 'No lease or rent has been entered for this property.';
-  return { ...ledger, name: placeName(property, unit), statement: { ...statementDetails(ledger, '', note, loose.length > 0), hidePayee: true } };
+  return { ...ledger, name: placeName(property, unit), statement: statementDetails(ledger, '', note, loose.length > 0) };
 };
 
 /** One line per lease: what was due, what came in and what is still owed. */

@@ -5,7 +5,7 @@ import { pounds, renderStatementPdf } from './statementPdf.js';
 /**
  * Statement of Account for one tenant or property, laid out like the Holdings statement:
  * logo, tenant details, totals, then Date / Reference / Description / Payee / Debit / Credit / Balance.
- * Money the tenant owes is shown in brackets. A property statement leaves the Payee column out.
+ * Money the tenant owes is shown in brackets.
  */
 
 const DAY = 86400000;
@@ -48,7 +48,6 @@ const statementContent = ({ statement, summary, companyLegalName, companyName })
 export const renderTenantStatementPdf = (reportData, logoPath) => {
   const { statement, summary, entries } = reportData;
   const content = statementContent(reportData);
-  const withPayee = (before, payee, after) => [...before, ...(statement.hidePayee ? [] : [payee]), ...after];
   const money = (value) => (value ? pounds(value) : '');
   const amount = (label, width) => ({ label, width, align: 'right', fit: true });
   return renderStatementPdf({
@@ -56,19 +55,17 @@ export const renderTenantStatementPdf = (reportData, logoPath) => {
     details: content.details,
     period: content.period,
     before: content.before.map(([label, value, isBalance]) => [label, isBalance ? balanceText(value) : value]),
-    columns: withPayee(
-      [{ label: 'Date', width: 58 }, { label: 'Reference', width: 102, fit: true }, { label: 'Description', width: statement.hidePayee ? 223 : 139 }],
-      { label: 'Payee', width: 84 },
-      [amount('Debit', 44), amount('Credit', 46), amount('Balance', 50)]
-    ),
+    columns: [
+      { label: 'Date', width: 58 }, { label: 'Reference', width: 102, fit: true }, { label: 'Description', width: 139 }, { label: 'Payee', width: 84 },
+      amount('Debit', 44), amount('Credit', 46), amount('Balance', 50),
+    ],
     rows: [
-      { bold: true, cells: withPayee([ukDate(content.startDate), '', 'Starting Balance'], '', ['', '', balanceText(summary.openingBalance)]) },
+      { bold: true, cells: [ukDate(content.startDate), '', 'Starting Balance', '', '', '', balanceText(summary.openingBalance)] },
       ...entries.map((row) => ({
-        cells: withPayee(
-          [ukDate(row.date), row.voucherNo || '', row.description],
-          row.payee ?? statement.tenantName,
-          [money(row.moneyOut), money(row.moneyIn), balanceText(row.runningBalance)]
-        ),
+        cells: [
+          ukDate(row.date), row.voucherNo || '', row.description, row.payee ?? statement.tenantName,
+          money(row.moneyOut), money(row.moneyIn), balanceText(row.runningBalance),
+        ],
       })),
     ],
     after: content.after.map(([label, value]) => [label, value]),
@@ -86,8 +83,7 @@ export const renderTenantStatementExcel = async (reportData, logoPath) => {
     views: [{ showGridLines: false }],
     pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
   });
-  const withPayee = (before, payee, after) => [...before, ...(statement.hidePayee ? [] : [payee]), ...after];
-  sheet.columns = withPayee([13, 24, 36], 26, [14, 14, 15]).map((width) => ({ width }));
+  sheet.columns = [13, 24, 36, 26, 14, 14, 15].map((width) => ({ width }));
   const balanceColumn = sheet.columns.length;
   const debitColumn = balanceColumn - 2;
   const [D, C, B] = [debitColumn, debitColumn + 1, balanceColumn].map((c) => sheet.getColumn(c).letter);
@@ -142,7 +138,7 @@ export const renderTenantStatementExcel = async (reportData, logoPath) => {
   sheet.getRow(r).height = 24;
   r += 1;
   const headerRow = r;
-  withPayee(['Date', 'Reference', 'Description'], 'Payee', ['Debit', 'Credit', 'Balance']).forEach((label, i) => {
+  ['Date', 'Reference', 'Description', 'Payee', 'Debit', 'Credit', 'Balance'].forEach((label, i) => {
     const cell = sheet.getCell(r, i + 1);
     cell.value = label;
     cell.font = { bold: true };
@@ -154,7 +150,7 @@ export const renderTenantStatementExcel = async (reportData, logoPath) => {
 
   const addRow = (date, reference, description, payee, debit, credit, balance, bold) => {
     r += 1;
-    sheet.getRow(r).values = withPayee([new Date(ukDate(date).split('/').reverse().join('-')), noFormula(reference), noFormula(description)], noFormula(payee), [debit || null, credit || null, balance]);
+    sheet.getRow(r).values = [new Date(ukDate(date).split('/').reverse().join('-')), noFormula(reference), noFormula(description), noFormula(payee), debit || null, credit || null, balance];
     sheet.getCell(r, 1).numFmt = 'dd/mm/yyyy';
     sheet.getCell(r, 1).alignment = { horizontal: 'left' };
     sheet.getCell(r, 3).alignment = { wrapText: true };

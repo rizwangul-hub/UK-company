@@ -26,13 +26,13 @@ const report = (over) => ({
   companyId: 'old-street', companyLegalName: 'Old Street Holdings Ltd', scope: 'PROPERTY', reportTitle: 'Property Ledger: X', generatedAt: new Date('2026-12-25'),
   entityDetails: { unitName: '127 Southend Road (Flat)', propertyId: { name: '127A Southend Road (Flat)', postcode: 'SS4 1HX' } },
   summary: { openingBalance: 0, totalMoneyIn: 1150, totalMoneyOut: 200, closingBalance: 950 },
-  entries: [row(), row({ date: new Date('2026-03-01'), narration: 'Boiler repair', subHead: 'Repairs', categoryName: 'Expenses · Repairs', moneyIn: 0, moneyOut: 200, runningBalance: 950 })],
+  entries: [row({ tenantName: 'MILLY RENT' }), row({ date: new Date('2026-03-01'), narration: 'Boiler repair', subHead: 'Repairs', categoryName: 'Expenses · Repairs', moneyIn: 0, moneyOut: 200, runningBalance: 950 })],
   ...over,
 });
 
 test('LEDGER PDF: a property ledger says "Rent received" and uses the statement layout', async () => {
   const text = textOf(await generatePdfReport(report()));
-  for (const word of ['Property Statement', 'Statement Transactions', 'Rent received', 'Debit', 'Credit', 'Running Total', '£1,150.00', 'From 11/02/2026 to 25/12/2026']) assert.ok(text.includes(word), word);
+  for (const word of ['Property Statement', 'Statement Transactions', 'Rent received', 'Payee', 'MILLY RENT', 'Debit', 'Credit', 'Running Total', '£1,150.00', 'From 11/02/2026 to 25/12/2026']) assert.ok(text.includes(word), word);
   assert.ok(!text.includes('Starting Balance'));
 });
 
@@ -50,6 +50,7 @@ test('LEDGER PDF: what all tenants owe is in brackets, and an empty ledger still
     entries: [row({ tenantName: 'PENNS', moneyIn: 0, moneyOut: 500, runningBalance: 500 })],
   })));
   for (const word of ['PENNS', '(£500.00)', 'Total Outstanding at 25/12/2026:']) assert.ok(owed.includes(word), word);
+  assert.ok(!owed.includes('Starting Balance'));
   for (const scope of ['PROPERTY', 'BANK', 'MORTGAGE', 'HEAD', 'COMPLETE', undefined]) {
     const empty = textOf(await generatePdfReport({ companyId: 'old-street', scope, isLiquidity: scope === 'BANK', summary: {}, entries: [] }));
     assert.ok(empty.includes('No transactions match the selected period and filters.'), String(scope));
