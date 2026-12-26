@@ -12,6 +12,7 @@ import { apiSuccess, apiError } from '../utils/apiResponse.js';
 import { sendRentDueNoticeEmail } from '../services/emailService.js';
 import EmailNotificationConfig from '../models/EmailNotificationConfig.js';
 import { evaluateAndSendRentDueEmails } from '../services/rentDueEmailEngine.js';
+import { isUnpaid, withRentReceived } from '../services/rentBillService.js';
 
 export const generateMonthlySchedules = async (req, res) => {
   try {
@@ -143,20 +144,16 @@ export const getSchedules = async (req, res) => {
       query.billingMonth = { $gte: minMonth };
     }
     if (propertyId) query.propertyId = propertyId;
-    if (status) {
-      if (status.includes(',')) {
-        query.status = { $in: status.split(',').map((s) => s.trim().toUpperCase()) };
-      } else {
-        query.status = status.toUpperCase();
-      }
-    }
+    const statuses = status ? status.split(',').map((s) => s.trim().toUpperCase()) : null;
 
-    const schedules = await RentSchedule.find(query)
+    const allSchedules = await RentSchedule.find(query)
       .populate('tenantId', 'fullName email phone')
       .populate('propertyId', 'name addressLine1 postcode contractualRent')
       .populate('unitId', 'unitName unitType')
       .sort({ dueDate: 1 })
       .lean();
+    // The status is checked after bank rent is counted, because that can change it.
+    const schedules = (await withRentReceived(allSchedules)).filter((s) => !statuses || statuses.includes(s.status));
 
     const totals = schedules.reduce(
       (acc, s) => {
@@ -366,7 +363,7 @@ export const recordPayment = async (req, res) => {
 
 export const getArrearsSummary = async (req, res) => {
   try {
-    const overdueSchedules = await RentSchedule.find({
+    const unpaidSchedules = await RentSchedule.find({
       companyId: req.companyId,
       status: { $in: ['PENDING', 'PARTIAL', 'OVERDUE'] },
       dueDate: { $lt: new Date() },
@@ -376,6 +373,7 @@ export const getArrearsSummary = async (req, res) => {
       .populate('unitId', 'unitName')
       .sort({ dueDate: 1 })
       .lean();
+    const overdueSchedules = (await withRentReceived(unpaidSchedules)).filter(isUnpaid);
 
     const totalArrears = overdueSchedules.reduce((sum, s) => sum + (s.outstandingAmount || 0), 0);
 
@@ -398,7 +396,9 @@ export const updateSchedule = async (req, res) => {
 
     if (expectedAmount !== undefined) schedule.expectedAmount = round2(expectedAmount);
     if (dueDate !== undefined) schedule.dueDate = new Date(dueDate);
-    if (paidAmount !== undefined) schedule.paidAmount = round2(paidAmount);
+    // The form sends back the paid amount it showed. Bank rent in it is not a manual change, so it is not saved.
+    const [shown] = await withRentReceived([schedule.toObject()]);
+    if (paidAmount !== undefined && round2(paidAmount) !== round2(shown.paidAmount)) schedule.paidAmount = round2(paidAmount);
     if (notes !== undefined) schedule.notes = notes ? notes.trim() : '';
     if (billingMonth !== undefined) schedule.billingMonth = billingMonth;
 
@@ -417,7 +417,8 @@ export const updateSchedule = async (req, res) => {
     }
 
     await schedule.save();
-    return apiSuccess(res, schedule, 'Rent billing schedule updated successfully');
+    const [updated] = await withRentReceived([schedule.toObject()]);
+    return apiSuccess(res, updated, 'Rent billing schedule updated successfully');
   } catch (error) {
     return apiError(res, error.message || 'Failed to update rent schedule', 400, error);
   }
@@ -443,10 +444,15 @@ export const sendRentNotice = async (req, res) => {
       return apiError(res, 'No email address registered for this tenant. Please update the tenant record first.', 400);
     }
 
+    const [bill] = await withRentReceived([schedule.toObject()]);
+    if (!isUnpaid(bill)) {
+      return apiError(res, 'This rent has already been paid, so no notice was sent.', 400);
+    }
+
     const tenantName = schedule.tenantId?.fullName || 'Valued Tenant';
     const propertyName = schedule.propertyId?.name || 'Leased Property';
     const unitName = schedule.unitId?.unitName || '';
-    const amountDue = schedule.outstandingAmount > 0 ? schedule.outstandingAmount : schedule.expectedAmount;
+    const amountDue = bill.outstandingAmount > 0 ? bill.outstandingAmount : bill.expectedAmount;
     const dueDate = schedule.dueDate;
     const paymentReference = `RENT-${(schedule.billingMonth || '').replace('-', '')}-${(schedule.tenantId?.fullName || '').slice(0, 4).toUpperCase()}`;
 

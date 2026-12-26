@@ -5,6 +5,7 @@ import Unit from '../../models/Unit.js';
 import Tenant from '../../models/Tenant.js';
 import TenancyAgreement from '../../models/TenancyAgreement.js';
 import RentSchedule from '../../models/RentSchedule.js';
+import { isUnpaid, withRentReceived } from '../rentBillService.js';
 import RentPayment from '../../models/RentPayment.js';
 import Account from '../../models/Account.js';
 import Transaction from '../../models/Transaction.js';
@@ -534,8 +535,8 @@ export const createToolExecutor = ({ user, activeCompanyId, conversationId }) =>
             Account.find({ companyId: comp.id, isActive: true }).lean(),
             Transaction.find(txMatch).select('transactionType amount').lean(),
             RentSchedule.find({ companyId: comp.id, status: { $in: ['PENDING', 'PARTIAL', 'OVERDUE'] } })
-              .select('outstandingAmount')
-              .lean(),
+              .lean()
+              .then(withRentReceived),
           ]);
 
           const bankPence = accounts.reduce((s, a) => s + toPence(a.currentBalance), 0);
@@ -545,7 +546,7 @@ export const createToolExecutor = ({ user, activeCompanyId, conversationId }) =>
           const expPence = txs
             .filter((t) => ['EXPENSE', 'MORTGAGE_PAYMENT'].includes(t.transactionType))
             .reduce((s, t) => s + toPence(t.amount), 0);
-          const arrearsPence = arrears.reduce((s, r) => s + toPence(r.outstandingAmount), 0);
+          const arrearsPence = arrears.filter(isUnpaid).reduce((s, r) => s + toPence(r.outstandingAmount), 0);
 
           summaries.push({
             companyId: comp.id,
@@ -666,7 +667,7 @@ export const createToolExecutor = ({ user, activeCompanyId, conversationId }) =>
         if (!tenant) return metaEnvelope(company.name, 'Current', 0, { error: 'Tenant not found.' });
         const [agreements, schedules] = await Promise.all([
           TenancyAgreement.find({ companyId, tenantId: tenant._id }).populate('propertyId', 'name').lean(),
-          RentSchedule.find({ companyId, tenantId: tenant._id }).sort({ billingMonth: -1 }).limit(12).lean(),
+          RentSchedule.find({ companyId, tenantId: tenant._id }).sort({ billingMonth: -1 }).limit(12).lean().then(withRentReceived),
         ]);
         return metaEnvelope(company.name, 'Current', 1, { tenant, agreements, recentSchedules: schedules });
       }
@@ -675,13 +676,14 @@ export const createToolExecutor = ({ user, activeCompanyId, conversationId }) =>
         const scope = resolveScope(args.companyId);
         const query = { companyId: { $in: scope.companyIds } };
         if (args.month) query.billingMonth = args.month;
-        if (args.status) query.status = String(args.status).toUpperCase();
-        const schedules = await RentSchedule.find(query)
+        const allSchedules = await RentSchedule.find(query)
           .populate('tenantId', 'fullName email')
           .populate('propertyId', 'name')
           .sort({ dueDate: -1 })
-          .limit(100)
           .lean();
+        const schedules = (await withRentReceived(allSchedules))
+          .filter((s) => !args.status || s.status === String(args.status).toUpperCase())
+          .slice(0, 100);
         const expectedPence = schedules.reduce((s, r) => s + toPence(r.expectedAmount), 0);
         const paidPence = schedules.reduce((s, r) => s + toPence(r.paidAmount), 0);
         const outPence = schedules.reduce((s, r) => s + toPence(r.outstandingAmount), 0);
@@ -730,12 +732,12 @@ export const createToolExecutor = ({ user, activeCompanyId, conversationId }) =>
           outstandingAmount: { $gt: 0 },
         };
         if (args.month) query.billingMonth = args.month;
-        const arrears = await RentSchedule.find(query)
+        const unpaid = await RentSchedule.find(query)
           .populate('tenantId', 'fullName email phone')
           .populate('propertyId', 'name')
           .sort({ dueDate: 1 })
-          .limit(100)
           .lean();
+        const arrears = (await withRentReceived(unpaid)).filter(isUnpaid).slice(0, 100);
         const totalArrearsPence = arrears.reduce((s, r) => s + toPence(r.outstandingAmount), 0);
         return metaEnvelope(
           scope.mode === 'ALL' ? 'ALL AUTHORIZED' : scope.companies[0]?.name,
@@ -1104,7 +1106,7 @@ export const createToolExecutor = ({ user, activeCompanyId, conversationId }) =>
 
       case 'generate_rent_arrears_report': {
         const scope = resolveScope(args.companyId);
-        const arrears = await RentSchedule.find({
+        const unpaid = await RentSchedule.find({
           companyId: { $in: scope.companyIds },
           status: { $in: ['PENDING', 'PARTIAL', 'OVERDUE'] },
           outstandingAmount: { $gt: 0 },
@@ -1112,6 +1114,7 @@ export const createToolExecutor = ({ user, activeCompanyId, conversationId }) =>
           .populate('tenantId', 'fullName email')
           .populate('propertyId', 'name')
           .lean();
+        const arrears = (await withRentReceived(unpaid)).filter(isUnpaid);
         const totalPence = arrears.reduce((s, r) => s + toPence(r.outstandingAmount), 0);
         const preview = {
           title: 'Rent Arrears Report',

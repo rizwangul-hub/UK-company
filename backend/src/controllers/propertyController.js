@@ -5,6 +5,7 @@ import Mortgage from '../models/Mortgage.js';
 import Tenant from '../models/Tenant.js';
 import TenancyAgreement from '../models/TenancyAgreement.js';
 import RentSchedule from '../models/RentSchedule.js';
+import { withRentReceived } from '../services/rentBillService.js';
 import Transaction from '../models/Transaction.js';
 import Appliance from '../models/Appliance.js';
 import { apiSuccess, apiError } from '../utils/apiResponse.js';
@@ -163,7 +164,7 @@ export const getPropertyById = async (req, res) => {
         Mortgage.find({ companyId: req.companyId, propertyId: property._id, status: 'ACTIVE' }).populate('paymentAccountId', 'name sortCode accountNumber').lean(),
         TenancyAgreement.findOne({ companyId: req.companyId, unitId: targetUnit._id, status: 'ACTIVE' }).populate('tenantId', 'fullName email phone').lean(),
         TenancyAgreement.findOne({ companyId: req.companyId, unitId: targetUnit._id }).sort({ createdAt: -1 }).populate('tenantId', 'fullName email phone').lean(),
-        RentSchedule.find({ companyId: req.companyId, unitId: targetUnit._id }).sort({ billingMonth: -1 }).limit(12).lean(),
+        RentSchedule.find({ companyId: req.companyId, unitId: targetUnit._id }).sort({ billingMonth: -1 }).limit(12).lean().then(withRentReceived),
         Transaction.find({ companyId: req.companyId, unitId: targetUnit._id, status: 'POSTED', isDeleted: { $ne: true } }).populate('accountId', 'name').populate('categoryId', 'name code').sort({ transactionDate: -1 }).limit(10).lean(),
         Appliance.find({ companyId: req.companyId, $or: [{ unitId: targetUnit._id }, { propertyId: property._id }] }).sort({ createdAt: -1 }).lean(),
       ]);
@@ -222,7 +223,7 @@ export const getPropertyById = async (req, res) => {
       Unit.find({ companyId: req.companyId, propertyId: property._id, isActive: true }).sort({ unitName: 1 }).lean(),
       Mortgage.find({ companyId: req.companyId, propertyId: property._id }).populate('paymentAccountId', 'name sortCode accountNumber').lean(),
       TenancyAgreement.findOne({ companyId: req.companyId, propertyId: property._id, status: 'ACTIVE' }).populate('tenantId', 'fullName email phone').lean(),
-      RentSchedule.find({ companyId: req.companyId, propertyId: property._id }).sort({ billingMonth: -1 }).limit(12).lean(),
+      RentSchedule.find({ companyId: req.companyId, propertyId: property._id }).sort({ billingMonth: -1 }).limit(12).lean().then(withRentReceived),
       Transaction.find({ companyId: req.companyId, propertyId: property._id, status: 'POSTED', isDeleted: { $ne: true } }).populate('accountId', 'name').populate('categoryId', 'name code').sort({ transactionDate: -1 }).limit(10).lean(),
       Appliance.find({ companyId: req.companyId, propertyId: property._id }).sort({ createdAt: -1 }).lean(),
       TenancyAgreement.find({ companyId: req.companyId, propertyId: property._id }).sort({ createdAt: -1 }).populate('tenantId', 'fullName email phone').lean(),

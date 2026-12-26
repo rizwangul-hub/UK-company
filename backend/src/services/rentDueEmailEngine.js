@@ -2,6 +2,7 @@ import RentSchedule from '../models/RentSchedule.js';
 import TenancyAgreement from '../models/TenancyAgreement.js';
 import EmailNotificationConfig from '../models/EmailNotificationConfig.js';
 import { sendRentDueNoticeEmail } from './emailService.js';
+import { withRentReceived } from './rentBillService.js';
 
 /**
  * Checks whether automatic rent due emailing is active.
@@ -184,8 +185,12 @@ export const evaluateAndSendRentDueEmails = async ({
     const replyToEmail =
       config.rentDueReplyTo || process.env.RENT_DUE_REPLY_TO || 'ftaccountants@hotmail.com';
 
-    for (const schedule of schedules) {
-      if (!isScheduleDueForNotice(schedule, now)) {
+    // Rent that came in through the bank counts as paid, so those tenants are not chased.
+    const bills = await withRentReceived(schedules.map((s) => s.toObject()));
+
+    for (const [i, schedule] of schedules.entries()) {
+      const bill = bills[i];
+      if (!isScheduleDueForNotice(bill, now)) {
         continue;
       }
 
@@ -199,7 +204,7 @@ export const evaluateAndSendRentDueEmails = async ({
       const propertyName = schedule.propertyId?.name || 'Leased Property';
       const unitName = schedule.unitId?.unitName || '';
       const amountDue =
-        schedule.outstandingAmount > 0 ? schedule.outstandingAmount : schedule.expectedAmount;
+        bill.outstandingAmount > 0 ? bill.outstandingAmount : bill.expectedAmount;
       const paymentReference = `RENT-${(schedule.billingMonth || '').replace('-', '')}-${tenantName
         .slice(0, 4)
         .toUpperCase()}`;

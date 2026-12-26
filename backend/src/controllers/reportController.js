@@ -7,7 +7,7 @@ import Transaction from '../models/Transaction.js';
 import RentSchedule from '../models/RentSchedule.js';
 import MortgagePayment from '../models/MortgagePayment.js';
 import { round2 } from '../services/ledgerService.js';
-import { rentReceiptTransactionIds } from '../services/ledgerScopes.js';
+import { withRentReceived } from '../services/rentBillService.js';
 import { buildMonthlyReport } from '../services/monthlyReportService.js';
 import { monthlyReportExcel, monthlyReportPdf } from '../services/monthlyReportExport.js';
 import { calculateProfitAndLoss, classifyTransaction } from '../services/profitLossService.js';
@@ -50,12 +50,10 @@ export const getDashboardStats = async (req, res) => {
       accounts,
       rentSchedules,
       expenseTxns,
-      otherIncomeTxns,
+      incomeTxns,
       recentTransactionsRaw,
       mortgagePayments,
-      trendSchedules,
       trendTxns,
-      rentTransactionIds,
     ] = await Promise.all([
       Property.find({ companyId: req.companyId, isActive: true })
         .select('currentValuation purchasePrice contractualRent')
@@ -68,8 +66,8 @@ export const getDashboardStats = async (req, res) => {
         .select('currentBalance')
         .lean(),
       RentSchedule.find({ companyId: req.companyId, billingMonth: selectedMonth })
-        .select('expectedAmount paidAmount outstandingAmount')
-        .lean(),
+        .lean()
+        .then(withRentReceived),
       Transaction.find({
         companyId: req.companyId,
         status: 'POSTED',
@@ -108,12 +106,6 @@ export const getDashboardStats = async (req, res) => {
       })
         .select('interestAmount principalAmount totalAmountPaid')
         .lean(),
-      RentSchedule.find({
-        companyId: req.companyId,
-        billingMonth: { $in: trendMonths },
-      })
-        .select('billingMonth paidAmount')
-        .lean(),
       Transaction.find({
         companyId: req.companyId,
         status: 'POSTED',
@@ -123,11 +115,7 @@ export const getDashboardStats = async (req, res) => {
       })
         .select('transactionDate transactionType amount')
         .lean(),
-      rentReceiptTransactionIds(req.companyId),
     ]);
-    // Rent receipts are counted from the rent schedules; every other receipt is other income.
-    const rentIds = new Set(rentTransactionIds.map(String));
-    const isOtherIncome = (tx) => !rentIds.has(String(tx._id));
 
     const totalPortfolioValue = properties.reduce(
       (sum, p) => sum + (p.currentValuation || p.purchasePrice || 0),
@@ -151,19 +139,17 @@ export const getDashboardStats = async (req, res) => {
       : Math.max(0, expectedRent - rentCollected);
     const collectionRate = expectedRent > 0 ? Math.round((rentCollected / expectedRent) * 100) : 0;
 
-    // 3. Operating Expenses & Other Income in selected month
+    // 3. Operating Expenses & money received in selected month
     const operatingExpenses = expenseTxns.reduce((sum, tx) => sum + (tx.amount || 0), 0);
-    const otherIncome = otherIncomeTxns
-      .filter(isOtherIncome)
-      .reduce((sum, tx) => sum + (tx.amount || 0), 0);
+    const moneyReceived = incomeTxns.reduce((sum, tx) => sum + (tx.amount || 0), 0);
 
     // 4. Mortgage Payments in selected month
     const mortgageInterestPaid = mortgagePayments.reduce((sum, p) => sum + (p.interestAmount || 0), 0);
     const mortgagePrincipalPaid = mortgagePayments.reduce((sum, p) => sum + (p.principalAmount || 0), 0);
     const totalMortgagePaid = mortgagePayments.reduce((sum, p) => sum + (p.totalAmountPaid || 0), 0);
 
-    // 5. Net Cash Flow Calculation
-    const netCashFlow = round2(rentCollected + otherIncome - operatingExpenses - totalMortgagePaid);
+    // 5. Net Cash Flow: only real ledger entries, so rent is never counted from both its bill and the bank
+    const netCashFlow = round2(moneyReceived - operatingExpenses - totalMortgagePaid);
 
     // 6. Recent Transactions formatting
     const recentTransactions = recentTransactionsRaw.map((tx) => ({
@@ -180,11 +166,7 @@ export const getDashboardStats = async (req, res) => {
     }));
 
     // 7. Monthly Trends (Past 6 Months aggregated in memory from single-range queries)
-    const trendBuckets = new Map(trendMonths.map((mStr) => [mStr, { rentRec: 0, sundryInc: 0, expTotal: 0 }]));
-    for (const s of trendSchedules) {
-      const bucket = trendBuckets.get(s.billingMonth);
-      if (bucket) bucket.rentRec += s.paidAmount || 0;
-    }
+    const trendBuckets = new Map(trendMonths.map((mStr) => [mStr, { income: 0, expTotal: 0 }]));
     for (const tx of trendTxns) {
       if (!tx.transactionDate) continue;
       const d = new Date(tx.transactionDate);
@@ -193,14 +175,14 @@ export const getDashboardStats = async (req, res) => {
       if (!bucket) continue;
       if (tx.transactionType === 'EXPENSE') {
         bucket.expTotal += tx.amount || 0;
-      } else if (tx.transactionType === 'INCOME' && isOtherIncome(tx)) {
-        bucket.sundryInc += tx.amount || 0;
+      } else if (tx.transactionType === 'INCOME') {
+        bucket.income += tx.amount || 0;
       }
     }
 
     const monthlyTrends = trendMonths.map((mStr) => {
       const bucket = trendBuckets.get(mStr);
-      const totalInc = round2(bucket.rentRec + bucket.sundryInc);
+      const totalInc = round2(bucket.income);
       return {
         month: mStr,
         income: totalInc,

@@ -131,10 +131,10 @@ export const composeRentAccounts = ({ leases: allLeases, schedules, payments, tr
   for (const p of payments) {
     if (!p.tenantId) continue; // its bank entry is matched to a lease below
     if (p.transactionId) namedReceipts.add(idOf(p.transactionId));
-    accountOf(p).rows.push(receiptRow(
+    accountOf(p).rows.push({ ...receiptRow(
       p.paymentDate, p.billingMonth, p.receiptRef || `REC-${idOf(p).slice(-4)}`,
       p.notes || `Rent Payment Receipt — ${p.billingMonth}`, p.amount, p.receivingAccountId?.name
-    ));
+    ), paidFor: p.billingMonth });
   }
   const unlinked = [];
   for (const tx of transactions) {
@@ -189,7 +189,7 @@ export const composeRentAccounts = ({ leases: allLeases, schedules, payments, tr
       .map((r) => ({ ...r, description: r.transactionType === 'RENT_PAID' ? 'Payment' : r.detail, propertyName: account.property?.name || '-', unitName: account.unit?.unitName || '-' }))
       .sort((a, b) => new Date(a.date) - new Date(b.date) || b.charged - a.charged);
   }
-  return { accounts: [...accounts.values()], unlinked };
+  return { accounts: [...accounts.values()], unlinked, accountOf };
 };
 
 /** Read a company's records and work out every rent account. */
