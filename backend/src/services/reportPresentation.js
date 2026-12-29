@@ -265,7 +265,7 @@ export function renderReportPdf({ title, sections }) {
       // A row is a list of values, or { style, cells, fill } for a heading, a total or a coloured row inside the table.
       const rows = definition.rows.map((row) => (Array.isArray(row) ? row : row.cells));
       const styles = definition.rows.map((row) => row.style);
-      const fills = definition.rows.map((row) => row.fill);
+      const fills = definition.rows.map((row) => (Array.isArray(row) ? undefined : row.fill)); // a plain list has its own fill()
       const weight = columns.reduce((sum, col) => sum + col.width, 0);
       const widths = columns.map(col => width * col.width / weight);
       const headingHeight = 20;

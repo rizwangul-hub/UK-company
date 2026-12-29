@@ -100,17 +100,23 @@ function ReportTable({ table, hidden }) {
   );
 }
 
+const thisMonth = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+};
+
 /** The owner's reports: summary, profit and loss, balance sheet, rent and interest, by month. */
 export default function MonthlyReports({ selectedCompany }) {
   const [report, setReport] = useState(null);
   const [tab, setTab] = useState(0);
   const [picked, setPicked] = useState(null); // null: the usual columns
-  const [period, setPeriod] = useState({ from: '', to: '' });
+  const [mode, setMode] = useState('month'); // 'month': one month, 'range': from one month to another
+  const [period, setPeriod] = useState({ from: thisMonth(), to: thisMonth() });
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState('');
   const [error, setError] = useState('');
 
-  const load = async (chosen = {}, forceRefresh = false) => {
+  const load = async (chosen, forceRefresh = false) => {
     setLoading(true);
     setError('');
     try {
@@ -126,8 +132,18 @@ export default function MonthlyReports({ selectedCompany }) {
 
   useEffect(() => {
     setReport(null);
-    load();
+    setMode('month');
+    load({ from: thisMonth(), to: thisMonth() });
   }, [selectedCompany?.id]);
+
+  const changeMode = (next) => {
+    if (next === mode) return;
+    setMode(next);
+    // One month opens on the current month; from and to opens on the company's 12-month year.
+    const chosen = next === 'month' || !report?.year ? { from: thisMonth(), to: thisMonth() } : report.year;
+    setPeriod(chosen);
+    load(chosen);
+  };
 
   const download = async (format) => {
     setDownloading(format);
@@ -153,10 +169,26 @@ export default function MonthlyReports({ selectedCompany }) {
         onSubmit={(e) => { e.preventDefault(); load(period, true); }}
         className="executive-card rounded-2xl p-4 flex flex-wrap items-end gap-3"
       >
-        {[['from', 'First month'], ['to', 'Last month']].map(([key, label]) => (
+        <fieldset className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
+          <legend>Period</legend>
+          <div className="inline-flex rounded-lg border border-slate-300 dark:border-slate-700 overflow-hidden">
+            {[['month', 'One month'], ['range', 'From – to']].map(([id, label]) => (
+              <button
+                key={id} type="button" aria-pressed={mode === id} disabled={loading} onClick={() => changeMode(id)}
+                className={`px-3 py-2 text-sm font-semibold cursor-pointer disabled:opacity-60 ${mode === id ? 'bg-teal-700 !text-white' : 'bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-200'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        {(mode === 'month' ? [['from', 'Month']] : [['from', 'First month'], ['to', 'Last month (up to 12 months)']]).map(([key, label]) => (
           <label key={key} className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
             <span className="block">{label}</span>
-            <input type="month" required value={period[key]} onChange={(e) => setPeriod({ ...period, [key]: e.target.value })} className={month} />
+            <input
+              type="month" required value={period[key]} className={month}
+              onChange={(e) => setPeriod(mode === 'month' ? { from: e.target.value, to: e.target.value } : { ...period, [key]: e.target.value })}
+            />
           </label>
         ))}
         <button type="submit" disabled={loading} className={`${button} border border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100`}>
@@ -219,7 +251,7 @@ export default function MonthlyReports({ selectedCompany }) {
             <p className="text-sm text-slate-700 dark:text-slate-300">
               <strong>{report.companyName}</strong>, {TABS[tab].label === 'Balance Sheet' ? `as at ${formatUKDate(report.asAt)}` : report.periodLabel}
             </p>
-            {TABS[tab].tables.map((id) => report.tables.find((table) => table.id === id)).map((table) => (
+            {TABS[tab].tables.map((id) => report.tables.find((table) => table.id === id)).filter(Boolean).map((table) => (
               <React.Fragment key={table.id}>
                 {table.columns.some((column) => column.key) && <ColumnPicker columns={table.columns} hidden={hidden} onChange={setPicked} />}
                 <ReportTable table={table} hidden={hidden} />

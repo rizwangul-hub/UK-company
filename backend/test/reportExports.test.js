@@ -332,3 +332,17 @@ test('REPORT SERVICE: Styling a heading does not create an extra row', () => {
   styleReportBand(sheet, 1, 'header');
   assert.equal(sheet.rowCount, 1);
 });
+
+test('PDF ROWS: a plain list row is drawn the same as a row with cells, not black', async () => {
+  const { renderReportPdf } = await import('../src/services/reportPresentation.js');
+  const { inflateSync } = await import('node:zlib');
+  const drawing = async (rows) => {
+    const pdf = (await renderReportPdf({ title: 'T', sections: [{ title: 'T', company: 'C', details: [], tables: [{ heading: 'H', columns: [{ label: 'A', width: 100 }], rows }] }] })).toString('latin1');
+    return [...pdf.matchAll(/stream\n([\s\S]*?)\nendstream/g)].map(([, data]) => {
+      try { return inflateSync(Buffer.from(data, 'latin1')).toString('latin1'); } catch { return ''; }
+    }).filter((text) => / re\n/.test(text)).join('');
+  };
+  const plain = await drawing([['one'], ['two']]);
+  assert.ok(plain.length > 0);
+  assert.equal(plain, await drawing([{ cells: ['one'] }, { cells: ['two'] }]));
+});

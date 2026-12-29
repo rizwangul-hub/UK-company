@@ -50,12 +50,14 @@ export const getProperties = async (req, res) => {
           tenantPhone: uTenancy?.tenantId?.phone || '',
           contractualRent: activeTenancy?.rentAmount || u.targetRent || 0,
           status: isOccupied ? 'OCCUPIED' : (u.status || 'AVAILABLE'),
+          hasLiveLease: isOccupied,
         };
       });
       const propMortgages = mortgages.filter((m) => m.propertyId.toString() === prop._id.toString());
       const totalDebt = propMortgages.reduce((sum, m) => sum + (m.outstandingPrincipalBalance || 0), 0);
       
       const hasUnits = propUnits.length > 0;
+      const tenantedUnit = propUnits.length === 1 && propUnits[0].hasLiveLease && propUnits[0].tenantName ? propUnits[0] : null;
       const occupiedUnits = hasUnits
         ? propUnits.filter((u) => u.status === 'OCCUPIED').length
         : (prop.status === 'Occupied' || !!prop.tenantName ? 1 : 0);
@@ -73,8 +75,10 @@ export const getProperties = async (req, res) => {
         occupancyRate,
         contractualRent: prop.contractualRent || 0,
         rentFrequency: prop.rentFrequency || 'MONTHLY',
-        status: prop.status || (occupiedUnits > 0 ? 'Occupied' : 'Available'),
-        tenantName: prop.tenantName || '',
+        // A property let as a whole shows the tenant of its live lease.
+        ...(tenantedUnit
+          ? { status: 'Occupied', tenantName: tenantedUnit.tenantName, tenantEmail: tenantedUnit.tenantEmail, tenantPhone: tenantedUnit.tenantPhone }
+          : { status: prop.status || (occupiedUnits > 0 ? 'Occupied' : 'Available'), tenantName: prop.tenantName || '' }),
         activeMortgagesCount: propMortgages.length,
         totalMortgageDebt: totalDebt,
         equity: Math.max(0, (prop.currentValuation || prop.purchasePrice || 0) - totalDebt),

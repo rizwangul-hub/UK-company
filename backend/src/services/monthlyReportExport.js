@@ -115,7 +115,7 @@ export function monthlyReportPdf(report) {
   const section = (title, ids, extra = {}) => ({
     title, company: report.companyName, logo: getCompanyLogoPath(report.companyId),
     details: [report.periodLabel, `Generated: ${formatUKDate(new Date())} | GBP`],
-    tables: ids.map((id) => drawn(table(id))),
+    tables: ids.map(table).filter(Boolean).map(drawn),
     ...extra,
   });
   const balance = section('Balance Sheet', ['balance-sheet', 'balance-movements'], { subtitle: `As at ${formatUKDate(report.asAt)}` });

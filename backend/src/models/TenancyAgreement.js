@@ -47,9 +47,10 @@ const tenancyAgreementSchema = new mongoose.Schema(
       type: Date,
       required: [true, 'Tenancy start date is required'],
     },
+    // Empty for a tenancy that runs month to month with no end date.
     endDate: {
       type: Date,
-      required: [true, 'Tenancy end date is required'],
+      default: null,
     },
     rentAmount: {
       type: Number,

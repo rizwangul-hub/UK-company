@@ -32,16 +32,21 @@ const addMonths = (month, count) => {
 };
 const sum = (values) => round2(values.reduce((total, value) => total + (value || 0), 0));
 
-/** The months to show. Without a choice: the 12-month year, counted from the first entry, that contains today. */
-export const resolveMonths = ({ from, to, firstMonth, now = new Date() }) => {
+/** The 12-month year, counted from the first entry, that contains today. */
+export const reportYear = ({ firstMonth, now = new Date() }) => {
+  const current = monthOf(now);
+  const base = firstMonth && firstMonth <= current ? firstMonth : current;
+  const from = addMonths(base, Math.floor((monthNumber(current) - monthNumber(base)) / 12) * 12);
+  return { from, to: addMonths(from, MAX_MONTHS - 1) };
+};
+
+/** The months to show. Without a choice: the current month. */
+export const resolveMonths = ({ from, to, now = new Date() }) => {
   for (const month of [from, to]) {
     if (month && !MONTH.test(month)) throw Object.assign(new Error('Months must look like 2026-02.'), { statusCode: 400 });
   }
-  const current = monthOf(now);
-  const base = firstMonth && firstMonth <= current ? firstMonth : current;
-  const yearsPassed = Math.floor((monthNumber(current) - monthNumber(base)) / 12);
-  const start = from || (to ? addMonths(to, 1 - MAX_MONTHS) : addMonths(base, yearsPassed * 12));
-  const end = to || addMonths(start, MAX_MONTHS - 1);
+  const start = from || (to ? addMonths(to, 1 - MAX_MONTHS) : monthOf(now));
+  const end = to || (from ? addMonths(start, MAX_MONTHS - 1) : start);
   const count = monthNumber(end) - monthNumber(start) + 1;
   if (count < 1) throw Object.assign(new Error('The last month must not be before the first month.'), { statusCode: 400 });
   if (count > MAX_MONTHS) throw Object.assign(new Error('Choose 12 months or fewer.'), { statusCode: 400 });
@@ -149,6 +154,7 @@ export const composeMonthlyReport = ({
 }) => {
   const position = new Map(months.map((month, i) => [month, i]));
   const firstMonth = months[0];
+  const oneMonth = months.length === 1;
   const lastMonth = months.at(-1);
   const blank = () => months.map(() => 0);
   const mortgageSplits = new Map(mortgagePayments.filter((p) => p.transactionId).map((p) => [idOf(p.transactionId), p]));
@@ -340,14 +346,22 @@ export const composeMonthlyReport = ({
     const row = propertyRow(propertyById.get(propertyId)?.name || 'Not linked to a property');
     row.owed = round2((row.owed || 0) + owed.amount);
     row.missed ||= owed.missed;
+    row.monthOwed = round2((row.monthOwed || 0) + (owed.monthOwed || 0));
+    row.monthMissed ||= owed.monthMissed;
   }
   const withoutLease = rents.filter((r) => !r.leased && (r.gross || sum(r.values))).map((r) => r.unit);
+  // One month is coloured by its own rent; a longer period by everything still owed.
+  const colourOf = (r) => {
+    const [owed, missed] = oneMonth ? [r.monthOwed, r.monthMissed] : [r.owed, r.missed];
+    return owed > 0 ? { fill: missed ? 'red' : 'green' } : {};
+  };
   const byProperty = [...perProperty].map(([name, r]) => ({
     style: 'line',
-    ...(r.owed > 0 ? { fill: r.missed ? 'red' : 'green' } : {}),
+    ...colourOf(r),
     cells: [
       name, round2(r.gross), r.fee ? -round2(r.fee) : 0, round2(r.net), round2(r.rent), r.owed === undefined ? '' : round2(r.owed),
       round2(r.gross * 12), round2(r.net * 12), round2(r.interest), round2(r.rent - r.interest),
+      ...(oneMonth ? [r.owed === undefined ? '' : r.monthOwed] : []),
     ],
     minus: [9, 4, 8],
   }));
@@ -386,16 +400,19 @@ export const composeMonthlyReport = ({
   const tables = [
     {
       id: 'summary', sheet: 'Summary', title: 'Summary by Property',
-      note: 'Red: at least one month has no rent paid at all. Green: rent was paid, but less than was due. No colour: nothing is owed, or there is no lease.',
+      note: oneMonth
+        ? 'Red: nothing was paid for this month. Green: this month was paid in part. No colour: this month is paid or not due yet, or there is no lease.'
+        : 'Red: at least one month has no rent paid at all. Green: rent was paid, but less than was due. No colour: nothing is owed, or there is no lease.',
       // Columns with a key can be left out of the screen, the PDF and the Excel file. The page starts without the extra ones.
       columns: [
         text('Property'), money('Gross rent (pm)', 'grossMonth'), money('Agent fee', 'agentFee'), money('Net rent (pm)', 'netMonth'),
         { ...money('Rent received', 'received'), note: 'Rent received is the real bank figure.' }, { ...money('Total outstanding', 'outstanding'), note: outstandingNote },
         ...[{ ...money('Gross rent (year)', 'grossYear'), note: 'Gross rent (year) is the monthly rent x 12.' }, { ...money('Net rent (year)', 'netYear'), note: 'Net rent (year) is the monthly net rent x 12.' },
-          { ...money('Interest paid', 'interest'), note: 'Interest paid is the real bank figure.' }, money('Rent less interest', 'afterInterest')]
+          { ...money('Interest paid', 'interest'), note: 'Interest paid is the real bank figure.' }, money('Rent less interest', 'afterInterest'),
+          ...(oneMonth ? [{ ...money('Unpaid this month', 'monthOwed'), note: 'Unpaid this month is what is left of this month\'s own rent.' }] : [])]
           .map((column) => ({ ...column, extra: true })),
       ],
-      rows: [...byProperty, listed(byProperty, 'TOTAL', 10)],
+      rows: [...byProperty, listed(byProperty, 'TOTAL', oneMonth ? 11 : 10)],
     },
     {
       id: 'summary-months', sheet: 'Monthly Summary', title: 'Summary by Month', note: '',
@@ -427,16 +444,41 @@ export const composeMonthlyReport = ({
 
   return {
     companyId, companyName, months, from: firstMonth, to: lastMonth,
-    periodLabel: `${shortMonth(firstMonth)} to ${shortMonth(lastMonth)}`,
+    periodLabel: oneMonth ? shortMonth(firstMonth) : `${shortMonth(firstMonth)} to ${shortMonth(lastMonth)}`,
     asAt: asAt.toISOString().slice(0, 10),
     totals: {
       income: figure(totalIncome), rent: sum(rentValues), expenses: figure(totalExpenses), interest: figure(interestLine),
       profitBeforeTax: figure(beforeTax), tax: figure(taxLine), profitAfterTax: figure(afterTax), cash: round2(openingCash + cashMovement),
     },
     checks,
-    tables,
+    tables: oneMonth ? tables.filter((table) => table.id !== 'summary-months').map(withoutTotals) : tables,
   };
 };
+
+/** The table with only the columns at the given positions. Everything that points at a column moves with it. */
+const keepColumns = (table, kept) => {
+  if (kept.length === table.columns.length) return table;
+  const move = (positions) => positions.map((i) => kept.indexOf(i));
+  return {
+    ...table,
+    columns: kept.map((i) => {
+      const { sumOf, ...column } = table.columns[i];
+      return sumOf && !move(sumOf).includes(-1) ? { ...column, sumOf: move(sumOf) } : column;
+    }),
+    rows: table.rows.map(({ minus, skip, ...row }) => ({
+      ...row,
+      // Heading rows hold their label only.
+      cells: row.cells.length === table.columns.length ? kept.map((i) => row.cells[i]) : row.cells,
+      // Without its two source columns, a difference is written as a plain figure.
+      ...(minus && !move(minus).includes(-1) ? { minus: move(minus) } : {}),
+      ...(skip ? { skip: move(skip).filter((i) => i >= 0) } : {}),
+    })),
+  };
+};
+
+/** For one month, a total or an average of the months would only repeat the month itself. */
+const withoutTotals = (table) => keepColumns(table, table.columns.flatMap(({ label, sumOf }, i) =>
+  ((label === 'Total' && sumOf) || label === 'Average per month paid' ? [] : [i])));
 
 /** A table's note, with what its own columns add to it. */
 export const noteOf = ({ note, columns }) => [note, ...columns.map((column) => column.note)].filter(Boolean).join(' ');
@@ -444,41 +486,46 @@ export const noteOf = ({ note, columns }) => [note, ...columns.map((column) => c
 /** The report without the columns whose keys are given. */
 export const hideColumns = (report, keys) => ({
   ...report,
-  tables: report.tables.map((table) => {
-    const kept = table.columns.flatMap((column, i) => (column.key && keys.includes(column.key) ? [] : [i]));
-    if (kept.length === table.columns.length) return table;
-    return {
-      ...table,
-      columns: kept.map((i) => table.columns[i]),
-      rows: table.rows.map(({ minus, ...row }) => {
-        const moved = minus?.map((i) => kept.indexOf(i));
-        // Without its two source columns, a difference is written as a plain figure.
-        return { ...row, cells: kept.map((i) => row.cells[i]), ...(moved && !moved.includes(-1) ? { minus: moved } : {}) };
-      }),
-    };
-  }),
+  tables: report.tables.map((table) =>
+    keepColumns(table, table.columns.flatMap((column, i) => (column.key && keys.includes(column.key) ? [] : [i])))),
 });
 
-/** Did any month's bill get nothing from the tenant? Commission kept by the agent is not a payment. */
-export const hasMissedMonth = (account, periodEnd) => {
+/** Each month's bill up to a day: what is left of it, and whether the tenant paid nothing. Commission kept by the agent is not a payment. */
+const billsUntil = (account, periodEnd) => {
   const rows = account.rows.filter((r) => new Date(r.date) <= periodEnd);
   const paid = allocateRent({ ...account, rows });
   const commission = new Map(rows.filter((r) => r.transactionType === 'AGENT_COMMISSION').map((r) => [r.billingMonth, r.received]));
-  return rows.some((r) => r.transactionType === 'RENT_DUE' && r.charged > 0
-    && r.charged > (commission.get(r.billingMonth) || 0) && (paid.get(r.billingMonth) || 0) - (commission.get(r.billingMonth) || 0) < 0.01);
+  return rows.filter((r) => r.transactionType === 'RENT_DUE' && r.charged > 0).map(({ billingMonth: month, charged }) => {
+    const covered = paid.get(month) || 0;
+    const kept = commission.get(month) || 0;
+    return { month, left: round2(Math.max(0, charged - covered)), missed: charged > kept && covered - kept < 0.01 };
+  });
 };
 
-/** Rent still owed on each property's leases at the end of a day, as Map(property id -> { amount, missed }). */
-const loadRentOwed = async (companyId, periodEnd, now) => {
+/** Did any month's bill get nothing from the tenant? */
+export const hasMissedMonth = (account, periodEnd) => billsUntil(account, periodEnd).some((bill) => bill.missed);
+
+/** What is unpaid of one month's own rent, as { monthOwed, monthMissed }. */
+export const owedForMonth = (account, periodEnd, month) => {
+  const unpaid = billsUntil(account, periodEnd).filter((bill) => bill.month === month && bill.left > 0);
+  return { monthOwed: round2(unpaid.reduce((total, bill) => total + bill.left, 0)), monthMissed: unpaid.some((bill) => bill.missed) };
+};
+
+/** Rent still owed on each property's leases at the end of a day, as Map(property id -> { amount, missed, monthOwed, monthMissed }). */
+const loadRentOwed = async (companyId, periodEnd, now, month) => {
   const { accounts } = await loadRentAccounts(companyId, now);
   const owed = new Map();
   for (const account of accounts) {
     const { lease } = account;
     if (!lease || new Date(lease.accountStartDate || lease.startDate) > periodEnd) continue;
     const id = idOf(account.property);
-    const { amount, missed } = owed.get(id) || { amount: 0, missed: false };
+    const { amount, missed, monthOwed, monthMissed } = owed.get(id) || { amount: 0, missed: false, monthOwed: 0, monthMissed: false };
+    const own = owedForMonth(account, periodEnd, month);
     const balance = runRentAccounts([account], { periodEnd }).closingBalance;
-    owed.set(id, { amount: round2(amount + balance), missed: missed || (balance > 0 && hasMissedMonth(account, periodEnd)) });
+    owed.set(id, {
+      amount: round2(amount + balance), missed: missed || (balance > 0 && hasMissedMonth(account, periodEnd)),
+      monthOwed: round2(monthOwed + own.monthOwed), monthMissed: monthMissed || own.monthMissed,
+    });
   }
   return owed;
 };
@@ -487,7 +534,7 @@ const loadRentOwed = async (companyId, periodEnd, now) => {
 export const buildMonthlyReport = async (companyId, { from, to } = {}) => {
   const posted = { companyId, isDeleted: { $ne: true }, status: 'POSTED' };
   const first = await Transaction.findOne(posted).sort({ transactionDate: 1 }).select('transactionDate').lean();
-  const months = resolveMonths({ from, to, firstMonth: first && monthOf(first.transactionDate) });
+  const months = resolveMonths({ from, to });
   const [year, month] = months.at(-1).split('-').map(Number);
   const now = new Date();
   const periodEnd = new Date(Math.min(Date.UTC(year, month, 1) - 1, now));
@@ -504,11 +551,12 @@ export const buildMonthlyReport = async (companyId, { from, to } = {}) => {
     Mortgage.find({ companyId }).select('propertyId lenderName').lean(),
     MortgagePayment.find({ companyId, status: { $ne: 'VOID' }, isDeleted: { $ne: true } }).select('transactionId interestAmount principalAmount feeAmount').lean(),
     rentReceiptTransactionIds(companyId),
-    loadRentOwed(companyId, periodEnd, now),
+    loadRentOwed(companyId, periodEnd, now, months.at(-1)),
   ]);
   const company = getCompanyById(companyId);
-  return composeMonthlyReport({
+  const report = composeMonthlyReport({
     companyId, companyName: company?.legalName || company?.name || 'PIXX Property', months, transactions, accounts, properties, units, leases,
     mortgages, mortgagePayments, rentReceiptIds: new Set(receiptIds.filter(Boolean).map(String)), rentOwed, now,
   });
+  return { ...report, year: reportYear({ firstMonth: first && monthOf(first.transactionDate), now }) };
 };

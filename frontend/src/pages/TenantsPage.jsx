@@ -458,7 +458,7 @@ export function TenantsPage({ selectedCompany }) {
                         {formatGBP(t.rentAmount)} / mo
                       </td>
                       <td className="py-3.5 px-4 text-[11px] text-slate-400 whitespace-nowrap">
-                        {formatUKDate(t.startDate)} – {formatUKDate(t.endDate)}
+                        {formatUKDate(t.startDate)} – {t.endDate ? formatUKDate(t.endDate) : 'no end date'}
                       </td>
                       <td className="py-3.5 px-4 font-mono text-slate-300">
                         {formatGBP(t.depositAmount)}
@@ -998,7 +998,7 @@ export function TenantsPage({ selectedCompany }) {
                                 )}
                               </div>
                               <div className="text-[10px] text-slate-400">
-                                {formatUKDate(agr.startDate)} – {formatUKDate(agr.endDate)} ({agr.leaseType})
+                                {formatUKDate(agr.startDate)} – {agr.endDate ? formatUKDate(agr.endDate) : 'no end date'} ({agr.leaseType})
                               </div>
                             </div>
                             <div className="text-right">
@@ -1148,10 +1148,9 @@ export function TenantsPage({ selectedCompany }) {
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-300 font-medium mb-1">End Date</label>
+                  <label className="block text-slate-300 font-medium mb-1">End Date (leave empty if none)</label>
                   <input
                     type="date"
-                    required
                     value={tenancyForm.endDate}
                     onChange={(e) => setTenancyForm({ ...tenancyForm, endDate: e.target.value })}
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-slate-100 focus:outline-none cursor-pointer"
@@ -1408,10 +1407,9 @@ export function TenantsPage({ selectedCompany }) {
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-300 font-medium mb-1">End Date</label>
+                  <label className="block text-slate-300 font-medium mb-1">End Date (leave empty if none)</label>
                   <input
                     type="date"
-                    required
                     value={editTenancyForm.endDate}
                     onChange={(e) => setEditTenancyForm({ ...editTenancyForm, endDate: e.target.value })}
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-slate-100 focus:outline-none cursor-pointer"

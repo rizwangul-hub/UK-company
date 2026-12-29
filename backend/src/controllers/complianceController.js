@@ -3,6 +3,7 @@ import PropertyDocument, { DOCUMENT_CATEGORIES } from '../models/PropertyDocumen
 import CouncilApplication from '../models/CouncilApplication.js';
 import ComplianceNotification from '../models/ComplianceNotification.js';
 import Property from '../models/Property.js';
+import Unit from '../models/Unit.js';
 import Appliance from '../models/Appliance.js';
 import { apiSuccess, apiError } from '../utils/apiResponse.js';
 import cloudinary, { isCloudinaryConfigured, CLOUDINARY_FOLDER } from '../config/cloudinary.js';

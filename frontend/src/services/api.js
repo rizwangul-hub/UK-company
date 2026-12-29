@@ -681,7 +681,7 @@ export const reportsAPI = {
     const extension = format === 'pdf' ? 'pdf' : 'xlsx';
     return downloadReportFile(
       api.get(`/reports/monthly/${format}`, { params, responseType: 'blob' }),
-      `${company}_Monthly_Reports_${params.from}_to_${params.to}.${extension}`,
+      `${company}_Monthly_Reports_${params.from}${params.to === params.from ? '' : `_to_${params.to}`}.${extension}`,
       extension
     );
   },

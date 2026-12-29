@@ -70,13 +70,12 @@ export const ensureCurrentMonthRentSchedules = async ({ targetCompanyId = null, 
   const y = now.getUTCFullYear();
   const m = now.getUTCMonth() + 1;
   const billingMonth = `${y}-${String(m).padStart(2, '0')}`;
-  const monthStart = new Date(Date.UTC(y, m - 1, 1, 0, 0, 0, 0));
   const monthEnd = new Date(Date.UTC(y, m, 0, 23, 59, 59, 999));
 
+  // An active tenancy runs month to month after its fixed term, so its end date does not stop the bills.
   const agreementQuery = {
     status: 'ACTIVE',
     startDate: { $lte: monthEnd },
-    endDate: { $gte: monthStart },
   };
   if (targetCompanyId) agreementQuery.companyId = targetCompanyId;
 

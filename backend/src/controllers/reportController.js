@@ -505,7 +505,7 @@ const monthlyReportHandler = (send) => async (req, res) => {
 const sendMonthlyFile = (render, contentType, extension) => monthlyReportHandler(async (res, report) => {
   const buffer = await render(hideColumns(report, String(res.req.query.hide || '').split(',')));
   res.setHeader('Content-Type', contentType);
-  res.setHeader('Content-Disposition', `attachment; filename="${report.companyId}_Monthly_Reports_${report.from}_to_${report.to}.${extension}"`);
+  res.setHeader('Content-Disposition', `attachment; filename="${report.companyId}_Monthly_Reports_${report.from}${report.to === report.from ? '' : `_to_${report.to}`}.${extension}"`);
   res.setHeader('Content-Length', buffer.length);
   return res.end(buffer);
 });

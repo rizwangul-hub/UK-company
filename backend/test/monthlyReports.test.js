@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
-import { composeMonthlyReport, hasMissedMonth, hideColumns, linesFor, noteOf, resolveMonths } from '../src/services/monthlyReportService.js';
+import { composeMonthlyReport, hasMissedMonth, hideColumns, linesFor, noteOf, owedForMonth, reportYear, resolveMonths } from '../src/services/monthlyReportService.js';
 import { monthlyReportExcel, monthlyReportPdf } from '../src/services/monthlyReportExport.js';
 
 let serial = 0;
@@ -16,11 +16,15 @@ const compose = (transactions, extra = {}) => composeMonthlyReport({
 const rowOf = (report, id, label) => report.tables.find((t) => t.id === id).rows.find((r) => r.cells[0] === label)?.cells;
 const isBalanced = (report) => report.checks.slice(0, 3).every((check) => check.value === 0);
 
-test('MONTHS: the default is the 12-month year that contains today', () => {
+test('MONTHS: the default is the current month, and the year is the 12 months that contain today', () => {
   const now = new Date('2026-12-24');
-  assert.deepEqual([resolveMonths({ firstMonth: '2026-02', now })[0], resolveMonths({ firstMonth: '2026-02', now }).at(-1)], ['2026-02', '2027-01']);
-  assert.equal(resolveMonths({ firstMonth: '2024-02', now })[0], '2026-02');
-  assert.equal(resolveMonths({ now }).length, 12);
+  assert.deepEqual(resolveMonths({ now }), ['2026-12']);
+  assert.deepEqual(resolveMonths({ from: '2026-05', to: '2026-05', now }), ['2026-05']);
+  assert.equal(resolveMonths({ from: '2026-02', now }).at(-1), '2027-01');
+  assert.equal(resolveMonths({ to: '2026-12', now })[0], '2026-01');
+  assert.deepEqual(reportYear({ firstMonth: '2026-02', now }), { from: '2026-02', to: '2027-01' });
+  assert.equal(reportYear({ firstMonth: '2024-02', now }).from, '2026-02');
+  assert.equal(reportYear({ now }).from, '2026-12');
   assert.throws(() => resolveMonths({ from: '2026-13' }), /Months must look like/);
   assert.throws(() => resolveMonths({ from: '2026-05', to: '2026-04' }), /must not be before/);
   assert.throws(() => resolveMonths({ from: '2025-01', to: '2026-04' }), /12 months or fewer/);
@@ -158,4 +162,39 @@ test('SUMMARY: rows are red for a month with no rent, green for part paid, and p
   assert.equal(colour('None'), 'FFF9CDD3');
   assert.equal(colour('Part'), 'FFC3E9CF');
   assert.notEqual(colour('Full'), 'FFC3E9CF');
+});
+
+test('ONE MONTH: its own rent, its own colour, and no totals that repeat the month', async () => {
+  const at = new Date('2026-03-31T23:59:59Z');
+  const row = (transactionType, billingMonth, charged, received) => ({ transactionType, billingMonth, charged, received, date: `${billingMonth}-05` });
+  const account = { openingBalance: 0, rows: [row('RENT_DUE', '2026-02', 100, 0), row('RENT_DUE', '2026-03', 100, 0), row('RENT_PAID', '2026-03', 0, 130)] };
+  const february = owedForMonth(account, at, '2026-02');
+  const march = owedForMonth(account, at, '2026-03');
+  assert.equal(february.monthOwed + march.monthOwed, 70);
+  assert.deepEqual(owedForMonth(account, at, '2026-04'), { monthOwed: 0, monthMissed: false });
+
+  const report = compose([tx('2026-02-05', 400, 'Income', 'Rent', { propertyId: 'a' }), tx('2026-03-05', 900, 'Income', 'Rent', { propertyId: 'a' })], {
+    months: ['2026-03'],
+    properties: [{ _id: 'a', name: 'Paid' }, { _id: 'b', name: 'Unpaid' }],
+    leases: [{ propertyId: 'a', startDate: '2024-01-01', status: 'ACTIVE', rentAmount: 1000, agentCommission: 100 }],
+    rentOwed: new Map([['a', { amount: 500, missed: true, monthOwed: 0, monthMissed: false }], ['b', { amount: 80, missed: true, monthOwed: 80, monthMissed: true }]]),
+  });
+  assert.equal(report.periodLabel, 'Mar 2026');
+  assert.ok(isBalanced(report));
+  const summary = report.tables[0];
+  const at0 = (label) => summary.columns.findIndex((c) => c.label === label);
+  const paid = rowOf(report, 'summary', 'Paid');
+  assert.deepEqual([paid[at0('Rent received')], paid[at0('Total outstanding')], paid[at0('Unpaid this month')]], [900, 500, 0]);
+  assert.deepEqual(summary.rows.map((r) => r.fill), [undefined, 'red', undefined]);
+  assert.equal(rowOf(report, 'summary', 'TOTAL')[at0('Unpaid this month')], 80);
+  assert.ok(!report.tables.some((t) => t.id === 'summary-months'));
+  for (const table of report.tables) {
+    assert.ok(!table.columns.some((c) => c.label === 'Total' && c.sumOf), table.id);
+    for (const r of table.rows) assert.ok([1, table.columns.length].includes(r.cells.length), `${table.id} ${r.cells[0]}`);
+  }
+
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(await monthlyReportExcel(hideColumns(report, ['grossYear', 'interest'])));
+  book.eachSheet((sheet) => sheet.eachRow((r) => r.eachCell((c) => assert.ok(!/undefined|NaN|#REF/.test(JSON.stringify(c.value)), `${sheet.name} ${c.address}`))));
+  assert.equal((await monthlyReportPdf(report)).subarray(0, 4).toString(), '%PDF');
 });
