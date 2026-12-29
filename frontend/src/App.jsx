@@ -20,6 +20,7 @@ import { RecycleBinPage } from './pages/RecycleBinPage.jsx';
 import { StatementImportPage } from './pages/StatementImportPage.jsx';
 import { ProfitLossPage } from './pages/ProfitLossPage.jsx';
 import { AgentsPage } from './pages/AgentsPage.jsx';
+import { CashFlowPage } from './pages/CashFlowPage.jsx';
 import { PixxAIAssistantPage } from './pages/PixxAIAssistantPage.jsx';
 import { authAPI, clearApiCache } from './services/api.js';
 import { isRequestCanceled } from './utils/requestErrors.js';
@@ -374,6 +375,7 @@ export function App() {
             />
           )}
           {currentView === 'profit-loss' && <ProfitLossPage selectedCompany={selectedCompany} />}
+          {currentView === 'cash-flow' && <CashFlowPage selectedCompany={selectedCompany} />}
           {currentView === 'data-entry' && <DataEntryPage selectedCompany={selectedCompany} />}
           {currentView === 'properties' && <PropertiesPage selectedCompany={selectedCompany} />}
           {currentView === 'appliances' && <AppliancesPage selectedCompany={selectedCompany} />}
@@ -394,6 +396,7 @@ export function App() {
             'profit-loss',
             'ai-assistant',
             'data-entry',
+            'cash-flow',
             'properties',
             'appliances',
             'tenants',

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Building2,
+  CalendarClock,
   LayoutDashboard,
   Users,
   UserCheck,
@@ -31,6 +32,7 @@ import pixxLogo from '../assets/logo.png';
 
 const NAV_ITEMS = [
   ['dashboard', 'Dashboard', LayoutDashboard],
+  ['cash-flow', 'Cash flow', CalendarClock],
   ['ledger', 'Transaction ledger', Layers],
   ['data-entry', 'Record a transaction', FileEdit],
   ['properties', 'Properties & units', Building2],
@@ -52,6 +54,7 @@ const UNLISTED_TITLES = { 'ai-assistant': 'PIXX AI Assistant', rent: 'Rent colle
 
 const HELP = {
   dashboard: 'Your properties, cash flow and priorities in one place.',
+  'cash-flow': 'See what must be paid, what should come in and on which date.',
   'profit-loss': 'Understand income, expenses and portfolio performance.',
   'ai-assistant': 'Ask Gemini 3.5 Flash about your companies, ledgers, reconciliation & emails.',
   properties: 'Manage buildings, lettable units and property compliance.',

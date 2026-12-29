@@ -652,6 +652,20 @@ async function downloadReportFile(request, filename, format) {
 // --------------------------------------------------------------------------
 // Reports & Dashboard API
 // --------------------------------------------------------------------------
+export const cashFlowAPI = {
+  get: async (params) => (await api.get('/cash-flow', { params })).data,
+  createItem: async (data) => (await api.post('/cash-flow/items', data)).data,
+  updateItem: async (id, data) => (await api.put(`/cash-flow/items/${id}`, data)).data,
+  changeOnce: async (id, data) => (await api.put(`/cash-flow/items/${id}/change`, data)).data,
+  deleteItem: async (id) => (await api.delete(`/cash-flow/items/${id}`)).data,
+  addFromRecords: async () => (await api.post('/cash-flow/items/from-records')).data,
+  saveSettings: async (data) => (await api.put('/cash-flow/settings', data)).data,
+  download: (format, params, company = 'company') => {
+    const extension = format === 'pdf' ? 'pdf' : 'xlsx';
+    return downloadReportFile(api.get(`/cash-flow/${format}`, { params, responseType: 'blob' }), `${company}_Cash_Flow_to_${params.to}.${extension}`, extension);
+  },
+};
+
 export const reportsAPI = {
   getDashboardStats: async (params, config = {}) => {
     return cachedGet('/reports/dashboard', { params, ...config });
