@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
-import { composeMonthlyReport, hideColumns, linesFor, noteOf, resolveMonths } from '../src/services/monthlyReportService.js';
+import { composeMonthlyReport, hasMissedMonth, hideColumns, linesFor, noteOf, resolveMonths } from '../src/services/monthlyReportService.js';
 import { monthlyReportExcel, monthlyReportPdf } from '../src/services/monthlyReportExport.js';
 
 let serial = 0;
@@ -105,11 +105,13 @@ test('FILES: Excel and PDF open, also for a company with no entries', async () =
 test('SUMMARY: outstanding rent is shown per property, and blank where there is no lease', () => {
   const report = compose([tx('2026-02-10', 800, 'Income', 'Rent', { propertyId: 'a' })], {
     properties: [{ _id: 'a', name: 'A Road' }, { _id: 'b', name: 'B Road', contractualRent: 500 }],
-    leases: [{ propertyId: 'a', startDate: '2024-01-01', status: 'ACTIVE', rentAmount: 1000 }], rentOwed: new Map([['a', 200]]),
+    leases: [{ propertyId: 'a', startDate: '2024-01-01', status: 'ACTIVE', rentAmount: 1000, agentCommission: 50 }], rentOwed: new Map([['a', { amount: 200, missed: false }]]),
   });
-  assert.equal(rowOf(report, 'summary', 'A Road').at(-1), 200);
-  assert.equal(rowOf(report, 'summary', 'B Road').at(-1), '');
-  assert.equal(rowOf(report, 'summary', 'TOTAL').at(-1), 200);
+  assert.deepEqual(report.tables[0].columns.filter((column) => !column.extra).map((column) => column.label),
+    ['Property', 'Gross rent (pm)', 'Agent fee', 'Net rent (pm)', 'Rent received', 'Total outstanding']);
+  assert.deepEqual(rowOf(report, 'summary', 'A Road').slice(1), [1000, -50, 950, 800, 200, 12000, 11400, 0, 800]);
+  assert.deepEqual(rowOf(report, 'summary', 'B Road').slice(1, 6), [500, 0, 500, 0, '']);
+  assert.deepEqual(rowOf(report, 'summary', 'TOTAL').slice(1, 6), [1500, -50, 1450, 800, 200]);
   assert.match(noteOf(report.tables[0]), /31\/03\/2026.*no lease is entered: B Road\./);
 });
 
@@ -121,12 +123,39 @@ test('SUMMARY: hidden columns are left out of the files and the other figures st
     const sheet = book.getWorksheet('Summary');
     return [5, 6, 7].map((r) => sheet.getRow(r).values.slice(1).map((v) => v?.formula ?? v));
   };
-  assert.deepEqual(await summary(['grossMonth', 'netMonth', 'grossYear', 'netYear', 'outstanding']), [
+  assert.deepEqual(await summary(['grossMonth', 'agentFee', 'netMonth', 'grossYear', 'netYear', 'outstanding']), [
     ['Property', 'Rent received', 'Interest paid', 'Rent less interest'], ['A Road', 800, 300, 'B6-C6'], ['TOTAL', 'SUM(B6:B6)', 'SUM(C6:C6)', 'SUM(D6:D6)'],
   ]);
-  assert.deepEqual((await summary(['grossMonth', 'netMonth', 'grossYear', 'netYear', 'interest', 'outstanding']))[1], ['A Road', 800, 500]);
+  assert.deepEqual((await summary(['grossMonth', 'agentFee', 'netMonth', 'grossYear', 'netYear', 'interest', 'outstanding']))[1], ['A Road', 800, 500]);
   const all = report.tables[0].columns.map((column) => column.key).filter(Boolean);
   assert.equal((await monthlyReportPdf(hideColumns(report, all))).subarray(0, 4).toString(), '%PDF');
   assert.doesNotMatch(noteOf(hideColumns(report, all).tables[0]), /outstanding/);
   assert.equal(hideColumns(report, ['']).tables[0], report.tables[0]);
+});
+
+test('SUMMARY: rows are red for a month with no rent, green for part paid, and plain when nothing is owed', async () => {
+  const at = new Date('2026-03-31T23:59:59Z');
+  const row = (type, month, charged, received) => ({ transactionType: type, billingMonth: month, date: `${month}-05`, charged, received });
+  const account = (march) => ({ openingBalance: 0, rows: [
+    row('RENT_DUE', '2026-02', 100, 0), row('RENT_PAID', '2026-02', 0, 100),
+    row('RENT_DUE', '2026-03', 100, 0), row('AGENT_COMMISSION', '2026-03', 0, 5), ...(march ? [row('RENT_PAID', '2026-03', 0, march)] : []),
+  ] });
+  assert.equal(hasMissedMonth(account(0), at), true);
+  assert.equal(hasMissedMonth(account(50), at), false);
+  assert.equal(hasMissedMonth(account(95), at), false);
+  assert.equal(hasMissedMonth(account(0), new Date('2026-02-28T23:59:59Z')), false);
+
+  const names = ['None', 'Part', 'Full', 'Credit'];
+  const report = compose([], {
+    properties: names.map((name) => ({ _id: name, name })),
+    rentOwed: new Map([['None', { amount: 95, missed: true }], ['Part', { amount: 45, missed: false }], ['Full', { amount: 0, missed: false }], ['Credit', { amount: -20, missed: true }]]),
+  });
+  const fills = Object.fromEntries(report.tables[0].rows.map((r) => [r.cells[0], r.fill]));
+  assert.deepEqual(fills, { None: 'red', Part: 'green', Full: undefined, Credit: undefined, TOTAL: undefined });
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(await monthlyReportExcel(hideColumns(report, ['grossYear'])));
+  const colour = (name) => { let found; book.getWorksheet('Summary').eachRow((r) => { if (r.getCell(1).value === name) found = r.getCell(3).fill.fgColor.argb; }); return found; };
+  assert.equal(colour('None'), 'FFF9CDD3');
+  assert.equal(colour('Part'), 'FFC3E9CF');
+  assert.notEqual(colour('Full'), 'FFC3E9CF');
 });

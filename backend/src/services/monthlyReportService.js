@@ -10,6 +10,7 @@ import { getCompanyById } from '../config/companies.js';
 import { accountMovement, round2 } from './ledgerService.js';
 import { rentReceiptTransactionIds } from './ledgerScopes.js';
 import { loadRentAccounts, runRentAccounts } from './rentAccountService.js';
+import { allocateRent } from './rentBillService.js';
 import { shortMonth } from './reportPresentation.js';
 
 /**
@@ -326,24 +327,29 @@ export const composeMonthlyReport = ({
   // --- Summary ---------------------------------------------------------------------------------
   const perProperty = new Map();
   const propertyRow = (name) => {
-    if (!perProperty.has(name)) perProperty.set(name, { gross: 0, net: 0, rent: 0, interest: 0 });
+    if (!perProperty.has(name)) perProperty.set(name, { gross: 0, fee: 0, net: 0, rent: 0, interest: 0 });
     return perProperty.get(name);
   };
   for (const r of rents) {
     const row = propertyRow(r.property);
-    row.gross += r.gross; row.net += r.gross - r.fee; row.rent += sum(r.values);
+    row.gross += r.gross; row.fee += r.fee; row.net += r.gross - r.fee; row.rent += sum(r.values);
   }
   for (const r of interestList) propertyRow(r.property).interest += sum(r.values);
   // Left blank, not zero, where no lease says what rent was due.
   for (const [propertyId, owed] of rentOwed) {
     const row = propertyRow(propertyById.get(propertyId)?.name || 'Not linked to a property');
-    row.owed = (row.owed || 0) + owed;
+    row.owed = round2((row.owed || 0) + owed.amount);
+    row.missed ||= owed.missed;
   }
   const withoutLease = rents.filter((r) => !r.leased && (r.gross || sum(r.values))).map((r) => r.unit);
   const byProperty = [...perProperty].map(([name, r]) => ({
     style: 'line',
-    cells: [name, round2(r.gross), round2(r.net), round2(r.gross * 12), round2(r.net * 12), round2(r.rent), round2(r.interest), round2(r.rent - r.interest), r.owed === undefined ? '' : round2(r.owed)],
-    minus: [7, 5, 6],
+    ...(r.owed > 0 ? { fill: r.missed ? 'red' : 'green' } : {}),
+    cells: [
+      name, round2(r.gross), r.fee ? -round2(r.fee) : 0, round2(r.net), round2(r.rent), r.owed === undefined ? '' : round2(r.owed),
+      round2(r.gross * 12), round2(r.net * 12), round2(r.interest), round2(r.rent - r.interest),
+    ],
+    minus: [9, 4, 8],
   }));
   const rentValues = pnl.find((row) => row.cells[0] === RENT)?.cells.slice(1, -1) || blank();
   const interestValues = pnl[interestLine].cells.slice(1, -1);
@@ -379,14 +385,17 @@ export const composeMonthlyReport = ({
 
   const tables = [
     {
-      id: 'summary', sheet: 'Summary', title: 'Summary by Property', note: 'Rent received and interest paid are the real bank figures. Yearly rent is the monthly rent x 12.',
-      // Columns with a key can be left out of the screen, the PDF and the Excel file.
+      id: 'summary', sheet: 'Summary', title: 'Summary by Property',
+      note: 'Red: at least one month has no rent paid at all. Green: rent was paid, but less than was due. No colour: nothing is owed, or there is no lease.',
+      // Columns with a key can be left out of the screen, the PDF and the Excel file. The page starts without the extra ones.
       columns: [
-        text('Property'), money('Gross rent (pm)', 'grossMonth'), money('Net rent (pm)', 'netMonth'), money('Gross rent (year)', 'grossYear'),
-        money('Net rent (year)', 'netYear'), money('Rent received', 'received'), money('Interest paid', 'interest'),
-        money('Rent less interest', 'afterInterest'), { ...money('Total outstanding', 'outstanding'), note: outstandingNote },
+        text('Property'), money('Gross rent (pm)', 'grossMonth'), money('Agent fee', 'agentFee'), money('Net rent (pm)', 'netMonth'),
+        { ...money('Rent received', 'received'), note: 'Rent received is the real bank figure.' }, { ...money('Total outstanding', 'outstanding'), note: outstandingNote },
+        ...[{ ...money('Gross rent (year)', 'grossYear'), note: 'Gross rent (year) is the monthly rent x 12.' }, { ...money('Net rent (year)', 'netYear'), note: 'Net rent (year) is the monthly net rent x 12.' },
+          { ...money('Interest paid', 'interest'), note: 'Interest paid is the real bank figure.' }, money('Rent less interest', 'afterInterest')]
+          .map((column) => ({ ...column, extra: true })),
       ],
-      rows: [...byProperty, listed(byProperty, 'TOTAL', 9)],
+      rows: [...byProperty, listed(byProperty, 'TOTAL', 10)],
     },
     {
       id: 'summary-months', sheet: 'Monthly Summary', title: 'Summary by Month', note: '',
@@ -450,7 +459,16 @@ export const hideColumns = (report, keys) => ({
   }),
 });
 
-/** Rent still owed on each property's leases at the end of a day, as Map(property id -> amount). */
+/** Did any month's bill get nothing from the tenant? Commission kept by the agent is not a payment. */
+export const hasMissedMonth = (account, periodEnd) => {
+  const rows = account.rows.filter((r) => new Date(r.date) <= periodEnd);
+  const paid = allocateRent({ ...account, rows });
+  const commission = new Map(rows.filter((r) => r.transactionType === 'AGENT_COMMISSION').map((r) => [r.billingMonth, r.received]));
+  return rows.some((r) => r.transactionType === 'RENT_DUE' && r.charged > 0
+    && r.charged > (commission.get(r.billingMonth) || 0) && (paid.get(r.billingMonth) || 0) - (commission.get(r.billingMonth) || 0) < 0.01);
+};
+
+/** Rent still owed on each property's leases at the end of a day, as Map(property id -> { amount, missed }). */
 const loadRentOwed = async (companyId, periodEnd, now) => {
   const { accounts } = await loadRentAccounts(companyId, now);
   const owed = new Map();
@@ -458,7 +476,9 @@ const loadRentOwed = async (companyId, periodEnd, now) => {
     const { lease } = account;
     if (!lease || new Date(lease.accountStartDate || lease.startDate) > periodEnd) continue;
     const id = idOf(account.property);
-    owed.set(id, round2((owed.get(id) || 0) + runRentAccounts([account], { periodEnd }).closingBalance));
+    const { amount, missed } = owed.get(id) || { amount: 0, missed: false };
+    const balance = runRentAccounts([account], { periodEnd }).closingBalance;
+    owed.set(id, { amount: round2(amount + balance), missed: missed || (balance > 0 && hasMissedMonth(account, periodEnd)) });
   }
   return owed;
 };

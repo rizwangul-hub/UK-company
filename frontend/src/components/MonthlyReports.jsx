@@ -25,14 +25,24 @@ const FIRST_CELL = {
   grand: 'bg-teal-100 dark:bg-teal-900',
   line: 'bg-white dark:bg-slate-900',
 };
+// Rent not paid at all, and rent paid in part.
+const ROW_FILL = {
+  red: 'bg-red-200 dark:bg-red-950 text-slate-900 dark:text-white',
+  green: 'bg-green-200 dark:bg-green-950 text-slate-900 dark:text-white',
+};
 
 const show = (value, type) => {
   if (value === undefined || value === '') return '';
   return type === 'money' ? formatGBP(value, true) : value;
 };
 
+/** Columns that start unticked. */
+const extraKeys = (columns) => columns.filter((column) => column.extra).map((column) => column.key);
+
 /** Tick boxes for the columns that can be left out. Property always stays, or the figures would have no name. */
 function ColumnPicker({ columns, hidden, onChange }) {
+  const usual = extraKeys(columns);
+  const isUsual = hidden.length === usual.length && usual.every((key) => hidden.includes(key));
   const toggle = (key) => onChange(hidden.includes(key) ? hidden.filter((k) => k !== key) : [...hidden, key]);
   return (
     <fieldset className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-3">
@@ -46,6 +56,9 @@ function ColumnPicker({ columns, hidden, onChange }) {
         ))}
         {hidden.length > 0 && (
           <button type="button" onClick={() => onChange([])} className="py-1 text-sm font-semibold text-teal-800 dark:text-teal-300 underline cursor-pointer">Show all</button>
+        )}
+        {!isUsual && (
+          <button type="button" onClick={() => onChange(usual)} className="py-1 text-sm font-semibold text-teal-800 dark:text-teal-300 underline cursor-pointer">Usual columns</button>
         )}
       </div>
     </fieldset>
@@ -72,9 +85,9 @@ function ReportTable({ table, hidden }) {
           </thead>
           <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
             {table.rows.map((row, r) => (
-              <tr key={r} className={ROW_STYLE[row.style]}>
+              <tr key={r} className={ROW_FILL[row.fill] || ROW_STYLE[row.style]}>
                 {columns.map(({ i, ...column }) => (
-                  <td key={i} className={`${cell} ${side(column.type)} ${i === 0 ? `sticky left-0 z-10 min-w-36 sm:min-w-52 ${FIRST_CELL[row.style]}` : ''} ${column.wide ? 'min-w-64' : ''}`}>
+                  <td key={i} className={`${cell} ${side(column.type)} ${i === 0 ? `sticky left-0 z-10 min-w-36 sm:min-w-52 ${ROW_FILL[row.fill] || FIRST_CELL[row.style]}` : ''} ${column.wide ? 'min-w-64' : ''}`}>
                     {show(row.cells[i], column.type)}
                   </td>
                 ))}
@@ -91,7 +104,7 @@ function ReportTable({ table, hidden }) {
 export default function MonthlyReports({ selectedCompany }) {
   const [report, setReport] = useState(null);
   const [tab, setTab] = useState(0);
-  const [hidden, setHidden] = useState([]);
+  const [picked, setPicked] = useState(null); // null: the usual columns
   const [period, setPeriod] = useState({ from: '', to: '' });
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState('');
@@ -129,6 +142,7 @@ export default function MonthlyReports({ selectedCompany }) {
     }
   };
 
+  const hidden = picked || extraKeys(report?.tables[0].columns || []);
   const failed = report?.checks.filter((check) => check.value !== 0) || [];
   const month = 'rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-sm text-slate-900 dark:text-white';
   const button = 'inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold transition cursor-pointer disabled:opacity-50';
@@ -207,7 +221,7 @@ export default function MonthlyReports({ selectedCompany }) {
             </p>
             {TABS[tab].tables.map((id) => report.tables.find((table) => table.id === id)).map((table) => (
               <React.Fragment key={table.id}>
-                {table.columns.some((column) => column.key) && <ColumnPicker columns={table.columns} hidden={hidden} onChange={setHidden} />}
+                {table.columns.some((column) => column.key) && <ColumnPicker columns={table.columns} hidden={hidden} onChange={setPicked} />}
                 <ReportTable table={table} hidden={hidden} />
               </React.Fragment>
             ))}

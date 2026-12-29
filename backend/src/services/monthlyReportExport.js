@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
 import { formatGBP, formatUKDate, getCompanyLogoPath, sanitizeCell } from './reportExportService.js';
 import { noteOf } from './monthlyReportService.js';
-import { configureReportSheet, gbpNumberFormat, renderReportPdf, styleReportBand, styleReportRows, writeReportWorkbook } from './reportPresentation.js';
+import { configureReportSheet, fillReportRow, gbpNumberFormat, renderReportPdf, styleReportBand, styleReportRows, writeReportWorkbook } from './reportPresentation.js';
 
 const plainMoney = (value) => (value ? Number(value).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-');
 
@@ -51,6 +51,7 @@ export async function monthlyReportExcel(report) {
     const currencyColumns = columns.flatMap((column, i) => (column.type === 'money' ? [i + 1] : []));
     if (rows.length) styleReportRows(sheet, first, last, { currencyColumns });
     rows.forEach((row, r) => {
+      if (row.fill) fillReportRow(sheet, first + r, row.fill, columns.length);
       if (row.style === 'heading') styleReportBand(sheet, first + r, 'header', columns.length);
       if (['total', 'grand'].includes(row.style)) styleReportBand(sheet, first + r, 'total', columns.length);
     });
@@ -101,6 +102,7 @@ export function monthlyReportPdf(report) {
       })),
       rows: rows.map((row) => ({
         style: row.style,
+        fill: row.fill,
         cells: columns.map((column, i) => {
           const value = row.cells[i];
           if (value === undefined || value === '') return '';

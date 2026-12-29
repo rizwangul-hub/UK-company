@@ -14,6 +14,8 @@ export const reportColors = {
   greenLight: 'E9F5EE',
   red: 'A1283D',
   redLight: 'FCEEF1',
+  redRow: 'F9CDD3', // a whole table row, so stronger than the light tones
+  greenRow: 'C3E9CF',
   amber: '855713',
   amberLight: 'FFF4DE',
   white: 'FFFFFF',
@@ -171,6 +173,11 @@ export function styleReportRows(sheet, first, last, { currencyColumns = [] } = {
   }
 }
 
+/** Colour a whole table row red or green. */
+export function fillReportRow(sheet, rowNumber, tone, columnCount) {
+  for (let index = 1; index <= columnCount; index++) sheet.getCell(rowNumber, index).fill = fill(reportColors[`${tone}Row`]);
+}
+
 export function styleStatusCell(cell, tone) {
   if (!tone) return;
   cell.fill = fill(reportColors[tone + 'Light']);
@@ -255,9 +262,10 @@ export function renderReportPdf({ title, sections }) {
 
     const table = (section, definition) => {
       const { columns, heading, note, total, empty = 'No records to display.' } = definition;
-      // A row is a list of values, or { style, cells } for a heading or total inside the table.
+      // A row is a list of values, or { style, cells, fill } for a heading, a total or a coloured row inside the table.
       const rows = definition.rows.map((row) => (Array.isArray(row) ? row : row.cells));
       const styles = definition.rows.map((row) => row.style);
+      const fills = definition.rows.map((row) => row.fill);
       const weight = columns.reduce((sum, col) => sum + col.width, 0);
       const widths = columns.map(col => width * col.width / weight);
       const headingHeight = 20;
@@ -300,7 +308,7 @@ export function renderReportPdf({ title, sections }) {
         y += headerHeight;
       };
       const drawRow = (values, index, height, isTotal = false, isHeading = false) => {
-        doc.rect(margin, y, width, height).fill(hex(isTotal ? 'tealLight' : isHeading ? 'blueLight' : index % 2 ? 'stripe' : 'white'));
+        doc.rect(margin, y, width, height).fill(hex(isTotal ? 'tealLight' : isHeading ? 'blueLight' : fills[index] ? `${fills[index]}Row` : index % 2 ? 'stripe' : 'white'));
         let x = margin;
         values.forEach((value, i) => {
           const column = columns[i];
