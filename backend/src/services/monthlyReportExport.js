@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import { formatGBP, formatUKDate, getCompanyLogoPath, sanitizeCell } from './reportExportService.js';
+import { noteOf } from './monthlyReportService.js';
 import { configureReportSheet, gbpNumberFormat, renderReportPdf, styleReportBand, styleReportRows, writeReportWorkbook } from './reportPresentation.js';
 
 const plainMoney = (value) => (value ? Number(value).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-');
@@ -9,6 +10,7 @@ export async function monthlyReportExcel(report) {
   const wb = new ExcelJS.Workbook();
   for (const table of report.tables) {
     const { columns, rows } = table;
+    const note = noteOf(table);
     const sheet = wb.addWorksheet(table.sheet);
     const letter = (index) => sheet.getColumn(index + 1).letter;
     const hasMonths = columns.some((column) => column.sumOf && column.label === 'Total');
@@ -16,14 +18,15 @@ export async function monthlyReportExcel(report) {
       width: column.wide ? 60 : column.type === 'text' ? (i === 0 ? 44 : 32) : column.type === 'number' ? 11 : hasMonths ? 14.5 : 18,
     }));
     const title = `${table.title.toUpperCase()}${table.id === 'balance-sheet' ? ` AS AT ${formatUKDate(report.asAt)}` : ''}`;
-    [title, `${report.companyName} | ${report.periodLabel} | GBP`, table.note].forEach((value, i) => {
+    [title, `${report.companyName} | ${report.periodLabel} | GBP`, note].forEach((value, i) => {
       sheet.getCell(i + 1, 1).value = value || null;
       sheet.mergeCells(i + 1, 1, i + 1, columns.length);
     });
     styleReportBand(sheet, 1, 'title', columns.length);
     sheet.getCell('A3').font = { name: 'Calibri', italic: true, size: 10 };
     sheet.getCell('A3').alignment = { wrapText: true, vertical: 'middle' };
-    sheet.getRow(3).height = table.note.length > 90 ? 32 : 18;
+    const lineLength = sheet.columns.reduce((total, column) => total + column.width, 0);
+    sheet.getRow(3).height = Math.max(note.length > 90 ? 32 : 18, Math.ceil(note.length / lineLength) * 15 + 3);
 
     const headerRow = 5;
     const first = headerRow + 1;
@@ -82,14 +85,14 @@ export function monthlyReportPdf(report) {
     };
   };
   const drawn = (source) => {
-    const { title, columns, rows, note } = forPdf(source);
+    const { title, columns, rows } = forPdf(source);
     const hasMonths = columns.some((column) => column.sumOf && column.label === 'Total');
     const money = hasMonths ? plainMoney : formatGBP;
     const firstWidth = columns[1]?.type === 'text' ? 128 : columns[0].label === 'Unit' ? 165 : hasMonths ? 138 : 190;
     return {
       heading: title,
       dense: true,
-      note: [note, hasMonths && 'All amounts are in pounds.'].filter(Boolean).join(' '),
+      note: [noteOf(source), hasMonths && 'All amounts are in pounds.'].filter(Boolean).join(' '),
       columns: columns.map((column, i) => ({
         label: (hasMonths && SHORT[column.label]) || column.label,
         align: column.type === 'text' ? 'left' : 'right',

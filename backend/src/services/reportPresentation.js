@@ -264,7 +264,7 @@ export function renderReportPdf({ title, sections }) {
       const headerHeight = 21;
       const lineHeight = 9;
       const pad = columns.some((column) => column.compact) ? 3 : 5;
-      const noteHeight = note ? 14 : 0;
+      const noteHeight = note ? Math.max(14, font(8).heightOfString(note, { width, lineGap: 1 }) + 4) : 0;
       const padY = definition.dense ? 3 : 5;
 
       const rowHeight = values => {
@@ -286,7 +286,7 @@ export function renderReportPdf({ title, sections }) {
         }
         if (note && !continued) {
           font(8, 'muted');
-          write(note, margin, y - 3, width, 12);
+          write(note, margin, y - 3, width, noteHeight);
           y += noteHeight;
         }
         doc.roundedRect(margin, y, width, headerHeight, 4).fill(hex('navy'));

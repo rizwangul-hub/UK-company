@@ -31,18 +31,41 @@ const show = (value, type) => {
   return type === 'money' ? formatGBP(value, true) : value;
 };
 
-function ReportTable({ table }) {
+/** Tick boxes for the columns that can be left out. Property always stays, or the figures would have no name. */
+function ColumnPicker({ columns, hidden, onChange }) {
+  const toggle = (key) => onChange(hidden.includes(key) ? hidden.filter((k) => k !== key) : [...hidden, key]);
+  return (
+    <fieldset className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-3">
+      <legend className="px-1 text-xs font-semibold text-slate-700 dark:text-slate-300">Columns to show on screen, PDF and Excel</legend>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        {columns.filter((column) => column.key).map(({ key, label }) => (
+          <label key={key} className="inline-flex items-center gap-2 py-1 text-sm text-slate-800 dark:text-slate-200 cursor-pointer">
+            <input type="checkbox" checked={!hidden.includes(key)} onChange={() => toggle(key)} className="h-4 w-4 accent-teal-700 cursor-pointer" />
+            {label}
+          </label>
+        ))}
+        {hidden.length > 0 && (
+          <button type="button" onClick={() => onChange([])} className="py-1 text-sm font-semibold text-teal-800 dark:text-teal-300 underline cursor-pointer">Show all</button>
+        )}
+      </div>
+    </fieldset>
+  );
+}
+
+function ReportTable({ table, hidden }) {
+  const columns = table.columns.map((column, i) => ({ ...column, i })).filter((column) => !hidden.includes(column.key));
+  const note = [table.note, ...columns.map((column) => column.note)].filter(Boolean).join(' ');
   const cell = '!px-3 !py-2 !text-xs';
   const side = (type) => (type === 'text' ? 'text-left' : 'text-right tabular-nums whitespace-nowrap');
   return (
     <section className="space-y-2">
       <h3 className="text-base font-bold text-slate-900 dark:text-white">{table.title}</h3>
-      {table.note && <p className="text-xs text-slate-600 dark:text-slate-400">{table.note}</p>}
+      {note && <p className="text-xs text-slate-600 dark:text-slate-400">{note}</p>}
       <div className="overflow-x-auto border border-slate-200 dark:border-slate-700 rounded-xl" tabIndex={0} role="region" aria-label={table.title}>
         <table className="w-full text-xs text-slate-700 dark:text-slate-300">
           <thead className="border-b-2 border-slate-300 dark:border-slate-600 text-slate-900 dark:text-white">
             <tr>
-              {table.columns.map((column, i) => (
+              {columns.map(({ i, ...column }) => (
                 <th key={i} scope="col" className={`${cell} font-bold ${side(column.type)} ${i === 0 ? 'sticky left-0 z-10 bg-white dark:bg-slate-900' : ''}`}>{column.label}</th>
               ))}
             </tr>
@@ -50,7 +73,7 @@ function ReportTable({ table }) {
           <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
             {table.rows.map((row, r) => (
               <tr key={r} className={ROW_STYLE[row.style]}>
-                {table.columns.map((column, i) => (
+                {columns.map(({ i, ...column }) => (
                   <td key={i} className={`${cell} ${side(column.type)} ${i === 0 ? `sticky left-0 z-10 min-w-36 sm:min-w-52 ${FIRST_CELL[row.style]}` : ''} ${column.wide ? 'min-w-64' : ''}`}>
                     {show(row.cells[i], column.type)}
                   </td>
@@ -68,6 +91,7 @@ function ReportTable({ table }) {
 export default function MonthlyReports({ selectedCompany }) {
   const [report, setReport] = useState(null);
   const [tab, setTab] = useState(0);
+  const [hidden, setHidden] = useState([]);
   const [period, setPeriod] = useState({ from: '', to: '' });
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState('');
@@ -97,7 +121,7 @@ export default function MonthlyReports({ selectedCompany }) {
     setError('');
     try {
       // Always the period on screen, even if the month boxes were changed since.
-      await reportsAPI.downloadMonthlyReport(format, { from: report.from, to: report.to }, selectedCompany?.slug);
+      await reportsAPI.downloadMonthlyReport(format, { from: report.from, to: report.to, hide: hidden.join(',') || undefined }, selectedCompany?.slug);
     } catch (err) {
       setError(err.message || 'The file could not be downloaded.');
     } finally {
@@ -181,7 +205,12 @@ export default function MonthlyReports({ selectedCompany }) {
             <p className="text-sm text-slate-700 dark:text-slate-300">
               <strong>{report.companyName}</strong>, {TABS[tab].label === 'Balance Sheet' ? `as at ${formatUKDate(report.asAt)}` : report.periodLabel}
             </p>
-            {TABS[tab].tables.map((id) => <ReportTable key={id} table={report.tables.find((table) => table.id === id)} />)}
+            {TABS[tab].tables.map((id) => report.tables.find((table) => table.id === id)).map((table) => (
+              <React.Fragment key={table.id}>
+                {table.columns.some((column) => column.key) && <ColumnPicker columns={table.columns} hidden={hidden} onChange={setHidden} />}
+                <ReportTable table={table} hidden={hidden} />
+              </React.Fragment>
+            ))}
           </div>
         </>
       )}
