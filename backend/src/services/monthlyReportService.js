@@ -22,6 +22,7 @@ import { shortMonth } from './reportPresentation.js';
  */
 
 const MAX_MONTHS = 12;
+const NO_UNIT = 'No unit chosen';
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const idOf = (ref) => (ref ? String(ref._id ?? ref) : '');
 const monthOf = (date) => new Date(date).toISOString().slice(0, 7);
@@ -286,7 +287,8 @@ export const composeMonthlyReport = ({
       const gross = missing ? 0 : round2(lease?.rentAmount || unit?.targetRent || property?.contractualRent || 0);
       places.set(key, {
         property: property?.name || 'Not linked to a property',
-        unit: missing ? 'No unit chosen' : unit?.unitName || property?.name || '-',
+        unitCount: owned.length,
+        unit: missing ? NO_UNIT : unit?.unitName || property?.name || '-',
         gross, fee: round2(lease?.agentCommission || 0), dueDay: lease?.rentDueDay || '', leased: Boolean(lease), values: blank(),
       });
     }
@@ -298,6 +300,16 @@ export const composeMonthlyReport = ({
     else placeOf(idOf(property), '');
   }
   for (const { tx, at, amount } of rentRows) placeOf(idOf(tx.propertyId), idOf(tx.unitId)).values[at] += amount;
+  // Left blank, not zero, where no lease says what rent was due.
+  for (const [key, owed] of rentOwed) {
+    const [propertyId, unitId = ''] = key.split(':');
+    if (!owed.amount && !owed.monthOwed && !places.has(key) && !places.has(`${propertyId}:`)) continue;
+    const place = placeOf(propertyId, unitId);
+    place.owed = round2((place.owed || 0) + owed.amount);
+    place.missed ||= owed.missed;
+    place.monthOwed = round2((place.monthOwed || 0) + (owed.monthOwed || 0));
+    place.monthMissed ||= owed.monthMissed;
+  }
   const byName = (a, b) => a.property.localeCompare(b.property, 'en', { numeric: true }) || a.unit.localeCompare(b.unit, 'en', { numeric: true });
   const rents = [...places.values()].sort(byName);
   const listed = (rows, label, columnCount, keepText = []) => {
@@ -331,23 +343,24 @@ export const composeMonthlyReport = ({
   });
 
   // --- Summary ---------------------------------------------------------------------------------
-  const perProperty = new Map();
-  const propertyRow = (name) => {
-    if (!perProperty.has(name)) perProperty.set(name, { gross: 0, fee: 0, net: 0, rent: 0, interest: 0 });
-    return perProperty.get(name);
-  };
-  for (const r of rents) {
-    const row = propertyRow(r.property);
-    row.gross += r.gross; row.fee += r.fee; row.net += r.gross - r.fee; row.rent += sum(r.values);
-  }
-  for (const r of interestList) propertyRow(r.property).interest += sum(r.values);
-  // Left blank, not zero, where no lease says what rent was due.
-  for (const [propertyId, owed] of rentOwed) {
-    const row = propertyRow(propertyById.get(propertyId)?.name || 'Not linked to a property');
-    row.owed = round2((row.owed || 0) + owed.amount);
-    row.missed ||= owed.missed;
-    row.monthOwed = round2((row.monthOwed || 0) + (owed.monthOwed || 0));
-    row.monthMissed ||= owed.monthMissed;
+  // One line for each unit, so a building with several units is not shown as one large rent.
+  const nameCount = new Map();
+  for (const r of rents) nameCount.set(r.unit, (nameCount.get(r.unit) || 0) + 1);
+  const summaryRows = rents.map((r) => {
+    const shared = r.unitCount > 1;
+    const name = !shared ? r.property : r.unit === NO_UNIT || nameCount.get(r.unit) > 1 ? `${r.property}: ${r.unit.replace(/^No/, 'no')}` : r.unit;
+    return { ...r, name, shared, net: r.gross - r.fee, rent: sum(r.values), interest: 0 };
+  });
+  // Interest is paid for the whole building, so a building with several units gets a line of its own for it.
+  for (const r of interestList) {
+    const paid = sum(r.values);
+    const own = summaryRows.find((row) => row.property === r.property && !row.shared);
+    if (own) own.interest += paid;
+    else {
+      const last = summaryRows.findLastIndex((row) => row.property === r.property);
+      const row = { name: last < 0 ? r.property : `${r.property}: whole building`, property: r.property, gross: 0, fee: 0, net: 0, rent: 0, interest: paid, needs: ['interest', 'afterInterest'] };
+      summaryRows.splice(last < 0 ? summaryRows.length : last + 1, 0, row);
+    }
   }
   const withoutLease = rents.filter((r) => !r.leased && (r.gross || sum(r.values))).map((r) => r.unit);
   // One month is coloured by its own rent; a longer period by everything still owed.
@@ -355,11 +368,12 @@ export const composeMonthlyReport = ({
     const [owed, missed] = oneMonth ? [r.monthOwed, r.monthMissed] : [r.owed, r.missed];
     return owed > 0 ? { fill: missed ? 'red' : 'green' } : {};
   };
-  const byProperty = [...perProperty].map(([name, r]) => ({
+  const byProperty = summaryRows.map((r) => ({
     style: 'line',
+    ...(r.needs ? { needs: r.needs } : {}),
     ...colourOf(r),
     cells: [
-      name, round2(r.gross), r.fee ? -round2(r.fee) : 0, round2(r.net), round2(r.rent), r.owed === undefined ? '' : round2(r.owed),
+      r.name, round2(r.gross), r.fee ? -round2(r.fee) : 0, round2(r.net), round2(r.rent), r.owed === undefined ? '' : round2(r.owed),
       round2(r.gross * 12), round2(r.net * 12), round2(r.interest), round2(r.rent - r.interest),
       ...(oneMonth ? [r.owed === undefined ? '' : r.monthOwed] : []),
     ],
@@ -400,9 +414,9 @@ export const composeMonthlyReport = ({
   const tables = [
     {
       id: 'summary', sheet: 'Summary', title: 'Summary by Property',
-      note: oneMonth
+      note: (summaryRows.some((r) => r.shared) ? 'A building with several units has one line for each unit. ' : '') + (oneMonth
         ? 'Red: nothing was paid for this month. Green: this month was paid in part. No colour: this month is paid or not due yet, or there is no lease.'
-        : 'Red: at least one month has no rent paid at all. Green: rent was paid, but less than was due. No colour: nothing is owed, or there is no lease.',
+        : 'Red: at least one month has no rent paid at all. Green: rent was paid, but less than was due. No colour: nothing is owed, or there is no lease.'),
       // Columns with a key can be left out of the screen, the PDF and the Excel file. The page starts without the extra ones.
       columns: [
         text('Property'), money('Gross rent (pm)', 'grossMonth'), money('Agent fee', 'agentFee'), money('Net rent (pm)', 'netMonth'),
@@ -455,6 +469,16 @@ export const composeMonthlyReport = ({
   };
 };
 
+/** Leave out the rows whose only figures are in columns that are hidden. The total covers one unbroken block of rows. */
+const withoutEmptyRows = (table, keys) => {
+  const isEmpty = (row) => row.needs?.every((key) => keys.includes(key));
+  const dropped = table.rows.filter(isEmpty).length;
+  if (!dropped) return table;
+  const rows = table.rows.filter((row) => !isEmpty(row))
+    .map((row) => (row.sumRows ? { ...row, sumRows: row.sumRows[1] - dropped < row.sumRows[0] ? null : [row.sumRows[0], row.sumRows[1] - dropped] } : row));
+  return { ...table, rows };
+};
+
 /** The table with only the columns at the given positions. Everything that points at a column moves with it. */
 const keepColumns = (table, kept) => {
   if (kept.length === table.columns.length) return table;
@@ -487,7 +511,7 @@ export const noteOf = ({ note, columns }) => [note, ...columns.map((column) => c
 export const hideColumns = (report, keys) => ({
   ...report,
   tables: report.tables.map((table) =>
-    keepColumns(table, table.columns.flatMap((column, i) => (column.key && keys.includes(column.key) ? [] : [i])))),
+    keepColumns(withoutEmptyRows(table, keys), table.columns.flatMap((column, i) => (column.key && keys.includes(column.key) ? [] : [i])))),
 });
 
 /** Each month's bill up to a day: what is left of it, and whether the tenant paid nothing. Commission kept by the agent is not a payment. */
@@ -511,14 +535,14 @@ export const owedForMonth = (account, periodEnd, month) => {
   return { monthOwed: round2(unpaid.reduce((total, bill) => total + bill.left, 0)), monthMissed: unpaid.some((bill) => bill.missed) };
 };
 
-/** Rent still owed on each property's leases at the end of a day, as Map(property id -> { amount, missed, monthOwed, monthMissed }). */
+/** Rent still owed on each unit's leases at the end of a day, as Map('property id:unit id' -> { amount, missed, monthOwed, monthMissed }). */
 const loadRentOwed = async (companyId, periodEnd, now, month) => {
   const { accounts } = await loadRentAccounts(companyId, now);
   const owed = new Map();
   for (const account of accounts) {
     const { lease } = account;
     if (!lease || new Date(lease.accountStartDate || lease.startDate) > periodEnd) continue;
-    const id = idOf(account.property);
+    const id = `${idOf(account.property)}:${idOf(account.unit)}`;
     const { amount, missed, monthOwed, monthMissed } = owed.get(id) || { amount: 0, missed: false, monthOwed: 0, monthMissed: false };
     const own = owedForMonth(account, periodEnd, month);
     const balance = runRentAccounts([account], { periodEnd }).closingBalance;

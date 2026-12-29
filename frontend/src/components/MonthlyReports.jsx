@@ -84,7 +84,7 @@ function ReportTable({ table, hidden }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-            {table.rows.map((row, r) => (
+            {table.rows.filter((row) => !row.needs?.every((key) => hidden.includes(key))).map((row, r) => (
               <tr key={r} className={`no-hover ${ROW_FILL[row.fill] || ROW_STYLE[row.style]}`}>
                 {columns.map(({ i, ...column }) => (
                   <td key={i} className={`${cell} ${side(column.type)} ${i === 0 ? `sticky left-0 z-10 min-w-36 sm:min-w-52 ${ROW_FILL[row.fill] || FIRST_CELL[row.style]}` : ''} ${column.wide ? 'min-w-64' : ''}`}>

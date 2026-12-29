@@ -198,3 +198,31 @@ test('ONE MONTH: its own rent, its own colour, and no totals that repeat the mon
   book.eachSheet((sheet) => sheet.eachRow((r) => r.eachCell((c) => assert.ok(!/undefined|NaN|#REF/.test(JSON.stringify(c.value)), `${sheet.name} ${c.address}`))));
   assert.equal((await monthlyReportPdf(report)).subarray(0, 4).toString(), '%PDF');
 });
+
+test('SUMMARY: each unit of a building has its own line, and the totals do not change', async () => {
+  const at = { propertyId: 'a' };
+  const report = compose([
+    tx('2026-02-05', 900, 'Income', 'Rent', { ...at, unitId: 'u1' }), tx('2026-02-06', 400, 'Income', 'Rent', { ...at, unitId: 'u2' }),
+    tx('2026-02-07', 50, 'Income', 'Rent', at), tx('2026-02-08', -300, 'Interest Expenses', '', at),
+    tx('2026-02-09', 700, 'Income', 'Rent', { propertyId: 'b' }), tx('2026-02-10', -100, 'Interest Expenses', '', { propertyId: 'b' }),
+  ], {
+    properties: [{ _id: 'a', name: '10 Block' }, { _id: 'b', name: '20 House' }],
+    units: [{ _id: 'u1', propertyId: 'a', unitName: '10A' }, { _id: 'u2', propertyId: 'a', unitName: '10B' }, { _id: 'u3', propertyId: 'b', unitName: 'Whole' }],
+    leases: [
+      { propertyId: 'a', unitId: 'u1', startDate: '2024-01-01', status: 'ACTIVE', rentAmount: 1000, agentCommission: 50 },
+      { propertyId: 'a', unitId: 'u2', startDate: '2024-01-01', status: 'ACTIVE', rentAmount: 500 },
+    ],
+    rentOwed: new Map([['a:u1', { amount: 50, missed: false }], ['a:u2', { amount: 100, missed: true }], ['b:u3', { amount: 0, missed: false }]]),
+  });
+  const rows = report.tables[0].rows;
+  assert.deepEqual(rows.map((r) => [...r.cells.slice(0, 6), r.cells[8]]), [
+    ['10A', 1000, -50, 950, 900, 50, 0], ['10B', 500, 0, 500, 400, 100, 0], ['10 Block: no unit chosen', 0, 0, 0, 50, '', 0],
+    ['10 Block: whole building', 0, 0, 0, 0, '', 300], ['20 House', 0, 0, 0, 700, 0, 100], ['TOTAL', 1500, -50, 1450, 2050, 150, 400],
+  ]);
+  assert.deepEqual(rows.map((r) => r.fill), ['green', 'red', undefined, undefined, undefined, undefined]);
+  assert.ok(isBalanced(report));
+
+  const usual = hideColumns(report, ['grossYear', 'netYear', 'interest', 'afterInterest']).tables[0].rows;
+  assert.deepEqual(usual.map((r) => r.cells[0]), ['10A', '10B', '10 Block: no unit chosen', '20 House', 'TOTAL']);
+  assert.deepEqual(usual.at(-1).sumRows, [0, 3]);
+});
