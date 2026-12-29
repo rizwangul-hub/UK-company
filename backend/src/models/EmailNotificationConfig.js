@@ -118,6 +118,7 @@ const emailNotificationConfigSchema = new mongoose.Schema(
           {
             scheduleId: { type: mongoose.Schema.Types.ObjectId, ref: 'RentSchedule' },
             tenantName: { type: String, default: '' },
+            recipientType: { type: String, enum: ['TENANT', 'AGENT'], default: 'TENANT' },
             propertyName: { type: String, default: '' },
             billingMonth: { type: String, default: '' },
             dueDate: { type: Date },

@@ -12,6 +12,7 @@ import { apiSuccess, apiError } from '../utils/apiResponse.js';
 import { sendRentDueNoticeEmail } from '../services/emailService.js';
 import EmailNotificationConfig from '../models/EmailNotificationConfig.js';
 import { evaluateAndSendRentDueEmails } from '../services/rentDueEmailEngine.js';
+import { recipientsForBills } from '../services/rentReminderRecipient.js';
 import { isUnpaid, withRentReceived } from '../services/rentBillService.js';
 
 export const generateMonthlySchedules = async (req, res) => {
@@ -439,9 +440,10 @@ export const sendRentNotice = async (req, res) => {
       return apiError(res, 'Rent schedule not found', 404);
     }
 
-    const tenantEmail = schedule.tenantId?.email;
-    if (!tenantEmail) {
-      return apiError(res, 'No email address registered for this tenant. Please update the tenant record first.', 400);
+    const recipient = (await recipientsForBills([schedule])).get(String(schedule._id));
+    const sentTo = recipient.email;
+    if (!sentTo) {
+      return apiError(res, `${recipient.problem}. Please add it first, then send the notice.`, 400);
     }
 
     const [bill] = await withRentReceived([schedule.toObject()]);
@@ -462,7 +464,8 @@ export const sendRentNotice = async (req, res) => {
 
     const sendRes = await sendRentDueNoticeEmail({
       tenantName,
-      tenantEmail,
+      tenantEmail: sentTo,
+      agentName: recipient.type === 'AGENT' ? recipient.name : '',
       propertyName,
       unitName,
       amountDue,
@@ -487,14 +490,14 @@ export const sendRentNotice = async (req, res) => {
     }
 
     schedule.dueNoticeSentAt = new Date();
-    schedule.dueNoticeSentTo = tenantEmail;
+    schedule.dueNoticeSentTo = sentTo;
     schedule.dueNoticeMessageId = sendRes.messageId || '';
     await schedule.save();
 
     return apiSuccess(
       res,
-      { scheduleId: schedule._id, tenantEmail, replyTo: replyToEmail, messageId: sendRes.messageId },
-      `Rent due notice successfully dispatched to ${tenantEmail} (with replies routed to ${replyToEmail}).`
+      { scheduleId: schedule._id, tenantEmail: sentTo, recipientType: recipient.type, replyTo: replyToEmail, messageId: sendRes.messageId },
+      `Rent due notice successfully dispatched to ${sentTo} (with replies routed to ${replyToEmail}).`
     );
   } catch (error) {
     return apiError(res, error.message || 'Failed to send rent notice email', 500, error);

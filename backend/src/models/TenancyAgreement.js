@@ -106,6 +106,17 @@ const tenancyAgreementSchema = new mongoose.Schema(
       default: 0,
       min: [0, 'Agent commission cannot be negative'],
     },
+    // Who looks after this letting, and so who gets the rent reminders. Empty = work it out from the agent fee.
+    managedBy: {
+      type: String,
+      enum: ['', 'OWNER', 'AGENT'],
+      default: '',
+    },
+    agentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Agent',
+      default: null,
+    },
     remindersTriggered: {
       type: [String],
       default: [],

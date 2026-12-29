@@ -5,7 +5,7 @@ import { formatUKDate } from '../utils/formatters.js';
 
 /**
  * Master on/off button for all automatic emails:
- *  - rent due notices to tenants (due date reached, rent not paid)
+ *  - rent due notices to the agent, or to the tenant when we manage it (due date reached, rent not paid)
  *  - document / certificate / tenancy expiry alerts to the agent
  * The system stays OFF until "Start alert system" is pressed.
  */
@@ -42,7 +42,7 @@ export default function AlertSystemControl({ onChange }) {
         `Right now this will send:\n` +
         (status?.rentEnvKillSwitch
           ? `• Rent due emails: blocked by the server setting AUTO_RENT_DUE_EMAIL_ENABLED=false\n`
-          : `• ${rentCount} rent due email(s) to tenants\n`) +
+          : `• ${rentCount} rent due email(s) to agents and tenants\n`) +
         `• ${docCount} document expiry alert(s) to ${status?.recipientEmail || 'the alert email address'}\n\n` +
         `After that it keeps checking automatically every 12 hours.`
     );
@@ -102,7 +102,7 @@ export default function AlertSystemControl({ onChange }) {
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-1 max-w-2xl">
-              One switch for all automatic emails: rent due notices to tenants when rent is due and unpaid, and expiry alerts to the agent when a tenant or property document needs renewing.
+              One switch for all automatic emails: rent due notices when rent is due and unpaid (to the agent if one manages the property, otherwise to the tenant), and expiry alerts to the agent when a tenant or property document needs renewing.
             </p>
             {active && status?.activatedAt && (
               <p className="text-[11px] text-emerald-400 mt-1">
@@ -143,11 +143,16 @@ export default function AlertSystemControl({ onChange }) {
               Rent due emails {active ? 'pending now' : 'if started now'}: {rentCount}
             </div>
             {preview.rent?.skippedNoEmail > 0 && (
-              <p className="text-[11px] text-amber-300 mt-1">{preview.rent.skippedNoEmail} tenant(s) with rent due have no email address and will be skipped.</p>
+              <div className="text-[11px] text-amber-300 mt-1">
+                {preview.rent.skippedNoEmail} rent reminder(s) cannot be sent yet:
+                {(preview.rent.skipped || []).map((s, i) => (
+                  <div key={i}>{s.unitName || s.propertyName} · {s.tenantName} · {s.reason}</div>
+                ))}
+              </div>
             )}
             <ul className="mt-2 space-y-1 text-[11px] text-slate-400">
               {(preview.rent?.items || []).slice(0, 5).map((r, i) => (
-                <li key={i}>{r.tenantName} · {r.propertyName} · £{Number(r.amountDue || 0).toFixed(2)} due {formatUKDate(r.dueDate)}</li>
+                <li key={i}>{r.tenantName} · {r.propertyName} · £{Number(r.amountDue || 0).toFixed(2)} due {formatUKDate(r.dueDate)} → {r.recipientType === 'AGENT' ? `agent ${r.recipientName}` : 'tenant'} ({r.tenantEmail})</li>
               ))}
             </ul>
           </div>

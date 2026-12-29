@@ -2,6 +2,7 @@ import RentSchedule from '../models/RentSchedule.js';
 import TenancyAgreement from '../models/TenancyAgreement.js';
 import EmailNotificationConfig from '../models/EmailNotificationConfig.js';
 import { sendRentDueNoticeEmail } from './emailService.js';
+import { recipientsForBills } from './rentReminderRecipient.js';
 import { withRentReceived } from './rentBillService.js';
 
 /**
@@ -112,7 +113,8 @@ export const ensureCurrentMonthRentSchedules = async ({ targetCompanyId = null, 
 };
 
 /**
- * Evaluates all due RentSchedules and dispatches rent due notice emails to tenants.
+ * Evaluates all due RentSchedules and dispatches rent due notice emails: to the agent
+ * when an agent manages the letting, otherwise to the tenant.
  * Uses configured SMTP credentials (pixxtechinfo@gmail.com) and sets Reply-To to ftaccountants@hotmail.com.
  */
 export const evaluateAndSendRentDueEmails = async ({
@@ -129,6 +131,7 @@ export const evaluateAndSendRentDueEmails = async ({
     evaluatedCount: 0,
     emailsSent: 0,
     skippedNoEmailCount: 0,
+    skipped: [], // who could not be written to, and why
     failedCount: 0,
     createdSchedulesCount: 0,
     errors: [],
@@ -186,6 +189,7 @@ export const evaluateAndSendRentDueEmails = async ({
 
     // Rent that came in through the bank counts as paid, so those tenants are not chased.
     const bills = await withRentReceived(schedules.map((s) => s.toObject()));
+    const recipients = await recipientsForBills(bills);
 
     for (const [i, schedule] of schedules.entries()) {
       const bill = bills[i];
@@ -193,15 +197,16 @@ export const evaluateAndSendRentDueEmails = async ({
         continue;
       }
 
-      const tenantEmail = (schedule.tenantId?.email || '').trim();
-      if (!tenantEmail || !tenantEmail.includes('@')) {
-        results.skippedNoEmailCount++;
-        continue;
-      }
-
       const tenantName = schedule.tenantId?.fullName || 'Valued Tenant';
       const propertyName = schedule.propertyId?.name || 'Leased Property';
       const unitName = schedule.unitId?.unitName || '';
+      const recipient = recipients.get(String(schedule._id));
+      const sentTo = recipient.email;
+      if (!sentTo) {
+        results.skippedNoEmailCount++;
+        if (results.skipped.length < 50) results.skipped.push({ tenantName, propertyName, unitName, reason: recipient.problem });
+        continue;
+      }
       const amountDue =
         bill.outstandingAmount > 0 ? bill.outstandingAmount : bill.expectedAmount;
       const paymentReference = `RENT-${(schedule.billingMonth || '').replace('-', '')}-${tenantName
@@ -211,7 +216,7 @@ export const evaluateAndSendRentDueEmails = async ({
       if (dryRun) {
         results.wouldSendCount++;
         if (results.preview.length < 50) {
-          results.preview.push({ tenantName, tenantEmail, propertyName, amountDue, dueDate: schedule.dueDate });
+          results.preview.push({ tenantName, tenantEmail: sentTo, recipientType: recipient.type, recipientName: recipient.name, propertyName, unitName, amountDue, dueDate: schedule.dueDate });
         }
         continue;
       }
@@ -230,7 +235,8 @@ export const evaluateAndSendRentDueEmails = async ({
 
       const sendRes = await sendRentDueNoticeEmail({
         tenantName,
-        tenantEmail,
+        tenantEmail: sentTo,
+        agentName: recipient.type === 'AGENT' ? recipient.name : '',
         propertyName,
         unitName,
         amountDue,
@@ -242,7 +248,7 @@ export const evaluateAndSendRentDueEmails = async ({
 
       if (sendRes.success) {
         schedule.dueNoticeSentAt = now;
-        schedule.dueNoticeSentTo = tenantEmail;
+        schedule.dueNoticeSentTo = sentTo;
         schedule.dueNoticeMessageId = sendRes.messageId || '';
         await schedule.save();
 
@@ -253,7 +259,7 @@ export const evaluateAndSendRentDueEmails = async ({
           billingMonth: schedule.billingMonth,
           dueDate: schedule.dueDate,
           amountDue,
-          sentTo: tenantEmail,
+          sentTo, recipientType: recipient.type,
           replyTo: replyToEmail,
           sentAt: now,
           status: 'SENT',
@@ -267,21 +273,21 @@ export const evaluateAndSendRentDueEmails = async ({
           billingMonth: schedule.billingMonth,
           dueDate: schedule.dueDate,
           amountDue,
-          sentTo: tenantEmail,
+          sentTo, recipientType: recipient.type,
           replyTo: replyToEmail,
           sentAt: now,
           status: 'FAILED',
           errorMessage: sendRes.error || 'Unknown SMTP error',
         });
         results.failedCount++;
-        results.errors.push(`${tenantEmail}: ${sendRes.error}`);
+        results.errors.push(`${sentTo}: ${sendRes.error}`);
       }
     }
 
     if (dryRun) {
       return {
         ...results,
-        message: `${results.wouldSendCount} tenant rent email(s) would be sent now.`,
+        message: `${results.wouldSendCount} rent email(s) would be sent now.`,
       };
     }
 

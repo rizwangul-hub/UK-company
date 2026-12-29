@@ -5,6 +5,8 @@ import Unit from '../models/Unit.js';
 import { apiSuccess, apiError } from '../utils/apiResponse.js';
 
 import Property from '../models/Property.js';
+import Agent from '../models/Agent.js';
+import { reminderRecipient } from '../services/rentReminderRecipient.js';
 
 export const getTenants = async (req, res) => {
   try {
@@ -77,12 +79,16 @@ export const getTenancies = async (req, res) => {
     if (status) query.status = status;
     if (propertyId) query.propertyId = propertyId;
 
-    const tenancies = await TenancyAgreement.find(query)
+    const [found, agents] = await Promise.all([TenancyAgreement.find(query)
       .populate('tenantId', 'fullName email phone')
       .populate('propertyId', 'name addressLine1 postcode')
       .populate('unitId', 'unitName unitType')
       .sort({ startDate: -1 })
-      .lean();
+      .lean(), Agent.find({ companyId: req.companyId, isArchived: false }).lean()]);
+    const tenancies = found.map((lease) => ({
+      ...lease,
+      reminderTo: reminderRecipient({ lease, tenant: lease.tenantId, agents }),
+    }));
 
     return apiSuccess(res, { tenancies, total: tenancies.length });
   } catch (error) {
@@ -93,7 +99,7 @@ export const getTenancies = async (req, res) => {
 /** Empty form boxes arrive as '' - store them as "not set". */
 const cleanTenancyBody = (body) => {
   const data = { ...body };
-  for (const key of ['unitId', 'accountStartDate']) if (data[key] === '') data[key] = null;
+  for (const key of ['unitId', 'accountStartDate', 'agentId']) if (data[key] === '') data[key] = null;
   for (const key of ['openingBalance', 'agentCommission']) {
     if (data[key] === undefined) continue;
     data[key] = Number(data[key] || 0);
@@ -103,6 +109,17 @@ const cleanTenancyBody = (body) => {
   }
   if (data.openingBalance && data.accountStartDate === null) {
     throw new Error('Enter the account start date for the opening balance.');
+  }
+  if (data.managedBy === 'AGENT' && !data.agentId) throw new Error('Choose the agent who manages this letting.');
+  if (data.managedBy === '' || data.managedBy === 'OWNER') data.agentId = null;
+  delete data.reminderTo;
+  return data;
+};
+
+/** The chosen agent must be an agent of the same company. */
+const checkAgent = async (data, companyId) => {
+  if (data.agentId && !(await Agent.exists({ _id: data.agentId, companyId }))) {
+    throw new Error('Agent does not belong to the selected company');
   }
   return data;
 };
@@ -133,7 +150,7 @@ export const createTenancy = async (req, res) => {
 
     const ref = agreementRef || `AST-${Date.now().toString().slice(-6)}`;
     const tenancy = await TenancyAgreement.create({
-      ...cleanTenancyBody(req.body),
+      ...(await checkAgent(cleanTenancyBody(req.body), req.companyId)),
       companyId: req.companyId,
       agreementRef: ref,
     });
@@ -151,7 +168,7 @@ export const createTenancy = async (req, res) => {
 
 export const updateTenancy = async (req, res) => {
   try {
-    const updateData = cleanTenancyBody(req.body);
+    const updateData = await checkAgent(cleanTenancyBody(req.body), req.companyId);
     delete updateData.companyId;
 
     if (updateData.tenantId) {

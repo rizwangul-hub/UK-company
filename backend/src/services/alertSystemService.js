@@ -4,7 +4,7 @@ import { evaluateAndSendRentDueEmails } from './rentDueEmailEngine.js';
 
 /**
  * Email Alert System — one master switch for all automatic emails:
- *  - Rent due notices to tenants (rent due date reached and not yet paid)
+ *  - Rent due notices to the managing agent, or to the tenant when we manage it ourselves (rent due date reached and not yet paid)
  *  - Document / certificate / tenancy expiry alerts to the agent
  *
  * OFF by default. Nothing is emailed automatically until "Start alert system"
@@ -90,7 +90,7 @@ export async function previewAlerts() {
   ]);
   return {
     documents: { wouldSend: documents.wouldSendCount, items: documents.preview, error: documents.errors?.[0] || null },
-    rent: { wouldSend: rent.wouldSendCount, items: rent.preview, skippedNoEmail: rent.skippedNoEmailCount, error: rent.errors?.[0] || null },
+    rent: { wouldSend: rent.wouldSendCount, items: rent.preview, skippedNoEmail: rent.skippedNoEmailCount, skipped: rent.skipped, error: rent.errors?.[0] || null },
   };
 }
 

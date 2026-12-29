@@ -18,14 +18,14 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { formatGBP, formatUKDate } from '../utils/formatters.js';
-import { tenantsAPI, tenanciesAPI, propertiesAPI, getApiCache } from '../services/api.js';
+import { tenantsAPI, tenanciesAPI, propertiesAPI, agentsAPI, getApiCache } from '../services/api.js';
 import { ModalPortal } from '../components/ModalPortal.jsx';
 import { TenantDocumentSection } from '../components/TenantDocumentSection.jsx';
 
-const EMPTY_RENT_ACCOUNT = { accountStartDate: '', openingBalance: '', agentCommission: '' };
+const EMPTY_RENT_ACCOUNT = { accountStartDate: '', openingBalance: '', agentCommission: '', managedBy: '', agentId: '' };
 
 /** Lease boxes that drive the tenant's statement of account. */
-function RentAccountFields({ form, onChange }) {
+function RentAccountFields({ form, onChange, agents }) {
   const box = 'w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-slate-100 focus:outline-none';
   return (
     <div className="p-3 rounded-xl border border-slate-800 space-y-3">
@@ -68,7 +68,36 @@ function RentAccountFields({ form, onChange }) {
       <p className="text-slate-400">
         Enter the full rent above. Example: rent £1,200, agent keeps £50, bank receives £1,150.
       </p>
+      <label className="block text-slate-300 font-medium">
+        <span className="block mb-1">Send rent reminders to</span>
+        <select
+          value={form.managedBy === 'AGENT' ? form.agentId : form.managedBy}
+          onChange={(e) => {
+            const value = e.target.value;
+            onChange(value === '' || value === 'OWNER' ? { managedBy: value, agentId: '' } : { managedBy: 'AGENT', agentId: value });
+          }}
+          className={`${box} cursor-pointer`}
+        >
+          <option value="">Automatic: the agent if there is one, otherwise the tenant</option>
+          <option value="OWNER">Tenant (we manage it ourselves)</option>
+          {agents.map((a) => <option key={a._id} value={a._id}>Agent: {a.fullName}{a.email ? '' : ' (no email yet)'}</option>)}
+        </select>
+      </label>
+      {!agents.length && <p className="text-slate-400">Add your agents and their email addresses on the Agents page to choose them here.</p>}
     </div>
+  );
+}
+
+/** Who gets the rent reminder of a lease, or what is missing. */
+function ReminderTo({ to }) {
+  if (!to) return <span className="text-slate-500">-</span>;
+  return (
+    <>
+      <div className={`font-semibold ${to.type === 'AGENT' ? 'text-amber-400' : 'text-slate-300'}`}>
+        {to.type === 'AGENT' ? `Agent${to.name ? `: ${to.name}` : ''}` : 'Tenant'}
+      </div>
+      <div className={`text-[10px] ${to.problem ? 'text-rose-400' : 'text-slate-400'}`}>{to.problem || to.email}</div>
+    </>
   );
 }
 
@@ -82,6 +111,7 @@ export function TenantsPage({ selectedCompany }) {
   const [tenants, setTenants] = useState(cachedTenants?.data?.tenants || []);
   const [tenancies, setTenancies] = useState(cachedTenancies?.data?.tenancies || []);
   const [properties, setProperties] = useState(cachedProps?.data?.buildings || cachedProps?.data?.properties || []);
+  const [agents, setAgents] = useState([]);
   const [loading, setLoading] = useState(!cachedTenants?.data?.tenants?.length);
   const [search, setSearch] = useState('');
 
@@ -173,6 +203,12 @@ export function TenantsPage({ selectedCompany }) {
   useEffect(() => {
     loadData();
   }, [search]);
+
+  useEffect(() => {
+    agentsAPI.getAll()
+      .then((res) => setAgents((res?.data?.agents || []).filter((a) => !a.isArchived)))
+      .catch((err) => console.error('Failed to load agents:', err));
+  }, []);
 
   const handleOpenAddTenant = () => {
     setTenantError('');
@@ -303,6 +339,8 @@ export function TenantsPage({ selectedCompany }) {
       accountStartDate: t.accountStartDate ? new Date(t.accountStartDate).toISOString().slice(0, 10) : '',
       openingBalance: t.openingBalance ? String(t.openingBalance) : '',
       agentCommission: t.agentCommission ? String(t.agentCommission) : '',
+      managedBy: t.managedBy || '',
+      agentId: t.agentId || '',
     });
   };
 
@@ -320,7 +358,7 @@ export function TenantsPage({ selectedCompany }) {
         rentDueDay: Number(editTenancyForm.rentDueDay) || 1,
       });
       setEditingTenancy(null);
-      loadData();
+      loadData(true);
     } catch (err) {
       setEditTenancyError(err.response?.data?.message || 'Failed to update tenancy agreement.');
     } finally {
@@ -420,6 +458,7 @@ export function TenantsPage({ selectedCompany }) {
                     <th className="py-3 px-4">Rent (£)</th>
                     <th className="py-3 px-4">Term Dates</th>
                     <th className="py-3 px-4">Deposit</th>
+                    <th className="py-3 px-4">Reminder goes to</th>
                     <th className="py-3 px-4 text-center">Status</th>
                     <th className="py-3 px-4 text-right">Action</th>
                   </tr>
@@ -463,6 +502,7 @@ export function TenantsPage({ selectedCompany }) {
                       <td className="py-3.5 px-4 font-mono text-slate-300">
                         {formatGBP(t.depositAmount)}
                       </td>
+                      <td className="py-3.5 px-4"><ReminderTo to={t.status === 'ACTIVE' ? t.reminderTo : null} /></td>
                       <td className="py-3.5 px-4 text-center">
                         <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                           t.status === 'ACTIVE'
@@ -1158,7 +1198,7 @@ export function TenantsPage({ selectedCompany }) {
                 </div>
               </div>
 
-              <RentAccountFields form={tenancyForm} onChange={(change) => setTenancyForm({ ...tenancyForm, ...change })} />
+              <RentAccountFields agents={agents} form={tenancyForm} onChange={(change) => setTenancyForm({ ...tenancyForm, ...change })} />
 
               <div className="pt-3 border-t border-slate-800 flex items-center justify-end gap-2">
                 <button
@@ -1433,7 +1473,7 @@ export function TenantsPage({ selectedCompany }) {
                 </div>
               )}
 
-              <RentAccountFields form={editTenancyForm} onChange={(change) => setEditTenancyForm({ ...editTenancyForm, ...change })} />
+              <RentAccountFields agents={agents} form={editTenancyForm} onChange={(change) => setEditTenancyForm({ ...editTenancyForm, ...change })} />
 
               <div>
                 <label className="block text-slate-300 font-medium mb-1">Lease Legal Type</label>

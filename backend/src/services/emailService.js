@@ -335,6 +335,7 @@ export const sendTestEmail = async (toEmail, config = {}) => {
 export const sendRentDueNoticeEmail = async ({
   tenantName,
   tenantEmail,
+  agentName = '', // set when the letting is managed by an agent, who then gets this notice
   propertyName,
   unitName = '',
   amountDue,
@@ -351,7 +352,8 @@ export const sendRentDueNoticeEmail = async ({
   });
   const replyToEmail = config.replyTo || process.env.RENT_DUE_REPLY_TO || 'ftaccountants@hotmail.com';
 
-  const subject = `Rent Payment Due: ${formattedAmount} for ${propertyName} (Due: ${formattedDueDate})`;
+  const place = `${propertyName}${unitName && unitName !== propertyName ? ` (${unitName})` : ''}`;
+  const subject = `Rent Payment Due: ${formattedAmount} for ${agentName ? place : propertyName} (Due: ${formattedDueDate})`;
 
   const html = `
 <!DOCTYPE html>
@@ -388,14 +390,16 @@ export const sendRentDueNoticeEmail = async ({
     <div class="header">
       <div class="brand">FT Accountants UK &amp; Property Finance</div>
       <h1 class="title">Rent Due Payment Notice</h1>
-      <p class="subtitle">Official Tenancy Demand from Landlord Management</p>
+      <p class="subtitle">${agentName ? 'Rent Reminder to the Managing Agent' : 'Official Tenancy Demand from Landlord Management'}</p>
     </div>
     <div class="body">
       <p style="margin-top:0; font-size:14px; line-height:1.5; color:#334155;">
-        Dear <strong>${tenantName || 'Tenant'}</strong>,
+        Dear <strong>${agentName || tenantName || 'Tenant'}</strong>,
       </p>
       <p style="font-size:13.5px; line-height:1.5; color:#334155;">
-        Please be reminded that the scheduled rent for your tenancy at <strong>${propertyName}${unitName ? ` (${unitName})` : ''}</strong> is now due for settlement.
+        ${agentName
+    ? `This is a reminder that the rent for <strong>${place}</strong>, let to <strong>${tenantName}</strong>, is now due. Please collect it and send it to us. The amount below is after your agreed fee.`
+    : `Please be reminded that the scheduled rent for your tenancy at <strong>${propertyName}${unitName ? ` (${unitName})` : ''}</strong> is now due for settlement.`}
       </p>
 
       <div class="due-hero">
