@@ -246,7 +246,7 @@ function DayByDay({ report, onPick }) {
             <h3 className="text-base font-bold text-slate-900 dark:text-white">{formatMonthLabel(month)}</h3>
             <Table label={formatMonthLabel(month)} heads={[['Date'], ['Money out', 1], ['Lowest', 1], ['Money in', 1], ['Balance', 1], ['Status'], ['What goes out'], ['What comes in']]}>
               {report.days.filter((d) => d.date.startsWith(month)).map((d) => (
-                <tr key={d.date} className={`align-top ${d.status === 'SHORT' ? 'bg-rose-50 dark:bg-rose-950/40' : ''}`}>
+                <tr key={d.date} className={`no-hover align-top ${d.status === 'SHORT' ? 'bg-rose-50 dark:bg-rose-950/40' : ''}`}>
                   <td className={`${cell} whitespace-nowrap font-semibold`}>{dayOf(d.date)}</td>
                   <td className={figure}>{orDash(d.mustPay)}</td>
                   <td className={`${figure} ${d.lowest < 0 ? 'font-bold text-rose-800 dark:text-rose-300' : ''}`}>{gbp(d.lowest)}</td>
@@ -257,7 +257,7 @@ function DayByDay({ report, onPick }) {
                   <td className={`${cell} min-w-56`}><Events events={d.events.filter((e) => e.direction === 'IN')} onPick={onPick} /></td>
                 </tr>
               ))}
-              <tr className="bg-teal-50 dark:bg-teal-950/40 font-bold text-slate-900 dark:text-white">
+              <tr className="no-hover bg-teal-50 dark:bg-teal-950/40 font-bold text-slate-900 dark:text-white">
                 <td className={cell}>Total</td><td className={figure}>{gbp(total.mustPay)}</td><td /><td className={figure}>{gbp(total.moneyIn)}</td><td className={figure}>{gbp(total.closing)}</td><td />
                 <td className={cell}>{total.flexible > 0 ? `Flexible payments ${gbp(total.flexible)} are extra` : ''}</td><td />
               </tr>
@@ -466,7 +466,7 @@ export function CashFlowPage({ selectedCompany }) {
                         <td className={`${cell} whitespace-nowrap`}>{c.next ? `${formatUKDate(c.next.date)}: ${gbp(c.next.amount)}` : '-'}</td>
                       </tr>
                     ))}
-                    <tr className="bg-teal-50 dark:bg-teal-950/40 font-bold text-slate-900 dark:text-white"><td className={cell} colSpan={3}>Total</td><td className={figure}>{gbp(report.collectTotal)}</td><td colSpan={2} /></tr>
+                    <tr className="no-hover bg-teal-50 dark:bg-teal-950/40 font-bold text-slate-900 dark:text-white"><td className={cell} colSpan={3}>Total</td><td className={figure}>{gbp(report.collectTotal)}</td><td colSpan={2} /></tr>
                   </Table>
                 )}
               </div>

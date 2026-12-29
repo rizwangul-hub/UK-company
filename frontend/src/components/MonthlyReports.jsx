@@ -16,7 +16,7 @@ const ROW_STYLE = {
   heading: 'bg-slate-100 dark:bg-slate-800 font-bold text-slate-900 dark:text-white',
   total: 'bg-teal-50 dark:bg-teal-950/40 font-bold text-slate-900 dark:text-white',
   grand: 'bg-teal-100 dark:bg-teal-900/50 font-bold text-slate-900 dark:text-white',
-  line: 'hover:bg-slate-50 dark:hover:bg-slate-800/40',
+  line: '',
 };
 // The first column stays in view while the months scroll, so it needs a solid background.
 const FIRST_CELL = {
@@ -85,7 +85,7 @@ function ReportTable({ table, hidden }) {
           </thead>
           <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
             {table.rows.map((row, r) => (
-              <tr key={r} className={ROW_FILL[row.fill] || ROW_STYLE[row.style]}>
+              <tr key={r} className={`no-hover ${ROW_FILL[row.fill] || ROW_STYLE[row.style]}`}>
                 {columns.map(({ i, ...column }) => (
                   <td key={i} className={`${cell} ${side(column.type)} ${i === 0 ? `sticky left-0 z-10 min-w-36 sm:min-w-52 ${ROW_FILL[row.fill] || FIRST_CELL[row.style]}` : ''} ${column.wide ? 'min-w-64' : ''}`}>
                     {show(row.cells[i], column.type)}

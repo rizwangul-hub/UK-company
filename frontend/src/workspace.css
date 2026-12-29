@@ -84,7 +84,7 @@ html.light .workspace-content .executive-card { box-shadow: 0 2px 5px #18384904 
 .workspace-content table { font-size: 12px; border-collapse: separate; border-spacing: 0; }
 .workspace-content th { font-weight: 600; font-size: 10px; letter-spacing: .4px; }
 .workspace-content td, .workspace-content th { padding-top: 13px; padding-bottom: 13px; }
-html.light .workspace-content tbody tr:hover { background: #f1f8f7; }
+html.light .workspace-content tbody tr:where(:not(.no-hover)):hover { background: #f1f8f7; }
 .workspace-content input, .workspace-content select, .workspace-content textarea { font-size: 12px; }
 .workspace-content button { transition: background-color .15s, border-color .15s; }
 .workspace-content .bg-indigo-600, .login-screen .bg-indigo-600 { background-color: #087f73; }
