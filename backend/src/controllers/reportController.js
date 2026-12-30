@@ -4,14 +4,13 @@ import Mortgage from '../models/Mortgage.js';
 import Account from '../models/Account.js';
 import Category from '../models/Category.js';
 import Transaction from '../models/Transaction.js';
-import RentSchedule from '../models/RentSchedule.js';
 import MortgagePayment from '../models/MortgagePayment.js';
 import { round2 } from '../services/ledgerService.js';
-import { withRentReceived } from '../services/rentBillService.js';
 import { buildMonthlyReport, hideColumns } from '../services/monthlyReportService.js';
 import { monthlyReportExcel, monthlyReportPdf } from '../services/monthlyReportExport.js';
 import { buildExpenseLedgers, expenseLedgersExcel, expenseLedgersPdf } from '../services/expenseLedgerService.js';
 import { emailReportFile } from '../services/reportEmailService.js';
+import { portfolioValue, propertyValue } from '../utils/valuation.js';
 import { calculateProfitAndLoss, classifyTransaction } from '../services/profitLossService.js';
 import { apiSuccess, apiError } from '../utils/apiResponse.js';
 import { getCompanyById, normalizeCompanyId } from '../config/companies.js';
@@ -44,7 +43,7 @@ export const emailReport = async (req, res) => {
 export const getDashboardStats = async (req, res) => {
   try {
     const { month } = req.query;
-    const selectedMonth = month || `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
+    const selectedMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(month || '') ? month : `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
 
     const [year, mNum] = selectedMonth.split('-').map(Number);
     const startOfMonth = new Date(Date.UTC(year, mNum - 1, 1, 0, 0, 0, 0));
@@ -64,15 +63,13 @@ export const getDashboardStats = async (req, res) => {
       totalUnits,
       mortgages,
       accounts,
-      rentSchedules,
-      expenseTxns,
-      incomeTxns,
+      report,
       recentTransactionsRaw,
       mortgagePayments,
       trendTxns,
     ] = await Promise.all([
       Property.find({ companyId: req.companyId, isActive: true })
-        .select('currentValuation purchasePrice contractualRent')
+        .select('currentValuation purchasePrice contractualRent rentFrequency')
         .lean(),
       Unit.countDocuments({ companyId: req.companyId, isActive: { $ne: false } }),
       Mortgage.find({ companyId: req.companyId, status: 'ACTIVE' })
@@ -81,27 +78,8 @@ export const getDashboardStats = async (req, res) => {
       Account.find({ companyId: req.companyId, isActive: true })
         .select('currentBalance')
         .lean(),
-      RentSchedule.find({ companyId: req.companyId, billingMonth: selectedMonth })
-        .lean()
-        .then(withRentReceived),
-      Transaction.find({
-        companyId: req.companyId,
-        status: 'POSTED',
-        isDeleted: { $ne: true },
-        transactionType: 'EXPENSE',
-        transactionDate: { $gte: startOfMonth, $lt: nextMonth },
-      })
-        .select('amount')
-        .lean(),
-      Transaction.find({
-        companyId: req.companyId,
-        status: 'POSTED',
-        isDeleted: { $ne: true },
-        transactionType: 'INCOME',
-        transactionDate: { $gte: startOfMonth, $lt: nextMonth },
-      })
-        .select('amount')
-        .lean(),
+      // Rent, costs and interest come from the monthly report, so both pages always agree.
+      buildMonthlyReport(req.companyId, { from: selectedMonth, to: selectedMonth }),
       Transaction.find({
         companyId: req.companyId,
         status: 'POSTED',
@@ -126,46 +104,28 @@ export const getDashboardStats = async (req, res) => {
         companyId: req.companyId,
         status: 'POSTED',
         isDeleted: { $ne: true },
-        transactionType: { $in: ['EXPENSE', 'INCOME'] },
+        counterAccountId: null, // money moved between the company's own accounts is not in or out
         transactionDate: { $gte: sixMonthStart, $lt: nextMonth },
       })
-        .select('transactionDate transactionType amount')
+        .select('transactionDate direction amount')
         .lean(),
     ]);
 
-    const totalPortfolioValue = properties.reduce(
-      (sum, p) => sum + (p.currentValuation || p.purchasePrice || 0),
-      0
-    );
     const totalMortgageDebt = mortgages.reduce(
       (sum, m) => sum + (m.outstandingPrincipalBalance || 0),
       0
     );
-    const netEquity = Math.max(0, totalPortfolioValue - totalMortgageDebt);
-    const averageLtv = totalPortfolioValue > 0 ? Math.round((totalMortgageDebt / totalPortfolioValue) * 100) : 0;
+    const value = portfolioValue(properties, totalMortgageDebt);
     const totalLiquidity = accounts.reduce((sum, a) => sum + (a.currentBalance || 0), 0);
 
-    // 2. Monthly Rent Billings & Collections for active company
-    const scheduledRent = rentSchedules.reduce((sum, s) => sum + (s.expectedAmount || 0), 0);
+    // 2. Rent of the month. It is only expected where a lease is running.
     const contractualMonthlyRent = properties.reduce((sum, p) => sum + (p.contractualRent || 0), 0);
-    const expectedRent = scheduledRent > 0 ? scheduledRent : contractualMonthlyRent;
-    const rentCollected = rentSchedules.reduce((sum, s) => sum + (s.paidAmount || 0), 0);
-    const rentOutstanding = scheduledRent > 0
-      ? rentSchedules.reduce((sum, s) => sum + (s.outstandingAmount || 0), 0)
-      : Math.max(0, expectedRent - rentCollected);
-    const collectionRate = expectedRent > 0 ? Math.round((rentCollected / expectedRent) * 100) : 0;
+    const { expectedRent, leasedCount, rent: rentCollected, outstandingRent } = report.totals;
+    const collectionRate = expectedRent > 0 ? Math.round((rentCollected / expectedRent) * 100) : null;
 
-    // 3. Operating Expenses & money received in selected month
-    const operatingExpenses = expenseTxns.reduce((sum, tx) => sum + (tx.amount || 0), 0);
-    const moneyReceived = incomeTxns.reduce((sum, tx) => sum + (tx.amount || 0), 0);
-
-    // 4. Mortgage Payments in selected month
-    const mortgageInterestPaid = mortgagePayments.reduce((sum, p) => sum + (p.interestAmount || 0), 0);
+    // 3. Money out, split the way the monthly report splits it
+    const { expenses: operatingExpenses, interest: mortgageInterestPaid, tax: corporationTaxPaid } = report.totals;
     const mortgagePrincipalPaid = mortgagePayments.reduce((sum, p) => sum + (p.principalAmount || 0), 0);
-    const totalMortgagePaid = mortgagePayments.reduce((sum, p) => sum + (p.totalAmountPaid || 0), 0);
-
-    // 5. Net Cash Flow: only real ledger entries, so rent is never counted from both its bill and the bank
-    const netCashFlow = round2(moneyReceived - operatingExpenses - totalMortgagePaid);
 
     // 6. Recent Transactions formatting
     const recentTransactions = recentTransactionsRaw.map((tx) => ({
@@ -189,9 +149,9 @@ export const getDashboardStats = async (req, res) => {
       const mStr = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
       const bucket = trendBuckets.get(mStr);
       if (!bucket) continue;
-      if (tx.transactionType === 'EXPENSE') {
+      if (tx.direction === 'OUT') {
         bucket.expTotal += tx.amount || 0;
-      } else if (tx.transactionType === 'INCOME') {
+      } else if (tx.direction === 'IN') {
         bucket.income += tx.amount || 0;
       }
     }
@@ -214,22 +174,28 @@ export const getDashboardStats = async (req, res) => {
         totalProperties: properties.length,
         totalUnits,
         contractualMonthlyRent: round2(contractualMonthlyRent),
-        totalPortfolioValue: round2(totalPortfolioValue),
+        totalPortfolioValue: value.total,
+        valuedCount: value.valuedCount,
         totalMortgageDebt: round2(totalMortgageDebt),
-        netEquity: round2(netEquity),
-        averageLtv,
+        netEquity: value.equity,
+        averageLtv: value.ltv,
         totalLiquidity: round2(totalLiquidity),
       },
       monthly: {
         expectedRent: round2(expectedRent),
+        leasedCount,
         rentCollected: round2(rentCollected),
-        rentOutstanding: round2(rentOutstanding),
+        rentOutstanding: round2(outstandingRent),
         collectionRate,
         operatingExpenses: round2(operatingExpenses),
+        corporationTaxPaid: round2(corporationTaxPaid),
         mortgageInterestPaid: round2(mortgageInterestPaid),
         mortgagePrincipalPaid: round2(mortgagePrincipalPaid),
-        totalMortgagePaid: round2(totalMortgagePaid),
-        netCashFlow,
+        totalMortgagePaid: round2(mortgageInterestPaid + mortgagePrincipalPaid),
+        // All real money in less all real money out
+        moneyIn: monthlyTrends.at(-1).income,
+        moneyOut: monthlyTrends.at(-1).expenses,
+        netCashFlow: monthlyTrends.at(-1).net,
       },
       recentTransactions,
       monthlyTrends,
@@ -283,7 +249,7 @@ export const getPropertyProfitability = async (req, res) => {
 
       const netOperatingIncome = round2(rentalIncome - operatingExpenses);
       const netCashFlow = round2(rentalIncome - operatingExpenses - mortgagePayments);
-      const valuation = prop.currentValuation || prop.purchasePrice || 0;
+      const valuation = propertyValue(prop);
       const totalDebt = propMortgages.reduce((sum, m) => sum + (m.outstandingPrincipalBalance || 0), 0);
       // Gross yield = annual contractual rent / valuation. It must not depend on the
       // selected date range: multiplying all-time receipts by 12 overstated it badly.
@@ -293,14 +259,14 @@ export const getPropertyProfitability = async (req, res) => {
         propertyId: prop._id,
         name: prop.name,
         postcode: prop.postcode,
-        valuation: round2(valuation),
+        valuation: valuation === null ? null : round2(valuation),
         totalMortgageDebt: round2(totalDebt),
         rentalIncome: round2(rentalIncome),
         operatingExpenses: round2(operatingExpenses),
         netOperatingIncome,
         mortgagePayments: round2(mortgagePayments),
         netCashFlow,
-        grossYield: valuation > 0 ? round2((annualContractualRent / valuation) * 100) : 0,
+        grossYield: valuation === null ? null : round2((annualContractualRent / valuation) * 100),
       };
     });
 
@@ -354,31 +320,22 @@ export const getFinancialYearReport = async (req, res) => {
     const mortgagePrincipalRepaid =
       pnl.breakdown.excluded.find((e) => e.classification === 'EXCLUDED_PRINCIPAL')?.total || 0;
 
-    const netTaxableProfitBeforeFinanceCosts = round2(grossRentalIncome - allowableExpenses);
-
-    // Section 24 HMRC statutory basic-rate (20%) tax reducer
-    const qualifyingFinanceCosts = Math.min(
-      mortgageInterestFinanceCosts,
-      Math.max(0, netTaxableProfitBeforeFinanceCosts)
-    );
-    const section24TaxCreditEstimated = round2(qualifyingFinanceCosts * 0.20);
-    const carriedForwardFinanceCosts = round2(
-      Math.max(0, mortgageInterestFinanceCosts - qualifyingFinanceCosts)
-    );
+    // A limited company deducts its mortgage interest. The 20% limit (Section 24) is only for personal landlords.
+    const disallowedExpenses = round2(pnl.summary.operatingExpenses - allowableExpenses);
+    const profitBeforeTax = round2(grossRentalIncome - allowableExpenses - mortgageInterestFinanceCosts);
 
     return apiSuccess(res, {
       taxYear,
       period: { startDate, endDate },
       grossRentalIncome: round2(grossRentalIncome),
       allowableExpenses: round2(allowableExpenses),
-      netTaxableProfitBeforeFinanceCosts,
+      disallowedExpenses,
       mortgageInterestFinanceCosts: round2(mortgageInterestFinanceCosts),
       mortgagePrincipalRepaid: round2(mortgagePrincipalRepaid),
-      qualifyingFinanceCosts: round2(qualifyingFinanceCosts),
-      section24TaxCreditEstimated,
-      carriedForwardFinanceCosts,
+      profitBeforeTax,
+      corporationTaxPaid: round2(pnl.summary.corporationTax),
       notes: {
-        disclaimer: 'Estimated statutory Section 24 tax reducer (20% relief) under HMRC rules. Basic-rate relief is capped by property business profits. Final tax liability requires professional verification by a UK Chartered Accountant (ICAEW/CTA).',
+        disclaimer: 'A summary from the bank records to help the accountant. It is not a tax calculation. The accountant must confirm the company year, allowable costs and Corporation Tax.',
       },
     });
   } catch (error) {

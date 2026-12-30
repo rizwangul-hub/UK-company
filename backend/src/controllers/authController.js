@@ -37,8 +37,8 @@ export const setupInitialUser = async (req, res) => {
     }
 
     const { name, email, password } = req.body;
-    if (!email || !password || password.length < 6) {
-      return apiError(res, 'Valid email and password (minimum 6 characters) are required.', 400);
+    if (!email || !password || password.length < 12) {
+      return apiError(res, 'Valid email and password (minimum 12 characters) are required.', 400);
     }
 
     const newUser = await User.create({
@@ -140,8 +140,8 @@ export const updatePassword = async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body;
 
-    if (!currentPassword || !newPassword || newPassword.length < 6) {
-      return apiError(res, 'Current password and new password (min 6 chars) required.', 400);
+    if (!currentPassword || !newPassword || newPassword.length < 12) {
+      return apiError(res, 'Enter your current password, and a new password of at least 12 characters.', 400);
     }
 
     const user = await User.findById(req.user._id).select('+password');

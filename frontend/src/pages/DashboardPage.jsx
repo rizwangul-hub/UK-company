@@ -26,7 +26,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
 } from 'lucide-react';
-import { formatGBP, formatUKDate, formatMonthLabel, getCurrentMonth } from '../utils/formatters.js';
+import { formatGBP, formatUKDate, formatValue, formatMonthLabel, getCurrentMonth } from '../utils/formatters.js';
 import { reportsAPI, complianceAPI, propertyChargesAPI, pnlAPI, getApiCache } from '../services/api.js';
 
 export function DashboardPage({
@@ -125,6 +125,7 @@ export function DashboardPage({
     };
   }, [selectedMonth, selectedCompany?.id]);
 
+  const change = pnlSummary?.comparison;
   const p = data?.portfolio || {};
   const m = data?.monthly || {};
   const recentTransactions = data?.recentTransactions || [];
@@ -269,10 +270,11 @@ export function DashboardPage({
                 </div>
               </div>
               <div className="font-display text-lg sm:text-xl font-bold text-white tracking-tight tabular-nums">
-                {formatGBP(p.totalPortfolioValue)}
+                {p.valuedCount ? formatGBP(p.totalPortfolioValue) : 'Not valued'}
               </div>
               <div className="text-[11px] text-slate-500 mt-1">
                 {p.totalProperties || 0} active {p.totalProperties === 1 ? 'property' : 'properties'} · {p.totalUnits || 0} {p.totalUnits === 1 ? 'unit' : 'units'}
+                {p.totalProperties > (p.valuedCount || 0) && ` · ${p.totalProperties - (p.valuedCount || 0)} without a real value`}
               </div>
             </div>
 
@@ -289,7 +291,7 @@ export function DashboardPage({
               </div>
               <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-1">
                 <span>Avg LTV:</span>
-                <span className="font-semibold text-slate-300">{p.averageLtv || 0}%</span>
+                <span className="font-semibold text-slate-300">{p.averageLtv == null ? 'needs property values' : `${p.averageLtv}%`}</span>
               </div>
             </div>
 
@@ -302,10 +304,10 @@ export function DashboardPage({
                 </div>
               </div>
               <div className="font-display text-lg sm:text-xl font-bold text-white tracking-tight tabular-nums">
-                {formatGBP(p.netEquity)}
+                {formatValue(p.netEquity)}
               </div>
               <div className="text-[11px] text-emerald-400/90 mt-1">
-                Asset value less mortgage debt
+                {p.netEquity == null ? 'Enter every property value to see this' : 'Asset value less mortgage debt'}
               </div>
             </div>
 
@@ -334,13 +336,13 @@ export function DashboardPage({
                   Monthly Cash Performance: {formatMonthLabel(selectedMonth)}
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Cash-inflows from rent vs operational expenses and mortgage servicing for {companyName}.
+                  The same figures as the monthly report for {companyName}, from the bank entries.
                 </p>
               </div>
               <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-xl bg-slate-950 border border-slate-800 text-xs">
                 <span className="text-slate-400">Collection Rate:</span>
                 <span className={`font-bold ${m.collectionRate >= 90 ? 'text-emerald-400' : 'text-amber-400'}`}>
-                  {m.collectionRate || 0}%
+                  {m.collectionRate == null ? 'No active leases' : `${m.collectionRate}%`}
                 </span>
               </div>
             </div>
@@ -357,7 +359,7 @@ export function DashboardPage({
                 <div className="metric-value min-w-0 whitespace-nowrap font-display text-sm sm:text-base font-bold mt-1.5 tracking-tight tabular-nums">
                   {formatGBP(m.expectedRent)}
                 </div>
-                <div className="metric-subtext min-w-0 break-words text-[10px] font-medium mt-1">Scheduled roll</div>
+                <div className="metric-subtext min-w-0 break-words text-[10px] font-medium mt-1">{m.leasedCount || 0} active {m.leasedCount === 1 ? 'lease' : 'leases'}</div>
               </div>
 
               {/* 2. Rent Collected */}
@@ -385,7 +387,7 @@ export function DashboardPage({
                 <div className="metric-value min-w-0 whitespace-nowrap font-display text-sm sm:text-base font-bold mt-1.5 tracking-tight tabular-nums">
                   {formatGBP(m.rentOutstanding)}
                 </div>
-                <div className="metric-subtext min-w-0 break-words text-[10px] font-medium mt-1">Uncollected rent</div>
+                <div className="metric-subtext min-w-0 break-words text-[10px] font-medium mt-1">Owed by tenants in total</div>
               </div>
 
               {/* 4. Operating Expenses */}
@@ -399,7 +401,7 @@ export function DashboardPage({
                 <div className="metric-value min-w-0 whitespace-nowrap font-display text-sm sm:text-base font-bold mt-1.5 tracking-tight tabular-nums">
                   {formatGBP(m.operatingExpenses)}
                 </div>
-                <div className="metric-subtext min-w-0 break-words text-[10px] font-medium mt-1">Repairs & fees</div>
+                <div className="metric-subtext min-w-0 break-words text-[10px] font-medium mt-1">Running costs only</div>
               </div>
 
               {/* 5. Mortgage Payments */}
@@ -434,10 +436,14 @@ export function DashboardPage({
                   {formatGBP(m.netCashFlow)}
                 </div>
                 <div className="metric-subtext min-w-0 break-words text-[10px] font-medium mt-1">
-                  Rent + Inflow − Exp − Mortgages
+                  In {formatGBP(m.moneyIn)} − out {formatGBP(m.moneyOut)}
                 </div>
               </div>
             </div>
+            <p className="text-xs text-slate-400">
+              Net cash flow counts all money in and out, so it also includes loans, property purchases and tax
+              {m.corporationTaxPaid ? ` (Corporation Tax ${formatGBP(m.corporationTaxPaid)})` : ''}.
+            </p>
           </div>
 
           {/* Executive Profit & Loss Performance Widget */}
@@ -457,7 +463,7 @@ export function DashboardPage({
                     </span>
                   </div>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Recognised income less allowable operating expenditure and mortgage finance interest.
+                    Income less running costs, mortgage interest and Corporation Tax.
                   </p>
                 </div>
               </div>
@@ -510,28 +516,28 @@ export function DashboardPage({
                   <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
                     Previous Month Comparison
                   </span>
-                  {pnlSummary?.comparison?.hasComparison && (
+                  {change && (
                     <span className={`inline-flex items-center gap-0.5 text-xs font-bold ${
-                      (pnlSummary.comparison.netChange || 0) >= 0 ? 'text-emerald-500' : 'text-rose-500'
+                      (change.netDelta || 0) >= 0 ? 'text-emerald-500' : 'text-rose-500'
                     }`}>
-                      {(pnlSummary.comparison.netChange || 0) >= 0 ? (
+                      {(change.netDelta || 0) >= 0 ? (
                         <ArrowUpRight className="w-3.5 h-3.5" />
                       ) : (
                         <ArrowDownRight className="w-3.5 h-3.5" />
                       )}
-                      {pnlSummary.comparison.netChangePercent != null ? `${pnlSummary.comparison.netChangePercent}%` : ''}
+                      {change.netDeltaPct ? `${change.netDeltaPct}%` : ''}
                     </span>
                   )}
                 </div>
                 <div className="text-2xl font-black text-slate-900 dark:text-white mt-2 tabular-nums">
-                  {pnlSummary?.comparison?.hasComparison
-                    ? `${(pnlSummary.comparison.netChange || 0) >= 0 ? '+' : ''}${formatGBP(pnlSummary.comparison.netChange)}`
-                    : 'Baseline Month'}
+                  {change
+                    ? `${(change.netDelta || 0) >= 0 ? '+' : ''}${formatGBP(change.netDelta)}`
+                    : '—'}
                 </div>
                 <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mt-2 pt-2 border-t border-slate-200/60 dark:border-slate-800">
                   <span>Prev Net Result:</span>
                   <span className="font-medium text-slate-700 dark:text-slate-300">
-                    {pnlSummary?.comparison?.hasComparison ? formatGBP(pnlSummary.comparison.prevNetResult) : '—'}
+                    {change ? formatGBP(change.previousNetProfit) : '—'}
                   </span>
                 </div>
               </div>
@@ -685,7 +691,7 @@ export function DashboardPage({
                 <div className="text-xl font-extrabold text-yellow-400 mt-1 tabular-nums">
                   {complianceData?.summary?.missingCount ?? '—'}
                 </div>
-                <span className="text-[10px] text-slate-500 mt-0.5">Statutory items</span>
+                <span className="text-[10px] text-slate-500 mt-0.5">Not uploaded yet</span>
               </div>
 
               <div className="p-3.5 rounded-xl bg-slate-950/60 border border-indigo-500/20 flex flex-col justify-between col-span-2 sm:col-span-1">
@@ -734,7 +740,7 @@ export function DashboardPage({
                             <>
                               <span className="mx-1.5">•</span>
                               <span className={alertItem.status === 'EXPIRED' ? 'text-rose-400 font-bold' : 'text-amber-400'}>
-                                Expiry: {formatUKDate(alertItem.expiryDate)} ({alertItem.daysUntilExpiry}d left)
+                                Expiry: {formatUKDate(alertItem.expiryDate)} ({alertItem.daysUntilExpiry < 0 ? `${-alertItem.daysUntilExpiry}d ago` : `${alertItem.daysUntilExpiry}d left`})
                               </span>
                             </>
                           )}
@@ -751,13 +757,34 @@ export function DashboardPage({
                   ))}
                 </div>
               </div>
-            ) : (
+            ) : !complianceData ? (
+              <p className="p-4 text-xs text-slate-400">The document records could not be loaded yet.</p>
+            ) : complianceData.summary.totalDocuments === 0 ? (
+              <p className="p-4 rounded-xl border border-amber-500/30 text-xs text-amber-400">
+                No records: no property document has been uploaded for {companyName}, so nothing can be checked.
+              </p>
+            ) : complianceData.withoutCertificates?.length > 0 ? null : (
               <div className="p-4 rounded-xl bg-emerald-950/20 border border-emerald-500/30 flex items-center gap-3 text-xs text-emerald-300">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                 <span>
-                  All gas safety, electrical condition, energy performance, insurance, and licensing records are fully up to date for {companyName}.
+                  Every uploaded document is in date for {companyName}.
                 </span>
               </div>
+            )}
+            {complianceData?.withoutCertificates?.length > 0 && (
+              <details className="rounded-xl border border-slate-800 p-3 text-xs text-slate-300">
+                <summary className="cursor-pointer font-semibold text-amber-400">
+                  {complianceData.withoutCertificates.length} properties or units have a safety certificate that is not uploaded
+                </summary>
+                <ul className="mt-2 max-h-64 space-y-1.5 overflow-y-auto">
+                  {complianceData.withoutCertificates.map((place) => (
+                    <li key={`${place.propertyId}-${place.name}`}>
+                      <span className="font-semibold">{place.name}:</span> {place.missing.join(', ')}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-slate-400">Some may not be needed, for example gas safety where there is no gas.</p>
+              </details>
             )}
           </div>
 
@@ -909,7 +936,7 @@ export function DashboardPage({
                     6-Month Historical Flow ({companyName})
                   </h3>
                 </div>
-                <span className="text-xs text-slate-400 font-medium">Income vs Costs</span>
+                <span className="text-xs text-slate-400 font-medium">All money in and out</span>
               </div>
 
               {monthlyTrends.length === 0 ? (
@@ -928,11 +955,11 @@ export function DashboardPage({
                       </div>
                       <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-400">
                         <div className="flex items-center justify-between bg-slate-900 px-2 py-1 rounded-lg">
-                          <span>Income:</span>
+                          <span>Money in:</span>
                           <span className="text-emerald-400 font-bold">{formatGBP(trend.income)}</span>
                         </div>
                         <div className="flex items-center justify-between bg-slate-900 px-2 py-1 rounded-lg">
-                          <span>Expenses:</span>
+                          <span>Money out:</span>
                           <span className="text-rose-400 font-bold">{formatGBP(trend.expenses)}</span>
                         </div>
                       </div>

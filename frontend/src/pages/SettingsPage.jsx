@@ -24,6 +24,7 @@ import {
   Building2,
   Check,
 } from 'lucide-react';
+import { ModalPortal } from '../components/ModalPortal.jsx';
 import { authAPI, ledgerAPI, complianceAPI } from '../services/api.js';
 import { formatUKDate } from '../utils/formatters.js';
 import AlertSystemControl from '../components/AlertSystemControl.jsx';
@@ -273,8 +274,8 @@ export function SettingsPage({ user }) {
     setSuccess('');
     setError('');
 
-    if (newPassword.length < 6) {
-      setError('New password must be at least 6 characters.');
+    if (newPassword.length < 12) {
+      setError('New password must be at least 12 characters.');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -368,7 +369,7 @@ export function SettingsPage({ user }) {
           </div>
 
           <div>
-            <label className="block text-slate-300 font-medium mb-1">New Password (min 6 characters)</label>
+            <label className="block text-slate-300 font-medium mb-1">New Password (min 12 characters)</label>
             <input
               type="password"
               required
@@ -1220,7 +1221,7 @@ export function SettingsPage({ user }) {
 
           <div className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1">
             <span className="font-semibold text-slate-200 block">HMRC Financial Year</span>
-            <p className="text-slate-400">6 April to 5 April statutory personal tax year with Section 24 mortgage relief.</p>
+            <p className="text-slate-400">6 April to 5 April. The accountant confirms each company's own accounting year.</p>
           </div>
 
           <div className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1">

@@ -33,6 +33,7 @@ import {
   mortgagesAPI,
   getApiCache,
 } from '../services/api.js';
+import { isRequestCanceled } from '../utils/requestErrors.js';
 import { formatGBP, formatUKDate } from '../utils/formatters.js';
 import pixxLogo from '../assets/logo.png';
 import { ModalPortal } from '../components/ModalPortal.jsx';
@@ -235,6 +236,12 @@ export function DataEntryPage({ selectedCompany }) {
 
   // Load All System Master Data
   const loadData = useCallback(async (force = false) => {
+    // A list that could not be read is named on the page, so it is never taken for an empty one.
+    const failed = [];
+    const orFailed = (name, request) => request.catch((err) => {
+      if (!isRequestCanceled(err)) failed.push(name);
+      return { data: {} };
+    });
     try {
       if ((!accounts.length && !cachedAccs?.data?.accounts?.length) || force) {
         setLoading(true);
@@ -243,13 +250,14 @@ export function DataEntryPage({ selectedCompany }) {
       const params = companyId && companyId !== 'all' ? { companyId } : {};
 
       const [accRes, propRes, catRes, mtgRes, rentRes, txRes] = await Promise.all([
-        accountsAPI.getAll(params).catch(() => ({ data: { accounts: [] } })),
-        propertiesAPI.getAll(params).catch(() => ({ data: { properties: [] } })),
-        ledgerAPI.getCategories().catch(() => ({ data: { categories: [] } })),
-        mortgagesAPI.getAll({ ...params, status: 'ACTIVE' }).catch(() => ({ data: { mortgages: [] } })),
-        rentAPI.getSchedules({ ...params, status: 'PENDING,PARTIAL,OVERDUE', minMonth: '2026-10' }).catch(() => ({ data: { schedules: [] } })),
-        ledgerAPI.getTransactions({ ...params, limit: 50 }).catch(() => ({ data: { transactions: [] } })),
+        orFailed('bank accounts', accountsAPI.getAll(params)),
+        orFailed('properties', propertiesAPI.getAll(params)),
+        orFailed('categories', ledgerAPI.getCategories()),
+        orFailed('mortgages', mortgagesAPI.getAll({ ...params, status: 'ACTIVE' })),
+        orFailed('rent bills', rentAPI.getSchedules({ ...params, status: 'PENDING,PARTIAL,OVERDUE', minMonth: '2026-10' })),
+        orFailed('recent transactions', ledgerAPI.getTransactions({ ...params, limit: 50 })),
       ]);
+      if (failed.length) setFeedback({ text: `Could not load: ${failed.join(', ')}. Please refresh the page and try again.`, type: 'error' });
 
       const accList = accRes?.data?.accounts || accRes?.accounts || [];
       const propList = propRes?.data?.properties || propRes?.properties || [];

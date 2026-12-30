@@ -391,6 +391,9 @@ export const composeMonthlyReport = ({
   const asAt = lastDay < now ? lastDay : now;
   const isCurrent = lastDay >= now;
   const bankNow = sum(accounts.map((a) => a.currentBalance));
+  // Rent is only expected where a lease is running.
+  const expectedRent = sum(rents.filter((r) => r.leased).map((r) => r.gross));
+  const outstandingRent = sum(rents.map((r) => r.owed));
   const checks = [
     { label: 'Balance sheet: net assets less capital and reserves', value: round2(sheet[netAssets].cells[3] - sheet[totalCapital].cells[3]), type: 'money' },
     { label: 'Rent receipts less rental income in the Profit and Loss', value: round2(sum(rentTable.map((r) => r.cells.at(-1))) - sum(rentValues)), type: 'money' },
@@ -461,6 +464,7 @@ export const composeMonthlyReport = ({
     periodLabel: oneMonth ? shortMonth(firstMonth) : `${shortMonth(firstMonth)} to ${shortMonth(lastMonth)}`,
     asAt: asAt.toISOString().slice(0, 10),
     totals: {
+      expectedRent, outstandingRent, leasedCount: rents.filter((r) => r.leased).length,
       income: figure(totalIncome), rent: sum(rentValues), expenses: figure(totalExpenses), interest: figure(interestLine),
       profitBeforeTax: figure(beforeTax), tax: figure(taxLine), profitAfterTax: figure(afterTax), cash: round2(openingCash + cashMovement),
     },

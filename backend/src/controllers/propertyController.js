@@ -8,6 +8,7 @@ import RentSchedule from '../models/RentSchedule.js';
 import { withRentReceived } from '../services/rentBillService.js';
 import Transaction from '../models/Transaction.js';
 import Appliance from '../models/Appliance.js';
+import { portfolioValue, propertyValue } from '../utils/valuation.js';
 import { apiSuccess, apiError } from '../utils/apiResponse.js';
 
 export const getProperties = async (req, res) => {
@@ -81,7 +82,8 @@ export const getProperties = async (req, res) => {
           : { status: prop.status || (occupiedUnits > 0 ? 'Occupied' : 'Available'), tenantName: prop.tenantName || '' }),
         activeMortgagesCount: propMortgages.length,
         totalMortgageDebt: totalDebt,
-        equity: Math.max(0, (prop.currentValuation || prop.purchasePrice || 0) - totalDebt),
+        valuation: propertyValue(prop),
+        equity: portfolioValue([prop], totalDebt).equity,
       };
     });
 
@@ -114,6 +116,7 @@ export const getProperties = async (req, res) => {
             notes: u.notes || prop.notes,
             tenure: prop.tenure,
             compliance: prop.compliance,
+            valuation: prop.valuation === null ? null : Math.round(prop.valuation / prop.units.length),
             purchasePrice: Math.round((prop.purchasePrice || 0) / prop.units.length),
             currentValuation: Math.round((prop.currentValuation || prop.purchasePrice || 0) / prop.units.length),
             totalMortgageDebt: Math.round((prop.totalMortgageDebt || 0) / prop.units.length),
@@ -131,7 +134,8 @@ export const getProperties = async (req, res) => {
       totalProperties: individualProperties.length,
       totalBuildings: enriched.length,
       totalContractualRent: individualProperties.reduce((sum, p) => sum + (p.contractualRent || 0), 0),
-      totalValuation: enriched.reduce((sum, p) => sum + (p.currentValuation || p.purchasePrice || 0), 0),
+      totalValuation: portfolioValue(enriched).total,
+      valuedCount: portfolioValue(enriched).valuedCount,
       totalMortgageDebt: enriched.reduce((sum, p) => sum + (p.totalMortgageDebt || 0), 0),
       occupiedCount: individualProperties.filter((p) => p.status === 'Occupied' || p.tenantName).length,
       availableCount: individualProperties.filter((p) => p.status !== 'Occupied' && !p.tenantName).length,
@@ -182,11 +186,12 @@ export const getPropertyById = async (req, res) => {
       const totalUnitsInBuilding = await Unit.countDocuments({ propertyId: property._id, isActive: true });
       const unitShare = totalUnitsInBuilding > 0 ? (1 / totalUnitsInBuilding) : 1;
 
-      const assetVal = Math.round((property.currentValuation || property.purchasePrice || 0) * unitShare);
+      const buildingValue = propertyValue(property);
+      const assetVal = buildingValue === null ? null : Math.round(buildingValue * unitShare);
       const unitDebt = Math.round(totalBuildingDebt * unitShare);
-      const equity = Math.max(0, assetVal - unitDebt);
-      const ltv = assetVal > 0 ? Number(((unitDebt / assetVal) * 100).toFixed(1)) : 0;
-      const grossYield = assetVal > 0 ? Number(((annualRent / assetVal) * 100).toFixed(2)) : 0;
+      const equity = assetVal === null ? null : assetVal - unitDebt;
+      const ltv = assetVal ? Number(((unitDebt / assetVal) * 100).toFixed(1)) : null;
+      const grossYield = assetVal ? Number(((annualRent / assetVal) * 100).toFixed(2)) : null;
       const isShop = targetUnit.unitType === 'RETAIL_SHOP' || targetUnit.unitName?.toLowerCase().includes('shop');
 
       return apiSuccess(res, {
@@ -212,6 +217,7 @@ export const getPropertyById = async (req, res) => {
         appliances,
         mortgages,
         totalMortgageDebt: unitDebt,
+        valuation: assetVal,
         equity,
         ltv,
         annualRent,
@@ -252,14 +258,15 @@ export const getPropertyById = async (req, res) => {
       .filter((m) => m.status === 'ACTIVE')
       .reduce((sum, m) => sum + (m.outstandingPrincipalBalance || 0), 0);
 
-    const assetVal = property.currentValuation || property.purchasePrice || 0;
-    const equity = Math.max(0, assetVal - totalDebt);
-    const ltv = assetVal > 0 ? Number(((totalDebt / assetVal) * 100).toFixed(1)) : 0;
+    const assetVal = propertyValue(property);
+    const { equity, ltv } = portfolioValue([property], totalDebt);
     const annualRent = (property.contractualRent || 0) * (property.rentFrequency === 'ANNUALLY' ? 1 : 12);
-    const grossYield = assetVal > 0 ? Number(((annualRent / assetVal) * 100).toFixed(2)) : 0;
+    const grossYield = assetVal ? Number(((annualRent / assetVal) * 100).toFixed(2)) : null;
 
     return apiSuccess(res, {
       ...property,
+      // The live lease decides, so this page and the property list say the same.
+      ...(tenancy && unitsRaw.length <= 1 && { status: 'Occupied', tenantName: tenancy.tenantId?.fullName || property.tenantName }),
       units,
       mortgages,
       tenancy,
@@ -267,6 +274,7 @@ export const getPropertyById = async (req, res) => {
       recentTransactions: recentTx,
       appliances: appliances || [],
       totalMortgageDebt: totalDebt,
+      valuation: assetVal,
       equity,
       ltv,
       annualRent,

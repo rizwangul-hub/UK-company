@@ -25,9 +25,9 @@ const runSetup = async () => {
         console.log('Setup aborted.');
         process.exit(0);
       }
-      const newPassword = await question('Enter new password (min 6 chars): ');
-      if (!newPassword || newPassword.length < 6) {
-        console.log('Error: Password must be at least 6 characters.');
+      const newPassword = await question('Enter new password (min 12 characters): ');
+      if (!newPassword || newPassword.length < 12) {
+        console.log('Error: Password must be at least 12 characters.');
         process.exit(1);
       }
       const user = await User.findOne();
@@ -44,9 +44,9 @@ const runSetup = async () => {
       process.exit(1);
     }
 
-    const password = await question('Enter Password (min 6 characters): ');
-    if (!password || password.length < 6) {
-      console.log('Error: Password must be at least 6 characters.');
+    const password = await question('Enter Password (min 12 characters): ');
+    if (!password || password.length < 12) {
+      console.log('Error: Password must be at least 12 characters.');
       process.exit(1);
     }
 

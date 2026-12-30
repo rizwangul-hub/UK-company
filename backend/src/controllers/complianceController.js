@@ -19,6 +19,7 @@ import {
   activateAlertSystem,
   deactivateAlertSystem,
 } from '../services/alertSystemService.js';
+import { findMissingCertificates } from '../services/certificateService.js';
 import ExcelJS from 'exceljs';
 import { plainLabel, writeReportWorkbook, configureReportSheet, renderReportPdf, styleReportBand, styleReportRows, styleStatusCell } from '../services/reportPresentation.js';
 import { formatGBP, formatUKDate, getCompanyLogoPath } from '../services/reportExportService.js';
@@ -780,6 +781,9 @@ export const getComplianceOverview = async (req, res) => {
       pendingCouncilApps,
       upcomingCouncilDeadlines,
       recentNotifications,
+      certificates,
+      activeProperties,
+      activeUnits,
     ] = await Promise.all([
       PropertyDocument.countDocuments({ companyId: req.companyId, isActive: true, isMissing: false }),
       PropertyDocument.find({
@@ -842,7 +846,18 @@ export const getComplianceOverview = async (req, res) => {
         .sort({ createdAt: -1 })
         .limit(20)
         .lean(),
+      PropertyDocument.find({ companyId: req.companyId, isActive: true, isMissing: false, category: 'SAFETY_COMPLIANCE' })
+        .select('propertyId unitId title subCategory').lean(),
+      Property.find({ companyId: req.companyId, isActive: true }).select('name compliance').lean(),
+      Unit.find({ companyId: req.companyId, isActive: { $ne: false } }).select('unitName propertyId').lean(),
     ]);
+    const withoutCertificates = findMissingCertificates({ properties: activeProperties, units: activeUnits, documents: certificates });
+    const notUploadedCount = withoutCertificates.reduce((sum, place) => sum + place.missing.length, 0);
+    const daysLeft = (date) => Math.ceil((new Date(date) - now) / 86400000);
+    const alertOf = (status) => (doc) => ({
+      _id: doc._id, title: doc.title, propertyId: doc.propertyId, expiryDate: doc.expiryDate, status,
+      isMissing: status === 'MISSING', daysUntilExpiry: doc.expiryDate ? daysLeft(doc.expiryDate) : null,
+    });
 
     const metrics = {
       totalDocuments,
@@ -856,6 +871,20 @@ export const getComplianceOverview = async (req, res) => {
 
     return apiSuccess(res, {
       metrics,
+      summary: {
+        totalDocuments,
+        activeValid: totalDocuments - expiredDocs.length,
+        expiringWithin45: expiringIn45Days.length,
+        expiredCount: expiredDocs.length,
+        missingCount: missingDocs.length + notUploadedCount,
+        councilDeadlinesCount: upcomingCouncilDeadlines.length,
+      },
+      criticalAlerts: [
+        ...expiredDocs.map(alertOf('EXPIRED')),
+        ...expiringIn45Days.map(alertOf('EXPIRING')),
+        ...missingDocs.map(alertOf('MISSING')),
+      ],
+      withoutCertificates,
       expiredDocs,
       expiringIn45Days,
       expiringIn60Days,

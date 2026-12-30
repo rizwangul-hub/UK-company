@@ -10,6 +10,7 @@ import Account from '../models/Account.js';
 import RentSchedule from '../models/RentSchedule.js';
 import { COMPANIES, getCompanyById, normalizeCompanyId } from '../config/companies.js';
 import { round2 } from './ledgerService.js';
+import { portfolioValue, propertyValue } from '../utils/valuation.js';
 import { buildLandlordStatementData } from './landlordStatementService.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -80,7 +81,6 @@ export async function getConsolidatedGroupOverviewData({ companyIds = null } = {
   // Aggregate metrics
   let totalProperties = 0;
   let totalMonthlyRent = 0;
-  let totalValuation = 0;
   let totalMortgageDebt = 0;
   let totalMonthlyDebtService = 0;
   let totalLiquidity = allAccounts.reduce((sum, a) => sum + (a.currentBalance || 0), 0);
@@ -92,14 +92,13 @@ export async function getConsolidatedGroupOverviewData({ companyIds = null } = {
 
     const propCount = compProps.length;
     const monthlyRent = compProps.reduce((sum, p) => sum + (p.contractualRent || 0), 0);
-    const valuation = compProps.reduce((sum, p) => sum + (p.currentValuation || p.purchasePrice || 0), 0);
     const mortgageDebt = compMorts.reduce((sum, m) => sum + (m.outstandingPrincipalBalance || 0), 0);
     const monthlyPayments = compMorts.reduce((sum, m) => sum + (m.expectedRepaymentAmount || 0), 0);
+    const value = portfolioValue(compProps, mortgageDebt);
     const liquidity = compAccounts.reduce((sum, a) => sum + (a.currentBalance || 0), 0);
 
     totalProperties += propCount;
     totalMonthlyRent += monthlyRent;
-    totalValuation += valuation;
     totalMortgageDebt += mortgageDebt;
     totalMonthlyDebtService += monthlyPayments;
 
@@ -114,17 +113,18 @@ export async function getConsolidatedGroupOverviewData({ companyIds = null } = {
       propertyCount: propCount,
       monthlyRentRoll: round2(monthlyRent),
       annualRentRoll: round2(monthlyRent * 12),
-      valuation: round2(valuation),
+      valuation: value.total,
+      valuedCount: value.valuedCount,
       mortgageCount: compMorts.length,
       mortgageDebt: round2(mortgageDebt),
       monthlyDebtService: round2(monthlyPayments),
       liquidity: round2(liquidity),
-      netEquity: round2(Math.max(0, valuation - mortgageDebt)),
+      netEquity: value.equity,
     };
   });
 
   const totalAnnualRent = totalMonthlyRent * 12;
-  const netEquity = Math.max(0, totalValuation - totalMortgageDebt);
+  const groupValue = portfolioValue(allProperties, totalMortgageDebt);
 
   return {
     groupTitle: 'PIXX TECHNOLOGIES UK - MASTER CONSOLIDATED PROPERTY PORTFOLIO',
@@ -133,10 +133,12 @@ export async function getConsolidatedGroupOverviewData({ companyIds = null } = {
       totalProperties,
       totalMonthlyRent: round2(totalMonthlyRent),
       totalAnnualRent: round2(totalAnnualRent),
-      totalValuation: round2(totalValuation),
+      totalValuation: groupValue.total,
+      valuedCount: groupValue.valuedCount,
+      totalMortgages: allMortgages.length,
       totalMortgageDebt: round2(totalMortgageDebt),
       totalMonthlyDebtService: round2(totalMonthlyDebtService),
-      netEquity: round2(netEquity),
+      netEquity: groupValue.equity,
       totalLiquidity: round2(totalLiquidity),
       totalCompanies: visibleCompanies.length,
     },
@@ -750,7 +752,7 @@ export async function generateConsolidatedGroupExcelReport({ companyIds = null, 
     row.getCell(8).alignment = { horizontal: 'right', vertical: 'middle' };
     row.getCell(8).font = { name: 'Calibri', size: 9.5 };
 
-    row.getCell(9).value = p.currentValuation || p.purchasePrice || 0;
+    row.getCell(9).value = propertyValue(p) ?? 'Not valued';
     row.getCell(9).numFmt = '£#,##0.00';
     row.getCell(9).alignment = { horizontal: 'right', vertical: 'middle' };
     row.getCell(9).font = { name: 'Calibri', size: 9.5 };
@@ -823,7 +825,7 @@ export async function generateConsolidatedGroupPdfReport({ companyId, companyIds
   const title = company ? 'Company portfolio report' : 'Group portfolio report';
   const details = [`As at ${formatUKDate(data.generatedAt)} | GBP`];
   const money = (label, width, tone = 'ink') => ({ label, width, align: 'right', tone: () => tone });
-  const metric = (label, value, tone) => ({ label, value: formatGBP(value), tone });
+  const metric = (label, value, tone) => ({ label, value: value === null ? 'Not valued' : formatGBP(value), tone });
   const sections = [];
   if (!company) {
     const { totals } = data;
@@ -836,7 +838,7 @@ export async function generateConsolidatedGroupPdfReport({ companyId, companyIds
         { label: 'Properties', value: totals.totalProperties, tone: 'blue' },
         metric('Monthly rent', totals.totalMonthlyRent, 'green'),
         metric('Annual rent', totals.totalAnnualRent, 'green'),
-        metric('Recorded valuation', totals.totalValuation, 'blue'),
+        metric('Recorded valuation', totals.valuedCount ? totals.totalValuation : null, 'blue'),
         metric('Mortgage debt', totals.totalMortgageDebt, 'red'),
         metric('Net equity', totals.netEquity, 'teal'),
       ],

@@ -114,7 +114,7 @@ export function LoginAppInstallSection() {
             <button
               type="button"
               onClick={handleInstallClick}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-600 active:scale-95 text-white rounded-xl text-xs font-bold shadow-lg shadow-indigo-600/30 transition cursor-pointer"
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-600 active:scale-95 !text-white rounded-xl text-xs font-bold shadow-lg shadow-indigo-600/30 transition cursor-pointer"
             >
               {deferredPrompt ? <Download className="w-3.5 h-3.5" /> : <Smartphone className="w-3.5 h-3.5" />}
               <span>Install App</span>
@@ -217,7 +217,7 @@ export function LoginAppInstallSection() {
                     <button
                       type="button"
                       onClick={handleInstallClick}
-                      className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white rounded-xl text-xs font-bold shadow-lg shadow-emerald-600/30 transition flex items-center justify-center gap-2 cursor-pointer mb-2"
+                      className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 active:scale-95 !text-white rounded-xl text-xs font-bold shadow-lg shadow-emerald-600/30 transition flex items-center justify-center gap-2 cursor-pointer mb-2"
                     >
                       <Download className="w-4 h-4" />
                       <span>One-Click Install on Android</span>

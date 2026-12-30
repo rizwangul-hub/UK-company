@@ -36,7 +36,7 @@ import {
   Store,
   ExternalLink,
 } from 'lucide-react';
-import { formatGBP, formatUKDate } from '../utils/formatters.js';
+import { formatGBP, formatUKDate, formatValue } from '../utils/formatters.js';
 import { propertiesAPI, getApiCache } from '../services/api.js';
 import PropertyAppliancesSection from '../components/PropertyAppliancesSection.jsx';
 import PropertyComplianceSection from '../components/PropertyComplianceSection.jsx';
@@ -532,8 +532,9 @@ export function PropertiesPage({ onSelectProperty, selectedCompany }) {
   // VIEW 1: FULL DEDICATED PROPERTY DASHBOARD
   // =========================================================================
   if (selectedProperty) {
-    const ltvVal = propDetail?.ltv || 0;
-    const grossYieldVal = propDetail?.grossYield || 0;
+    // Null until the property has a real value.
+    const ltvVal = propDetail?.ltv ?? null;
+    const grossYieldVal = propDetail?.grossYield ?? null;
     const annualRentVal = propDetail?.annualRent || ((propDetail?.contractualRent || 0) * (propDetail?.rentFrequency === 'ANNUALLY' ? 1 : 12));
     const gasStatus = getComplianceStatus(propDetail?.compliance?.gasSafetyExpiryDate);
     const eicrStatus = getComplianceStatus(propDetail?.compliance?.eicrExpiryDate);
@@ -695,7 +696,7 @@ export function PropertiesPage({ onSelectProperty, selectedCompany }) {
                   Current Valuation
                 </span>
                 <div className="text-xl sm:text-2xl font-extrabold text-white font-display tabular-nums mt-0.5">
-                  {formatGBP(propDetail?.currentValuation || propDetail?.purchasePrice || 0)}
+                  {formatValue(propDetail?.valuation)}
                 </div>
               </div>
             </div>
@@ -725,7 +726,7 @@ export function PropertiesPage({ onSelectProperty, selectedCompany }) {
               </div>
             </div>
             <div className="text-lg sm:text-xl font-extrabold text-white tabular-nums font-display">
-              {formatGBP(propDetail?.currentValuation || propDetail?.purchasePrice || 0)}
+              {formatValue(propDetail?.valuation)}
             </div>
             <div className="text-[11px] text-slate-400 mt-1">Appraisal basis</div>
           </div>
@@ -753,7 +754,7 @@ export function PropertiesPage({ onSelectProperty, selectedCompany }) {
               </div>
             </div>
             <div className="text-lg sm:text-xl font-extrabold text-emerald-400 tabular-nums font-display">
-              {formatGBP(propDetail?.equity || 0)}
+              {formatValue(propDetail?.equity)}
             </div>
             <div className="text-[11px] text-slate-400 mt-1">Asset Value − Debt</div>
           </div>
@@ -766,10 +767,10 @@ export function PropertiesPage({ onSelectProperty, selectedCompany }) {
               </div>
             </div>
             <div className="text-lg sm:text-xl font-extrabold text-indigo-300 tabular-nums font-display">
-              {ltvVal}%
+              {ltvVal === null ? 'Not valued' : `${ltvVal}%`}
             </div>
             <div className="text-[11px] text-slate-400 mt-1">
-              {ltvVal === 0 ? 'Unencumbered' : ltvVal < 60 ? 'Low Gearing' : ltvVal <= 75 ? 'Moderate' : 'High Gearing'}
+              {ltvVal === null ? 'Enter the real value to see this' : ltvVal === 0 ? (mortgagesList.length ? 'Mortgage balance not entered' : 'Unencumbered') : ltvVal < 60 ? 'Low Gearing' : ltvVal <= 75 ? 'Moderate' : 'High Gearing'}
             </div>
           </div>
 
@@ -781,7 +782,7 @@ export function PropertiesPage({ onSelectProperty, selectedCompany }) {
               </div>
             </div>
             <div className="text-lg sm:text-xl font-extrabold text-amber-300 tabular-nums font-display">
-              {grossYieldVal}%
+              {grossYieldVal === null ? 'Not valued' : `${grossYieldVal}%`}
             </div>
             <div className="text-[11px] text-slate-400 mt-1">Annual Rent / Value</div>
           </div>
@@ -1074,7 +1075,7 @@ export function PropertiesPage({ onSelectProperty, selectedCompany }) {
               <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800/60">
                 <span className="text-[10px] text-slate-500 uppercase font-semibold block">Current Valuation</span>
                 <span className="text-xs font-bold text-white mt-1 block tabular-nums">
-                  {formatGBP(propDetail?.currentValuation || propDetail?.purchasePrice || 0)}
+                  {formatValue(propDetail?.valuation)}
                 </span>
               </div>
             </div>
@@ -1480,9 +1481,11 @@ export function PropertiesPage({ onSelectProperty, selectedCompany }) {
             </div>
           </div>
           <div className="font-display text-xl sm:text-2xl lg:text-3xl font-extrabold text-white tracking-tight tabular-nums">
-            {formatGBP(summary?.totalValuation || properties.reduce((s, p) => s + (p.currentValuation || p.purchasePrice || 0), 0))}
+            {summary?.valuedCount ? formatGBP(summary.totalValuation) : 'Not valued'}
           </div>
-          <div className="text-[11px] text-slate-400 mt-1">Market asset base</div>
+          <div className="text-[11px] text-slate-400 mt-1">
+            {summary ? `${summary.valuedCount || 0} of ${summary.totalBuildings || 0} properties have a real value` : 'Market asset base'}
+          </div>
         </div>
 
         <div className="executive-card rounded-2xl p-4 sm:p-5 relative overflow-hidden">
@@ -1685,7 +1688,7 @@ export function PropertiesPage({ onSelectProperty, selectedCompany }) {
                           </span>
                         </div>
                       ) : (
-                        <span className="text-[11px] text-slate-500 italic">Vacant / Unlet</span>
+                        <span className="text-[11px] text-slate-500 italic">{prop.status === 'Occupied' ? 'No lease entered' : 'Vacant / Unlet'}</span>
                       )}
                     </div>
                   </div>
@@ -1866,13 +1869,13 @@ export function PropertiesPage({ onSelectProperty, selectedCompany }) {
                     <div>
                       <div className="text-[10px] text-slate-500 uppercase tracking-wider">Asset Value</div>
                       <div className="text-xs font-bold text-slate-200 mt-0.5 tabular-nums">
-                        {formatGBP(prop.currentValuation || prop.purchasePrice)}
+                        {formatValue(prop.valuation)}
                       </div>
                     </div>
                     <div>
                       <div className="text-[10px] text-slate-500 uppercase tracking-wider">Mortgage Debt</div>
                       <div className={`text-xs font-bold mt-0.5 tabular-nums ${prop.totalMortgageDebt > 0 ? 'text-rose-300' : 'text-slate-400'}`}>
-                        {prop.totalMortgageDebt > 0 ? formatGBP(prop.totalMortgageDebt) : 'Unencumbered'}
+                        {prop.totalMortgageDebt > 0 ? formatGBP(prop.totalMortgageDebt) : prop.activeMortgagesCount > 0 ? 'Balance not entered' : 'Unencumbered'}
                       </div>
                     </div>
                   </div>
@@ -2267,6 +2270,9 @@ export function PropertiesPage({ onSelectProperty, selectedCompany }) {
                       placeholder="280000"
                       className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-slate-100 focus:outline-none focus:border-indigo-500"
                     />
+                    {Number(formData.currentValuation) > 0 && Number(formData.currentValuation) < Number(formData.contractualRent || 0) * (formData.rentFrequency === 'ANNUALLY' ? 1 : 12) && (
+                      <p className="mt-1 text-[11px] font-semibold text-amber-500">This is less than one year of rent. Enter what the property is worth, not its rent.</p>
+                    )}
                   </div>
                 </div>
 

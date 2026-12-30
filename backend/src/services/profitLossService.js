@@ -28,6 +28,17 @@ const KNOWN_LOAN_IDENTIFIERS = [
 // Whole words only: "loan" must not match a tenant called Sloan.
 const LOAN_PATTERN = new RegExp(`\\b(${KNOWN_LOAN_IDENTIFIERS.join('|').replaceAll('loan', 'loans?')})\\b`, 'i');
 
+const isCorporationTax = (tx) =>
+  /corporation tax/i.test(`${tx.subHead || ''} | ${tx.categoryId?.name || ''}`)
+  && !/^income$/i.test(String(tx.head || '').trim()) && tx.categoryId?.type !== 'INCOME';
+
+/** The calendar month before, when the dates cover exactly one calendar month. */
+const monthBefore = (start, end) => {
+  const [y, m] = [start.getUTCFullYear(), start.getUTCMonth()];
+  const isWholeMonth = start.getUTCDate() === 1 && end.getTime() === Date.UTC(y, m + 1, 1) - 1;
+  return isWholeMonth ? [new Date(Date.UTC(y, m - 1, 1)), new Date(Date.UTC(y, m, 1) - 1)] : null;
+};
+
 /**
  * Classify any UK property financial transaction into its proper accounting category.
  *
@@ -35,6 +46,7 @@ const LOAN_PATTERN = new RegExp(`\\b(${KNOWN_LOAN_IDENTIFIERS.join('|').replaceA
  * - 'INCOME': Operating revenue (Rent collections, refunds, recharge recovery)
  * - 'OPERATING_EXPENSE': Revenue expense (Repairs, insurance, management, council tax, utilities)
  * - 'FINANCE_COST': Financing cost (Mortgage interest, loan interest, bank overdraft interest)
+ * - 'CORPORATION_TAX': Company tax paid, shown below profit before tax
  * - 'EXCLUDED_TRANSFER': Internal bank/cash account transfer (Balance sheet cash movement)
  * - 'EXCLUDED_LOAN': Loan drawdown or principal repayment (Balance sheet liability)
  * - 'EXCLUDED_CAPITAL': Property purchase, legal acquisition cost, structural capex (Balance sheet asset)
@@ -213,6 +225,7 @@ export function classifyTransaction(tx, mortgagePaymentMap = new Map()) {
   // 7. Finance Costs (Interest Expenses)
   if (
     headLower === 'interest expenses' ||
+    (tx.direction !== 'IN' && /^(mortgage |loan )?interest( expenses)?$/i.test(String(tx.subHead || '').trim())) ||
     tx.categoryId?.type === 'FINANCE_COST'
   ) {
     return {
@@ -222,6 +235,18 @@ export function classifyTransaction(tx, mortgagePaymentMap = new Map()) {
       isProfitLoss: true,
       reason: 'Finance cost / Property loan interest',
       pnlAmount: round2(tx.amount),
+    };
+  }
+
+  // Corporation Tax is paid out of profit. It is not a running cost, so it has its own line below profit.
+  if (isCorporationTax(tx)) {
+    return {
+      classification: 'CORPORATION_TAX',
+      subType: tx.subHead || 'CORPORATION_TAX',
+      isExcluded: false,
+      isProfitLoss: true,
+      reason: 'Corporation Tax, shown below profit before tax',
+      pnlAmount: round2(tx.direction === 'IN' ? -tx.amount : tx.amount),
     };
   }
 
@@ -390,6 +415,8 @@ export function parsePnLDateRange(datePreset = 'THIS_YEAR', startDate, endDate, 
         const durationMs = periodEnd.getTime() - periodStart.getTime();
         previousEnd = new Date(periodStart.getTime() - 1);
         previousStart = new Date(previousEnd.getTime() - durationMs);
+        // Months differ in length, so December is compared with 1 to 30 November, not with 31 days.
+        [previousStart, previousEnd] = monthBefore(periodStart, periodEnd) || [previousStart, previousEnd];
         previousLabel = `Preceding period (${previousStart.toISOString().slice(0, 10)} to ${previousEnd.toISOString().slice(0, 10)})`;
       }
       break;
@@ -530,12 +557,14 @@ export async function calculateProfitAndLoss({
   const incomeCategories = new Map();
   const operatingExpenseCategories = new Map();
   const financeCostCategories = new Map();
+  const corporationTaxCategories = new Map();
   const excludedItems = new Map();
   const unclassifiedList = [];
 
   let totalIncome = 0;
   let totalOperatingExpenses = 0;
   let totalFinanceCosts = 0;
+  let totalCorporationTax = 0;
   let totalExcluded = 0;
 
   // Monthly buckets for visual charts
@@ -553,6 +582,7 @@ export async function calculateProfitAndLoss({
       totalIncome: 0,
       operatingExpenses: 0,
       financeCosts: 0,
+      corporationTax: 0,
       totalExpenses: 0,
       netProfit: 0,
       isProfit: true,
@@ -571,6 +601,7 @@ export async function calculateProfitAndLoss({
     totalIncome: 0,
     operatingExpenses: 0,
     financeCosts: 0,
+    corporationTax: 0,
     totalExpenses: 0,
     netProfit: 0,
     isProfit: true,
@@ -579,7 +610,7 @@ export async function calculateProfitAndLoss({
   };
 
   // Helper to record monthly data
-  const recordMonthly = (date, inc, opex, fin) => {
+  const recordMonthly = (date, inc, opex, fin, tax = 0) => {
     if (!date) return;
     const d = new Date(date);
     const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
@@ -592,6 +623,7 @@ export async function calculateProfitAndLoss({
         income: 0,
         operatingExpenses: 0,
         financeCosts: 0,
+        corporationTax: 0,
         totalExpenses: 0,
         netProfit: 0,
         isProfit: true,
@@ -601,7 +633,8 @@ export async function calculateProfitAndLoss({
     b.income = round2(b.income + inc);
     b.operatingExpenses = round2(b.operatingExpenses + opex);
     b.financeCosts = round2(b.financeCosts + fin);
-    b.totalExpenses = round2(b.operatingExpenses + b.financeCosts);
+    b.corporationTax = round2(b.corporationTax + tax);
+    b.totalExpenses = round2(b.operatingExpenses + b.financeCosts + b.corporationTax);
     const net = round2(b.income - b.totalExpenses);
     b.netProfit = net;
     b.isProfit = net >= 0;
@@ -753,6 +786,22 @@ export async function calculateProfitAndLoss({
       propBucket.transactionCount += 1;
 
       recordMonthly(tx.transactionDate, 0, classification.operatingFeeAmount || 0, amount);
+    } else if (classification.classification === 'CORPORATION_TAX') {
+      totalCorporationTax = round2(totalCorporationTax + amount);
+      const catKey = tx.subHead || tx.categoryId?.name || 'Corporation Tax';
+      if (!corporationTaxCategories.has(catKey)) {
+        corporationTaxCategories.set(catKey, { category: catKey, head: tx.head || '', total: 0, count: 0, transactions: [] });
+      }
+      const c = corporationTaxCategories.get(catKey);
+      c.total = round2(c.total + amount);
+      c.count += 1;
+      c.transactions.push(rowDetail);
+
+      propBucket.corporationTax = round2(propBucket.corporationTax + amount);
+      propBucket.totalExpenses = round2(propBucket.totalExpenses + amount);
+      propBucket.transactionCount += 1;
+
+      recordMonthly(tx.transactionDate, 0, 0, 0, amount);
     } else if (classification.classification === 'NEEDS_REVIEW') {
       unclassifiedList.push(rowDetail);
     } else {
@@ -795,7 +844,8 @@ export async function calculateProfitAndLoss({
   companyUnallocated.profitMargin = companyUnallocated.totalIncome > 0 ? round2((unallocNet / companyUnallocated.totalIncome) * 100) : 0;
 
   // 5. Total Expenses & Net Profit Calculations
-  const totalExpenses = round2(totalOperatingExpenses + totalFinanceCosts);
+  const profitBeforeTax = round2(totalIncome - totalOperatingExpenses - totalFinanceCosts);
+  const totalExpenses = round2(totalOperatingExpenses + totalFinanceCosts + totalCorporationTax);
   const netResult = round2(totalIncome - totalExpenses);
   const isProfit = netResult >= 0;
   const netProfit = isProfit ? netResult : 0;
@@ -810,6 +860,7 @@ export async function calculateProfitAndLoss({
       let prevInc = 0;
       let prevOpex = 0;
       let prevFin = 0;
+      let prevTax = 0;
 
       prevTransactions.forEach((tx) => {
         const cls = classifyTransaction(tx, mortgagePaymentMap);
@@ -820,10 +871,12 @@ export async function calculateProfitAndLoss({
         } else if (cls.classification === 'FINANCE_COST') {
           prevFin = round2(prevFin + cls.pnlAmount);
           prevOpex = round2(prevOpex + (cls.operatingFeeAmount || 0));
+        } else if (cls.classification === 'CORPORATION_TAX') {
+          prevTax = round2(prevTax + cls.pnlAmount);
         }
       });
 
-      const prevExp = round2(prevOpex + prevFin);
+      const prevExp = round2(prevOpex + prevFin + prevTax);
       const prevNet = round2(prevInc - prevExp);
 
       const incomeDelta = round2(totalIncome - prevInc);
@@ -884,6 +937,8 @@ export async function calculateProfitAndLoss({
       totalIncome,
       operatingExpenses: totalOperatingExpenses,
       financeCosts: totalFinanceCosts,
+      profitBeforeTax,
+      corporationTax: totalCorporationTax,
       totalExpenses,
       netResult,
       netProfit,
@@ -900,6 +955,7 @@ export async function calculateProfitAndLoss({
       income: Array.from(incomeCategories.values()).sort((a, b) => b.total - a.total),
       operatingExpenses: Array.from(operatingExpenseCategories.values()).sort((a, b) => b.total - a.total),
       financeCosts: Array.from(financeCostCategories.values()).sort((a, b) => b.total - a.total),
+      corporationTax: Array.from(corporationTaxCategories.values()).sort((a, b) => b.total - a.total),
       excluded: Array.from(excludedItems.values()).sort((a, b) => b.total - a.total),
     },
     propertyProfitability: propertyProfitabilityList,

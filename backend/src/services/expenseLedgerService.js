@@ -8,6 +8,7 @@ import { configureReportSheet, friendlyText, gbpNumberFormat, renderReportPdf, s
 const GROUPS = [
   { key: 'operatingExpenses', name: 'Running costs', prefix: '' },
   { key: 'financeCosts', name: 'Mortgage and loan interest', prefix: 'Interest: ' },
+  { key: 'corporationTax', name: 'Corporation Tax', prefix: '' },
 ];
 
 const readDay = (value) => {
@@ -20,7 +21,7 @@ const readDay = (value) => {
 
 /** One ledger for each expense in the profit and loss, so the total here is the same as the total there. */
 export const composeExpenseLedgers = (pnl, { companyId, from, to }) => {
-  const ledgers = GROUPS.flatMap(({ key, name, prefix }) => pnl.breakdown[key].map((item) => {
+  const ledgers = GROUPS.flatMap(({ key, name, prefix }) => (pnl.breakdown[key] || []).map((item) => {
     let running = 0;
     return {
       id: `${key}:${item.category}`,
@@ -39,7 +40,7 @@ export const composeExpenseLedgers = (pnl, { companyId, from, to }) => {
   }));
   return {
     companyId, companyName: getCompanyById(companyId)?.legalName || companyId, from, to, ledgers,
-    groups: GROUPS.map(({ key, name }) => ({ name, total: key === 'financeCosts' ? pnl.summary.financeCosts : pnl.summary.operatingExpenses }))
+    groups: GROUPS.map(({ key, name }) => ({ name, total: pnl.summary[key] }))
       .filter((group) => ledgers.some((ledger) => ledger.group === group.name)),
     total: pnl.summary.totalExpenses,
     count: ledgers.reduce((sum, ledger) => sum + ledger.count, 0),

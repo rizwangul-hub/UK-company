@@ -56,7 +56,7 @@ export const COMPANIES = Object.freeze([
   {
     id: 'global-standard',
     slug: 'global-standard',
-    name: 'GLOBLE STANDARD',
+    name: 'GLOBAL STANDARD',
     legalName: 'Global Standard Properties Ltd',
     registrationNo: 'UK-11029485',
     jurisdiction: 'England & Wales',

@@ -28,9 +28,12 @@ import { formatGBP, formatUKDate } from '../utils/formatters.js';
 import { ModalPortal } from '../components/ModalPortal.jsx';
 import { TransactionAuditModal } from '../components/TransactionAuditModal.jsx';
 
+const PAGE_SIZE = 50;
+
 export function RecycleBinPage({ selectedCompany }) {
   const [loading, setLoading] = useState(true);
   const [transactions, setTransactions] = useState([]);
+  const [page, setPage] = useState(0);
   const [properties, setProperties] = useState([]);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -60,7 +63,7 @@ export function RecycleBinPage({ selectedCompany }) {
     setSelectedTransactionIds(new Set());
     try {
       const params = {};
-      if (typeFilter) params.type = typeFilter;
+      if (typeFilter) params.transactionType = typeFilter;
       if (propertyFilter) params.propertyId = propertyFilter;
       if (startDate) params.startDate = startDate;
       if (endDate) params.endDate = endDate;
@@ -73,6 +76,7 @@ export function RecycleBinPage({ selectedCompany }) {
 
       if (res?.success) {
         setTransactions(res.data.transactions || []);
+        setPage(0);
       } else {
         setErrorMsg(res?.message || 'Failed to load deleted transactions.');
       }
@@ -88,8 +92,13 @@ export function RecycleBinPage({ selectedCompany }) {
     }
   }, [typeFilter, propertyFilter, startDate, endDate, searchQuery, companySlug]);
 
-  const allTransactionsSelected = transactions.length > 0
-    && transactions.every((tx) => selectedTransactionIds.has(tx._id));
+  // Only the rows on this page are drawn and selected; the server deletes up to 100 at a time.
+  const pageCount = Math.max(1, Math.ceil(transactions.length / PAGE_SIZE));
+  const pageRows = transactions.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  const changePage = (next) => { setPage(next); setSelectedTransactionIds(new Set()); };
+
+  const allTransactionsSelected = pageRows.length > 0
+    && pageRows.every((tx) => selectedTransactionIds.has(tx._id));
 
   const toggleTransactionSelection = (transactionId) => {
     setSelectedTransactionIds((current) => {
@@ -102,9 +111,9 @@ export function RecycleBinPage({ selectedCompany }) {
 
   const toggleAllTransactionSelection = () => {
     setSelectedTransactionIds((current) => (
-      transactions.length > 0 && transactions.every((tx) => current.has(tx._id))
+      pageRows.length > 0 && pageRows.every((tx) => current.has(tx._id))
         ? new Set()
-        : new Set(transactions.map((tx) => tx._id))
+        : new Set(pageRows.map((tx) => tx._id))
     ));
   };
 
@@ -378,6 +387,26 @@ export function RecycleBinPage({ selectedCompany }) {
           </div>
         ) : (
           <div className="overflow-x-auto">
+            {pageCount > 1 && (
+              <div className="flex items-center justify-between gap-3 p-3 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                <span>
+                  {page * PAGE_SIZE + 1} to {Math.min((page + 1) * PAGE_SIZE, transactions.length)} of {transactions.length}
+                </span>
+                <div className="flex gap-2">
+                  {[['Previous', page - 1, page === 0], ['Next', page + 1, page >= pageCount - 1]].map(([label, next, disabled]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      onClick={() => changePage(next)}
+                      disabled={disabled}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer disabled:opacity-40 disabled:cursor-default"
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 uppercase font-black border-b border-slate-200 dark:border-slate-700 tracking-wider">
                 <tr>
@@ -403,7 +432,7 @@ export function RecycleBinPage({ selectedCompany }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-semibold text-slate-900 dark:text-slate-100">
-                {transactions.map((tx) => {
+                {pageRows.map((tx) => {
                   const isIncome = tx.direction === 'IN';
                   const isTransfer = tx.transactionType === 'TRANSFER';
                   const isMortgage = tx.transactionType === 'MORTGAGE_PAYMENT';

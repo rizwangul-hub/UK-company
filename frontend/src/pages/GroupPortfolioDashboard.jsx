@@ -180,7 +180,7 @@ export function GroupPortfolioDashboard({ user, onSelectCompany, onSwitchToSingl
           <button
             onClick={handleDownloadExcel}
             disabled={excelDownloading || loading}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md shadow-emerald-600/20 transition cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 !text-white font-bold text-xs shadow-md shadow-emerald-600/20 transition cursor-pointer disabled:opacity-50"
             title="Download single Excel file containing all 6 companies (like Rent Details for Software)"
           >
             {excelDownloading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileSpreadsheet className="w-3.5 h-3.5" />}
@@ -191,7 +191,7 @@ export function GroupPortfolioDashboard({ user, onSelectCompany, onSwitchToSingl
           <button
             onClick={handleDownloadPdf}
             disabled={pdfDownloading || loading}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-md shadow-indigo-600/20 transition cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 !text-white font-bold text-xs shadow-md shadow-indigo-600/20 transition cursor-pointer disabled:opacity-50"
             title="Download executive corporate PDF report with dedicated single-company reports for all 6 companies (matching Excel report)"
           >
             {pdfDownloading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
@@ -300,10 +300,10 @@ export function GroupPortfolioDashboard({ user, onSelectCompany, onSwitchToSingl
                   Asset Valuation
                 </div>
                 <div className="text-xl sm:text-2xl font-black text-blue-300">
-                  {formatGBP(data.totals?.totalValuation ?? 0)}
+                  {data.totals?.valuedCount ? formatGBP(data.totals.totalValuation) : 'Not valued'}
                 </div>
                 <div className="text-[10px] text-slate-400 mt-1">
-                  Acquisition / Book value
+                  {data.totals?.valuedCount || 0} of {data.totals?.totalProperties || 0} have a real value
                 </div>
               </div>
 
@@ -315,7 +315,7 @@ export function GroupPortfolioDashboard({ user, onSelectCompany, onSwitchToSingl
                   {formatGBP(data.totals?.totalMortgageDebt ?? 0)}
                 </div>
                 <div className="text-[10px] text-rose-400/80 mt-1">
-                  {data.totals?.totalMortgages ?? 27} Active Facilities
+                  {data.allMortgages?.length || 0} Active Facilities
                 </div>
               </div>
 
@@ -333,7 +333,7 @@ export function GroupPortfolioDashboard({ user, onSelectCompany, onSwitchToSingl
             </div>
 
             {/* Quick Export Banner */}
-            <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-emerald-950/40 via-slate-900 to-indigo-950/40 border border-emerald-500/25 flex flex-col md:flex-row items-center justify-between gap-4 shadow-lg">
+            <div className="p-4 sm:p-5 rounded-2xl bg-slate-900 border border-emerald-500/25 flex flex-col md:flex-row items-center justify-between gap-4 shadow-lg">
               <div className="flex items-center gap-3.5">
                 <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
                   <FileSpreadsheet className="w-5 h-5" />
@@ -351,7 +351,7 @@ export function GroupPortfolioDashboard({ user, onSelectCompany, onSwitchToSingl
                 <button
                   onClick={handleDownloadExcel}
                   disabled={excelDownloading}
-                  className="flex-1 md:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md transition cursor-pointer"
+                  className="flex-1 md:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 !text-white font-bold text-xs shadow-md transition cursor-pointer"
                 >
                   {excelDownloading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
                   <span>Download Master Excel (.xlsx)</span>
@@ -359,7 +359,7 @@ export function GroupPortfolioDashboard({ user, onSelectCompany, onSwitchToSingl
                 <button
                   onClick={handleDownloadPdf}
                   disabled={pdfDownloading}
-                  className="flex-1 md:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-md transition cursor-pointer"
+                  className="flex-1 md:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 !text-white font-bold text-xs shadow-md transition cursor-pointer"
                 >
                   {pdfDownloading ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
                   <span>Download Master PDF</span>
@@ -378,7 +378,7 @@ export function GroupPortfolioDashboard({ user, onSelectCompany, onSwitchToSingl
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  Company Matrix (6)
+                  Company Matrix ({data.companySummaries?.length || 0})
                 </button>
                 <button
                   onClick={() => setActiveTab('properties')}
@@ -388,7 +388,7 @@ export function GroupPortfolioDashboard({ user, onSelectCompany, onSwitchToSingl
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  Direct Properties (48)
+                  Direct Properties ({data.allProperties?.length || 0})
                 </button>
                 <button
                   onClick={() => setActiveTab('mortgages')}
@@ -398,7 +398,7 @@ export function GroupPortfolioDashboard({ user, onSelectCompany, onSwitchToSingl
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  Mortgage Register (27)
+                  Mortgage Register ({data.allMortgages?.length || 0})
                 </button>
               </div>
 
@@ -606,7 +606,7 @@ export function GroupPortfolioDashboard({ user, onSelectCompany, onSwitchToSingl
                             <td className="py-2.5 px-4 text-slate-200">{matchedProp?.name || matchedProp?.address?.line1 || 'Property Asset'}</td>
                             <td className="py-2.5 px-4 font-bold text-indigo-300">{m.lenderName}</td>
                             <td className="py-2.5 px-4 text-slate-400 font-mono text-[11px]">{m.accountReference}</td>
-                            <td className="py-2.5 px-4 text-center text-slate-300">{m.interestRate || 0}%</td>
+                            <td className="py-2.5 px-4 text-center text-slate-300">{m.interestRate ? `${m.interestRate}%` : 'Not entered'}</td>
                             <td className="py-2.5 px-4 text-right font-bold text-emerald-400">
                               {formatGBP(m.expectedRepaymentAmount || 0)}
                             </td>

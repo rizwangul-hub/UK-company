@@ -91,7 +91,7 @@ export const COMPANIES = [
   {
     id: 'global-standard',
     slug: 'global-standard',
-    name: 'GLOBLE STANDARD',
+    name: 'GLOBAL STANDARD',
     legalName: 'Global Standard Properties Ltd',
     tagline: 'Property Portfolio & Investment',
     route: '/company/global-standard',

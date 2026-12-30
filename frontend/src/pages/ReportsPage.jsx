@@ -13,7 +13,7 @@ import {
   RefreshCw,
   Printer,
 } from 'lucide-react';
-import { formatGBP } from '../utils/formatters.js';
+import { formatGBP, formatValue } from '../utils/formatters.js';
 import { reportsAPI, getApiCache, downloadCsvRows as downloadCsv } from '../services/api.js';
 import ReportExportModal from '../components/ReportExportModal.jsx';
 import MonthlyReports from '../components/MonthlyReports.jsx';
@@ -78,24 +78,25 @@ export function ReportsPage({ selectedCompany }) {
   const handleExportTaxScheduleCSV = () => {
     if (!taxData) return;
     const rows = [
-      [`${companyLegal.toUpperCase()} — UK HMRC SECTION 24 REPORT`, taxYear],
+      [`${companyLegal.toUpperCase()} — COMPANY TAX SUMMARY`, taxYear],
       ['Company Entity', companyName],
       ['UK Registration', selectedCompany?.registrationNo || 'N/A'],
       ['Jurisdiction', selectedCompany?.jurisdiction || 'England & Wales'],
       ['Generated At', new Date().toISOString()],
       [],
       ['Metric', 'Amount (GBP)'],
-      ['Gross Rental Income', Number(taxData.grossRentalIncome || 0).toFixed(2)],
-      ['Allowable Property Expenses', Number(taxData.allowableExpenses || 0).toFixed(2)],
-      ['Net Taxable Profit (Before Finance Costs)', Number(taxData.netTaxableProfitBeforeFinanceCosts || 0).toFixed(2)],
-      ['Mortgage Interest Finance Costs', Number(taxData.mortgageInterestFinanceCosts || 0).toFixed(2)],
-      ['Mortgage Principal Repaid (Capital Reduction)', Number(taxData.mortgagePrincipalRepaid || 0).toFixed(2)],
-      ['Qualifying Finance Costs for Relief', Number(taxData.qualifyingFinanceCosts || 0).toFixed(2)],
-      ['Section 24 Basic Rate Tax Reducer (20%)', Number(taxData.section24TaxCreditEstimated || 0).toFixed(2)],
-      ['Carried Forward Finance Costs', Number(taxData.carriedForwardFinanceCosts || 0).toFixed(2)],
+      ['Income', Number(taxData.grossRentalIncome || 0).toFixed(2)],
+      ['Less: running costs', Number(taxData.allowableExpenses || 0).toFixed(2)],
+      ['Less: mortgage interest', Number(taxData.mortgageInterestFinanceCosts || 0).toFixed(2)],
+      ['Profit before tax', Number(taxData.profitBeforeTax || 0).toFixed(2)],
+      ['Corporation Tax paid', Number(taxData.corporationTaxPaid || 0).toFixed(2)],
+      ['Costs marked as not allowable (not deducted above)', Number(taxData.disallowedExpenses || 0).toFixed(2)],
+      ['Mortgage loan repaid (not a cost)', Number(taxData.mortgagePrincipalRepaid || 0).toFixed(2)],
+      [],
+      ['Note', taxData.notes?.disclaimer || ''],
     ];
 
-    downloadCsv(rows, `${companySlug}_Tax_Schedule_S24_${taxYear}.csv`);
+    downloadCsv(rows, `${companySlug}_Company_Tax_Summary_${taxYear}.csv`);
   };
 
   // Export Yields & P&L CSV
@@ -124,14 +125,14 @@ export function ReportsPage({ selectedCompany }) {
     const rows = profitabilityData.map((p) => [
       p.name || '',
       p.postcode || '',
-      Number(p.valuation || 0).toFixed(2),
+      p.valuation === null ? 'Not valued' : Number(p.valuation || 0).toFixed(2),
       Number(p.totalMortgageDebt || 0).toFixed(2),
       Number(p.rentalIncome || 0).toFixed(2),
       Number(p.operatingExpenses || 0).toFixed(2),
       Number(p.netOperatingIncome || 0).toFixed(2),
       Number(p.mortgagePayments || 0).toFixed(2),
       Number(p.netCashFlow || 0).toFixed(2),
-      `${p.grossYield || 0}%`,
+      p.grossYield === null ? 'Not valued' : `${p.grossYield || 0}%`,
     ]);
 
     downloadCsv(
@@ -154,7 +155,7 @@ export function ReportsPage({ selectedCompany }) {
             </span>
           </div>
           <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-3xl">
-            HMRC Section 24 property finance reports, P&amp;L summaries, and individual property rental yields for {companyLegal}.
+            Monthly reports, expense ledgers, company tax summary and property yields for {companyLegal}.
           </p>
         </div>
 
@@ -253,7 +254,7 @@ export function ReportsPage({ selectedCompany }) {
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              UK Tax Schedule (S24)
+              Company Tax Summary
             </button>
             <button
               onClick={() => setActiveTab('profitability')}
@@ -272,7 +273,7 @@ export function ReportsPage({ selectedCompany }) {
       {activeTab === 'monthly' && <MonthlyReports selectedCompany={selectedCompany} />}
       {activeTab === 'expenses' && <ExpenseLedgers selectedCompany={selectedCompany} />}
 
-      {/* Tab 1: UK Tax Year Schedule (Section 24) */}
+      {/* Tab 1: Company tax summary */}
       {activeTab === 'tax' && (
         <div className="space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-2xl bg-slate-900 border border-slate-800 gap-3">
@@ -299,63 +300,31 @@ export function ReportsPage({ selectedCompany }) {
           {taxLoading ? (
             <div className="py-20 flex items-center justify-center text-slate-500 gap-2">
               <Loader2 className="w-5 h-5 animate-spin text-indigo-500" />
-              <span className="text-xs">Computing UK tax schedule...</span>
+              <span className="text-xs">Working out the tax summary...</span>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Income & Allowable Expenses */}
-              <div className="executive-card rounded-2xl p-5 sm:p-6 space-y-4">
-                <h3 className="text-sm font-bold text-white border-b border-slate-800 pb-3">
-                  Trading Position (Rental Business)
-                </h3>
-
-                <div className="space-y-3 text-xs">
-                  <div className="flex justify-between items-center py-2 border-b border-slate-800/60">
-                    <span className="text-slate-300 font-medium">Gross Rental Receipts</span>
-                    <span className="font-bold text-emerald-400">{formatGBP(taxData?.grossRentalIncome)}</span>
+            <div className="executive-card rounded-2xl p-5 sm:p-6 max-w-3xl">
+              <h3 className="text-base font-bold text-white border-b border-slate-800 pb-3">Profit for the period</h3>
+              <dl className="text-sm">
+                {[
+                  ['Income', taxData?.grossRentalIncome, 'text-emerald-400'],
+                  ['Less: running costs', taxData?.allowableExpenses, 'text-rose-400'],
+                  ['Less: mortgage interest', taxData?.mortgageInterestFinanceCosts, 'text-rose-400'],
+                  ['Profit before tax', taxData?.profitBeforeTax, 'text-white', true],
+                  ['Corporation Tax paid in this period', taxData?.corporationTaxPaid, 'text-slate-200'],
+                  ...(taxData?.disallowedExpenses ? [['Costs marked as not allowable (not deducted above)', taxData.disallowedExpenses, 'text-slate-200']] : []),
+                  ...(taxData?.mortgagePrincipalRepaid ? [['Mortgage loan repaid (not a cost)', taxData.mortgagePrincipalRepaid, 'text-slate-200']] : []),
+                ].map(([label, value, tone, strong]) => (
+                  <div key={label} className={`flex items-center justify-between gap-4 py-3 border-b border-slate-800/60 ${strong ? 'font-bold' : ''}`}>
+                    <dt className={strong ? 'text-white' : 'text-slate-300'}>{label}</dt>
+                    <dd className={`font-bold tabular-nums ${tone}`}>{formatGBP(value)}</dd>
                   </div>
-
-                  <div className="flex justify-between items-center py-2 border-b border-slate-800/60">
-                    <span className="text-slate-300 font-medium">Allowable Property Expenses</span>
-                    <span className="font-bold text-rose-400">- {formatGBP(taxData?.allowableExpenses)}</span>
-                  </div>
-
-                  <div className="flex justify-between items-center py-3 bg-slate-950/80 px-3 rounded-xl border border-slate-800">
-                    <span className="font-bold text-white">Net Taxable Profit (Before Finance Costs)</span>
-                    <span className="font-bold text-indigo-300">{formatGBP(taxData?.netTaxableProfitBeforeFinanceCosts)}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Section 24 Mortgage Finance Restriction */}
-              <div className="executive-card rounded-2xl p-5 sm:p-6 space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-                  <h3 className="text-sm font-bold text-white">Section 24 Finance Cost Relief</h3>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                    HMRC Rules
-                  </span>
-                </div>
-
-                <div className="space-y-3 text-xs">
-                  <div className="flex justify-between items-center py-2 border-b border-slate-800/60">
-                    <span className="text-slate-300 font-medium">Mortgage Interest Incurred</span>
-                    <span className="font-bold text-slate-200">{formatGBP(taxData?.mortgageInterestFinanceCosts)}</span>
-                  </div>
-
-                  <div className="flex justify-between items-center py-2 border-b border-slate-800/60">
-                    <div>
-                      <span className="text-slate-300 font-medium block">Basic Rate Tax Reducer (20%)</span>
-                      <span className="text-[10px] text-slate-500">Relief applied against tax liability</span>
-                    </div>
-                    <span className="font-bold text-emerald-400">{formatGBP(taxData?.section24TaxCreditEstimated)}</span>
-                  </div>
-
-                  <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800/80 text-[11px] text-slate-400">
-                    <div className="font-semibold text-slate-300 mb-1">Tax Note:</div>
-                    Under UK Section 24 legislation, mortgage interest is not deducted from turnover for personal buy-to-let landlords. Instead, relief is granted as a 20% basic rate tax reducer.
-                  </div>
-                </div>
-              </div>
+                ))}
+              </dl>
+              <p className="mt-4 text-xs text-slate-400">
+                A limited company deducts its mortgage interest from profit. The 20% limit (Section 24) is only for personal landlords.{' '}
+                {taxData?.notes?.disclaimer}
+              </p>
             </div>
           )}
         </div>
@@ -405,7 +374,7 @@ export function ReportsPage({ selectedCompany }) {
                       <td className="py-3.5 px-4 font-semibold text-white">
                         {p.name} <span className="text-[11px] text-slate-500">({p.postcode})</span>
                       </td>
-                      <td className="py-3.5 px-4 font-mono">{formatGBP(p.valuation)}</td>
+                      <td className="py-3.5 px-4 font-mono">{formatValue(p.valuation)}</td>
                       <td className="py-3.5 px-4 font-mono text-rose-300">{formatGBP(p.totalMortgageDebt)}</td>
                       <td className="py-3.5 px-4 font-mono text-emerald-400">{formatGBP(p.rentalIncome)}</td>
                       <td className="py-3.5 px-4 font-mono text-slate-400">{formatGBP(p.operatingExpenses)}</td>
@@ -413,7 +382,7 @@ export function ReportsPage({ selectedCompany }) {
                       <td className="py-3.5 px-4 font-mono text-rose-400">{formatGBP(p.mortgagePayments)}</td>
                       <td className="py-3.5 px-4 font-mono font-bold text-slate-100">{formatGBP(p.netCashFlow)}</td>
                       <td className="py-3.5 px-4 text-right font-bold text-emerald-400">
-                        {p.grossYield}%
+                        {p.grossYield === null ? 'Not valued' : `${p.grossYield}%`}
                       </td>
                     </tr>
                   ))}

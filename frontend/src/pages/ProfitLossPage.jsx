@@ -482,7 +482,7 @@ export function ProfitLossPage({ selectedCompany }) {
             {formatGBP(summary.operatingExpenses)}
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-semibold">
-            Repairs, tax &amp; overheads
+            Repairs &amp; overheads
           </div>
         </div>
 
@@ -538,7 +538,7 @@ export function ProfitLossPage({ selectedCompany }) {
             {summary.isProfit ? formatGBP(summary.netProfit) : `(${formatGBP(summary.netLoss)})`}
           </div>
           <div className="text-xs font-semibold mt-1 text-slate-500 dark:text-slate-400">
-            {summary.isProfit ? 'Profitable Performance' : 'Operational Deficit'}
+            {summary.corporationTax ? `After ${formatGBP(summary.corporationTax)} Corporation Tax` : summary.isProfit ? 'Profitable Performance' : 'Operational Deficit'}
           </div>
         </div>
 
@@ -813,10 +813,36 @@ export function ProfitLossPage({ selectedCompany }) {
                        (reportData?.breakdown?.financeCosts?.reduce((s, c) => s + c.count, 0) || 0)}
                     </td>
                     <td className="p-3.5 text-right tabular-nums font-black text-rose-700 dark:text-rose-400">
-                      {formatGBP(summary.totalExpenses)}
+                      {formatGBP((summary.operatingExpenses || 0) + (summary.financeCosts || 0))}
                     </td>
                     <td className="hidden sm:table-cell"></td>
                   </tr>
+                  {/* 4. CORPORATION TAX, paid out of profit */}
+                  {reportData?.breakdown?.corporationTax?.length > 0 && (
+                    <>
+                      <tr className="bg-slate-100 dark:bg-slate-800 font-black border-t-2 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white">
+                        <td className="p-3.5">Profit Before Tax</td>
+                        <td className="hidden sm:table-cell"></td>
+                        <td className="p-3.5 text-right tabular-nums font-black">{formatGBP(summary.profitBeforeTax)}</td>
+                        <td className="hidden sm:table-cell"></td>
+                      </tr>
+                      {reportData.breakdown.corporationTax.map((item) => (
+                        <tr
+                          key={item.category}
+                          onClick={() => setActiveDrilldown({ title: item.category, type: 'CORPORATION_TAX', transactions: item.transactions, total: item.total })}
+                          className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition cursor-pointer group"
+                          title="Click to view underlying transactions"
+                        >
+                          <td className="p-3 pl-6 font-medium text-slate-800 dark:text-slate-200">Less: {item.category}</td>
+                          <td className="hidden sm:table-cell p-3 text-center text-slate-500 tabular-nums">{item.count}</td>
+                          <td className="p-3 text-right tabular-nums font-semibold text-rose-700 dark:text-rose-400">{formatGBP(item.total)}</td>
+                          <td className="hidden sm:table-cell p-3 text-center">
+                            <span className="inline-flex items-center gap-1 text-xs font-bold group-hover:underline"><span>Inspect</span><ChevronRight size={12} /></span>
+                          </td>
+                        </tr>
+                      ))}
+                    </>
+                  )}
                 </tbody>
 
                 {/* NET PROFIT / NET LOSS BOTTOM LINE */}
@@ -828,7 +854,7 @@ export function ProfitLossPage({ selectedCompany }) {
                       <div className="flex items-center gap-2">
                         {summary.isProfit ? <TrendingUp size={20} className="shrink-0 !text-white" /> : <TrendingDown size={20} className="shrink-0 !text-white" />}
                         <span className="text-base !text-white">
-                          {summary.isProfit ? 'Net Operating Profit' : 'Net Operating Loss'}
+                          {summary.isProfit ? 'Net Profit' : 'Net Loss'}{summary.corporationTax ? ' After Tax' : ''}
                         </span>
                       </div>
                     </td>
@@ -1024,6 +1050,12 @@ export function ProfitLossPage({ selectedCompany }) {
                       <span className="text-slate-500">Mortgage Interest:</span>
                       <span className="font-semibold text-indigo-600 dark:text-indigo-400">{formatGBP(m.financeCosts)}</span>
                     </div>
+                    {m.corporationTax ? (
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Corporation Tax:</span>
+                        <span className="font-semibold text-rose-600 dark:text-rose-400">{formatGBP(m.corporationTax)}</span>
+                      </div>
+                    ) : null}
                     <div className="flex justify-between pt-1 border-t border-slate-200 dark:border-slate-700">
                       <span className="font-bold text-slate-700 dark:text-slate-300">Net Profit / Loss:</span>
                       <span className={`font-black ${m.isProfit ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>

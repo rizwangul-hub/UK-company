@@ -116,7 +116,7 @@ export function PropertyChargesSection({ propertyId, propertyName, companyId, on
         }, { forceRefresh }),
         propertyChargesAPI.getPropertyConfigs(propertyId, { forceRefresh }),
         propertyChargesAPI.getPayees({ forceRefresh }),
-        accountsAPI.getAll({ forceRefresh }).catch(() => ({ data: { accounts: [] } })),
+        accountsAPI.getAll({ forceRefresh }),
       ]);
 
       if (ledgerRes?.success && ledgerRes.data) {

@@ -675,7 +675,7 @@ test('PHASE 4 AUDIT (1/13): All 6 registered companies have verified routes, met
     { id: 'sk-hamilton', name: 'SK HAMILTON', reg: 'UK-07421893', legal: 'SK Hamilton Holdings Ltd' },
     { id: 'homewards', name: 'HOMEWARDS', reg: 'UK-06839201', legal: 'Homewards Properties Ltd' },
     { id: 'mile-end-road', name: 'MILE END ROAD LTD', reg: 'UK-10293847', legal: 'Mile End Road Ltd' },
-    { id: 'global-standard', name: 'GLOBLE STANDARD', reg: 'UK-11029485', legal: 'Global Standard Properties Ltd' },
+    { id: 'global-standard', name: 'GLOBAL STANDARD', reg: 'UK-11029485', legal: 'Global Standard Properties Ltd' },
   ];
 
   assert.equal(COMPANIES.length, 6);

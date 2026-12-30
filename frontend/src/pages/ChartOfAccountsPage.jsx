@@ -1286,7 +1286,7 @@ export function ChartOfAccountsPage({ selectedCompany }) {
                 Mortgage Facilities &amp; Finance Heads ({mortgages.length + financeCostCategories.length})
               </h3>
               <p className="text-xs text-slate-500 font-medium">
-                Long-term secured debt liabilities, interest rates and Section 24 finance cost heads
+                Long-term secured debt liabilities, interest rates and finance cost heads
               </p>
             </div>
             <button

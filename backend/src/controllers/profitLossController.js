@@ -99,6 +99,7 @@ export const getProfitLossSummary = async (req, res) => {
         label: currentReport.periodLabel,
         totalIncome: currentReport.summary.totalIncome,
         operatingExpenses: currentReport.summary.operatingExpenses,
+        corporationTax: currentReport.summary.corporationTax,
         financeCosts: currentReport.summary.financeCosts,
         totalExpenses: currentReport.summary.totalExpenses,
         netResult: currentReport.summary.netResult,
@@ -216,7 +217,9 @@ export const exportProfitLossCsv = async (req, res) => {
       ['Total Operating Revenue (£)', reportNumber(reportData.summary.totalIncome)],
       ['Operating Expenses (£)', reportNumber(reportData.summary.operatingExpenses)],
       ['Finance Costs (Mortgage Interest) (£)', reportNumber(reportData.summary.financeCosts)],
-      ['Total Expenses (£)', reportNumber(reportData.summary.totalExpenses)],
+      ['Profit Before Tax (£)', reportNumber(reportData.summary.profitBeforeTax)],
+      ['Corporation Tax Paid (£)', reportNumber(reportData.summary.corporationTax)],
+      ['Total Expenses Including Tax (£)', reportNumber(reportData.summary.totalExpenses)],
       ['Net Profit / Loss (£)', reportNumber(reportData.summary.netResult)],
       ['Net Profit Margin (%)', `${reportNumber(reportData.summary.netProfitMargin)}%`],
       [],
@@ -333,12 +336,17 @@ export const exportProfitLossExcel = async (req, res) => {
     addBlock('Income', breakdown.income, 'Total income', summary.totalIncome);
     addBlock('Running costs', breakdown.operatingExpenses, 'Total running costs', summary.operatingExpenses);
     addBlock('Mortgage interest (by property)', breakdown.financeCosts, 'Total mortgage interest', summary.financeCosts);
+    if (breakdown.corporationTax.length) addBlock('Corporation Tax', breakdown.corporationTax, 'Total Corporation Tax paid', summary.corporationTax);
 
     const resultHeader = sheet1.addRow(['Result', null, 'Amount (£)']);
     styleReportBand(sheet1, resultHeader.number, 'header');
     const resultStart = resultHeader.number + 1;
     sheet1.addRow(['Total income', null, summary.totalIncome]);
-    sheet1.addRow(['Less: running costs and mortgage interest', null, summary.totalExpenses]);
+    sheet1.addRow(['Less: running costs and mortgage interest', null, round2(summary.operatingExpenses + summary.financeCosts)]);
+    if (summary.corporationTax) {
+      sheet1.addRow(['Profit before tax', null, summary.profitBeforeTax]);
+      sheet1.addRow(['Less: Corporation Tax paid', null, summary.corporationTax]);
+    }
     const netRow = sheet1.addRow([summary.isProfit ? 'Net profit' : 'Net loss', null, summary.netResult]);
     const marginRow = sheet1.addRow(['Profit margin', null, (summary.netProfitMargin || 0) / 100]);
     styleReportRows(sheet1, resultStart, marginRow.number, { currencyColumns: [3] });
@@ -352,7 +360,7 @@ export const exportProfitLossExcel = async (req, res) => {
     const sheet2 = addSheet('Property Profitability', 'Profit by Property', [40, 13, 16, 18, 18, 19, 22, 17, 22, 12]);
     sheet2.addRow([
       'Property', 'Postcode', 'Rent (£)', 'Other income (£)', 'Total income (£)', 'Running costs (£)',
-      'Mortgage interest (£)', 'Total costs (£)', 'Net profit / loss (£)', 'Margin',
+      'Mortgage interest (£)', 'Total costs with tax (£)', 'Net profit / loss (£)', 'Margin',
     ]);
     const properties = [
       ...reportData.propertyProfitability,
@@ -383,7 +391,7 @@ export const exportProfitLossExcel = async (req, res) => {
     // Sheet 3: each month
     const sheet3 = addSheet('Monthly Trend', 'Month by Month', [18, 18, 20, 23, 18, 23, 14, 20]);
     sheet3.addRow([
-      'Month', 'Income (£)', 'Running costs (£)', 'Mortgage interest (£)', 'Total costs (£)', 'Net profit / loss (£)', 'Result', 'Total so far (£)',
+      'Month', 'Income (£)', 'Running costs (£)', 'Mortgage interest (£)', 'Total costs with tax (£)', 'Net profit / loss (£)', 'Result', 'Total so far (£)',
     ]);
     for (const m of reportData.monthlyTrend) {
       sheet3.addRow([
@@ -460,6 +468,7 @@ export const exportProfitLossPdf = async (req, res) => {
           { label: 'Income', value: formatGBP(summary.totalIncome), tone: 'green' },
           { label: 'Running costs', value: formatGBP(summary.operatingExpenses), tone: 'red' },
           { label: 'Mortgage interest', value: formatGBP(summary.financeCosts), tone: 'amber' },
+          ...(summary.corporationTax ? [{ label: 'Corporation Tax', value: formatGBP(summary.corporationTax), tone: 'amber' }] : []),
           { label: summary.isProfit ? 'Net profit' : 'Net loss', value: formatGBP(summary.netResult), tone: summary.isProfit ? 'teal' : 'red' },
           { label: 'Profit margin', value: `${reportNumber(summary.netProfitMargin, 1)}%`, tone: 'blue' },
         ],
@@ -467,8 +476,9 @@ export const exportProfitLossPdf = async (req, res) => {
           categoryTable('Income', 'Category', breakdown.income, summary.totalIncome, 'green', 'No income in this period.'),
           categoryTable('Running costs', 'Category', breakdown.operatingExpenses, summary.operatingExpenses, 'red', 'No running costs in this period.'),
           categoryTable('Mortgage interest', 'Property', breakdown.financeCosts, summary.financeCosts, 'red', 'No mortgage interest in this period.'),
+          ...(breakdown.corporationTax.length ? [categoryTable('Corporation Tax (paid out of profit)', 'Category', breakdown.corporationTax, summary.corporationTax, 'red', '')] : []),
           {
-            heading: 'Profit by property',
+            heading: summary.corporationTax ? 'Profit by property (after Corporation Tax)' : 'Profit by property',
             columns: [
               { label: 'Property', width: 230 }, money('Rent'), money('Other income'), money('Running costs'),
               money('Mortgage interest', 98), { ...money('Net profit / loss', 98), tone: profitTone }, money('Margin', 56),
@@ -481,7 +491,7 @@ export const exportProfitLossPdf = async (req, res) => {
             empty: 'No property activity in this period.',
           },
           {
-            heading: 'Month by month',
+            heading: summary.corporationTax ? 'Month by month (after Corporation Tax)' : 'Month by month',
             columns: [
               { label: 'Month', width: 150 }, money('Income'), money('Running costs'), money('Mortgage interest', 98),
               { ...money('Net profit / loss', 98), tone: profitTone }, money('Total so far', 98),

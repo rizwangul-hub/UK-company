@@ -114,7 +114,7 @@ export function SingleVoucherPrintModal({ voucher, selectedCompany, onClose, onE
                       {displayReg}14 Belgrave Square, London SW1X 8PZ &bull; United Kingdom
                     </p>
                     <p className="text-[11px] font-medium text-slate-500">
-                      Property Asset Accounting &bull; HMRC Section 24 Compliant
+                      Property Asset Accounting
                     </p>
                   </div>
                 </div>

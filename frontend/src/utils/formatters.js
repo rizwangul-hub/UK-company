@@ -20,6 +20,9 @@ export const formatGBP = (val, showZeroAsDash = false) => {
   return isNeg ? `(${formatted})` : formatted;
 };
 
+/** A property value. The server sends null when no real value has been entered. */
+export const formatValue = (value) => (value === null || value === undefined ? 'Not valued' : formatGBP(value));
+
 export const formatUKDate = (dateVal) => {
   if (!dateVal) return '-';
   const d = new Date(dateVal);

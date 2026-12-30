@@ -18,6 +18,7 @@ import TenantDocument from '../../models/TenantDocument.js';
 import EmailNotificationConfig from '../../models/EmailNotificationConfig.js';
 import AIAuditLog from '../../models/AIAuditLog.js';
 import { getCompanyById } from '../../config/companies.js';
+import { propertyValue } from '../../utils/valuation.js';
 import {
   getAuthorizedCompanies,
   assertCompanyAuthorized,
@@ -868,7 +869,7 @@ export const createToolExecutor = ({ user, activeCompanyId, conversationId }) =>
         const scope = resolveScope(args.companyId);
         const [props, accounts, mortgages] = await Promise.all([
           Property.find({ companyId: { $in: scope.companyIds }, isActive: true })
-            .select('currentValuation purchasePrice')
+            .select('currentValuation purchasePrice contractualRent rentFrequency')
             .lean(),
           Account.find({ companyId: { $in: scope.companyIds }, isActive: true })
             .select('currentBalance')
@@ -877,7 +878,7 @@ export const createToolExecutor = ({ user, activeCompanyId, conversationId }) =>
             .select('outstandingPrincipalBalance')
             .lean(),
         ]);
-        const propPence = props.reduce((s, p) => s + toPence(p.currentValuation || p.purchasePrice), 0);
+        const propPence = props.reduce((s, p) => s + toPence(propertyValue(p) || 0), 0);
         const cashPence = accounts.reduce((s, a) => s + toPence(a.currentBalance), 0);
         const debtPence = mortgages.reduce((s, m) => s + toPence(m.outstandingPrincipalBalance), 0);
         return metaEnvelope(
@@ -886,6 +887,7 @@ export const createToolExecutor = ({ user, activeCompanyId, conversationId }) =>
           props.length + accounts.length + mortgages.length,
           {
             propertyAssetsGBP: fromPence(propPence),
+            propertiesWithoutAValue: props.filter((p) => propertyValue(p) === null).length,
             cashAndBankGBP: fromPence(cashPence),
             totalAssetsGBP: fromPence(propPence + cashPence),
             mortgageLiabilitiesGBP: fromPence(debtPence),

@@ -48,16 +48,20 @@ const normalizeParams = (params) => {
 };
 
 /**
+ * The company of this page. The address comes first: the saved choice is shared by every open tab,
+ * so another tab could change it and this page would then read and save under the wrong company.
+ */
+const currentCompany = () => {
+  if (typeof window === 'undefined') return null;
+  const [, area, slug] = window.location.pathname.split('/');
+  return (area === 'company' && slug) || localStorage.getItem('selected_company');
+};
+
+/**
  * Generate a unique, deterministic cache key based on URL, company scope, and query parameters.
  */
 const getCacheKey = (url, config = {}) => {
-  let companyId = config.headers?.['x-company-id'];
-  if (!companyId && typeof window !== 'undefined') {
-    companyId = localStorage.getItem('selected_company');
-    if (!companyId && window.location.pathname.startsWith('/company/')) {
-      companyId = window.location.pathname.replace(/^\/company\//, '').split('/')[0];
-    }
-  }
+  const companyId = config.headers?.['x-company-id'] || currentCompany();
   const paramsKey = normalizeParams(config.params);
   return `${url}::${companyId || 'global'}::${paramsKey}`;
 };
@@ -128,11 +132,7 @@ api.interceptors.request.use((config) => {
     config.headers.Authorization = `Bearer ${token}`;
   }
 
-  // Derive company ID from localStorage or from active window location path
-  let companyId = localStorage.getItem('selected_company');
-  if (!companyId && typeof window !== 'undefined' && window.location.pathname.startsWith('/company/')) {
-    companyId = window.location.pathname.replace(/^\/company\//, '').split('/')[0];
-  }
+  const companyId = currentCompany();
 
   // If the request is for consolidated all-companies reports, skip single-company header
   if (config.url && config.url.includes('/consolidated/')) {
