@@ -15,6 +15,13 @@
 # Always check for a new version of the page, so a deploy is seen at once.
 # Files in /assets have a new name in every build, so they may be kept.
 <IfModule mod_headers.c>
+  # Browsers remember for a year to use only the encrypted address.
+  Header always set Strict-Transport-Security "max-age=31536000"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "camera=(), geolocation=(), payment=(), usb=()"
+  # What the pages may load. A new outside service must be added here, or the browser will block it.
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://res.cloudinary.com https://uk-api.leabridgecycles.co.uk; connect-src 'self' https://uk-api.leabridgecycles.co.uk; object-src 'self' blob:; frame-src 'self' blob:; base-uri 'self'; form-action 'self'; frame-ancestors 'self' https://pixxtech.com https://*.pixxtech.com https://pixxtech.vercel.app"
   <FilesMatch "(\.html|^sw\.js)$">
     Header set Cache-Control "no-cache"
   </FilesMatch>

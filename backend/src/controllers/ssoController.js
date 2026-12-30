@@ -20,7 +20,8 @@ setInterval(() => {
 }, 60000).unref();
 
 const getSSOSecret = () => {
-  return process.env.SSO_SECRET || process.env.CENTRAL_PORTAL_SECRET || process.env.JWT_SECRET || 'pixxtech_central_portal_sso_secret_2026';
+  // Never a secret written in the code: anyone who can read the code could then sign in.
+  return process.env.SSO_SECRET || process.env.CENTRAL_PORTAL_SECRET || getJwtSecret();
 };
 
 const generateToken = (userId) => {

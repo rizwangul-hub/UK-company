@@ -40,20 +40,20 @@ const configuredOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173,htt
   .split(',')
   .map((o) => o.trim().replace(/\/+$/, ''));
 
+// The whole host name is compared, so an address such as pixxtech.com.example.net is refused.
+const isAllowedOrigin = (origin) => {
+  if (configuredOrigins.includes('*') || configuredOrigins.includes(origin)) return true;
+  const host = URL.canParse(origin) ? new URL(origin).hostname : '';
+  return ['localhost', '127.0.0.1'].includes(host)
+    || ['vercel.app', 'leabridgecycles.co.uk', 'pixxtech.com'].some((site) => host === site || host.endsWith(`.${site}`));
+};
+
 // 1. Direct Preflight & Header Middleware
 app.use((req, res, next) => {
   const origin = req.headers.origin;
   if (origin) {
     const cleanOrigin = origin.replace(/\/+$/, '');
-    if (
-      cleanOrigin.endsWith('.vercel.app') ||
-      cleanOrigin.includes('localhost') ||
-      cleanOrigin.includes('127.0.0.1') ||
-      cleanOrigin.includes('leabridgecycles.co.uk') ||
-      cleanOrigin.includes('pixxtech.com') ||
-      configuredOrigins.includes('*') ||
-      configuredOrigins.includes(cleanOrigin)
-    ) {
+    if (isAllowedOrigin(cleanOrigin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
@@ -77,15 +77,7 @@ app.use(
         return callback(null, true);
       }
       const cleanOrigin = origin.replace(/\/+$/, '');
-      if (
-        configuredOrigins.includes('*') ||
-        configuredOrigins.includes(cleanOrigin) ||
-        cleanOrigin.endsWith('.vercel.app') ||
-        cleanOrigin.includes('localhost') ||
-        cleanOrigin.includes('127.0.0.1') ||
-        cleanOrigin.includes('leabridgecycles.co.uk') ||
-        cleanOrigin.includes('pixxtech.com')
-      ) {
+      if (isAllowedOrigin(cleanOrigin)) {
         return callback(null, true);
       }
       return callback(null, false);

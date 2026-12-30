@@ -1,3 +1,4 @@
+import { clearLoginTries, countLoginTry } from '../services/loginLimitService.js';
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 import { getJwtSecret, JWT_EXPIRES_IN } from '../config/jwt.js';
@@ -83,7 +84,20 @@ export const login = async (req, res) => {
       return apiError(res, 'Email and password are required.', 400);
     }
 
-    const user = await User.findOne({ email: email.trim().toLowerCase() }).select('+password');
+    if (typeof email !== 'string' || typeof password !== 'string') {
+      return apiError(res, 'Email and password are required.', 400);
+    }
+    const loginEmail = email.trim().toLowerCase();
+    // The last address is the one our own web server added; the ones before it can be made up by the caller.
+    const ip = String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket?.remoteAddress || '';
+    const waitMinutes = await countLoginTry(loginEmail, ip);
+    if (waitMinutes) {
+      console.warn('[Sign-in] Too many failed sign-ins; refused for', waitMinutes, 'minutes.');
+      res.setHeader('Retry-After', String(waitMinutes * 60));
+      return apiError(res, `Too many failed sign-ins. Please try again in ${waitMinutes} ${waitMinutes === 1 ? 'minute' : 'minutes'}.`, 429);
+    }
+
+    const user = await User.findOne({ email: loginEmail }).select('+password');
 
     if (!user) {
       return apiError(res, 'Invalid credentials.', 401);
@@ -98,6 +112,7 @@ export const login = async (req, res) => {
       return apiError(res, 'Invalid credentials.', 401);
     }
 
+    await clearLoginTries(loginEmail, ip);
     user.lastLoginAt = new Date();
     await user.save();
 
