@@ -47,7 +47,7 @@ const clean = (name) => String(name || '').replace(/^★\s*/, '');
 const rentText = (rent) => (rent ? `£${Number(rent).toLocaleString('en-GB', { minimumFractionDigits: rent % 1 ? 2 : 0, maximumFractionDigits: 2 })} a month` : '');
 const joined = (...parts) => parts.filter(Boolean).join(' · ');
 
-/** Everything that can be chosen for a ledger, as { key, id, name, detail }. A head also says which kind it is. */
+/** Everything that can be chosen for a ledger, as { key, id, name, detail }. A head also says which kind it is, and a unit its building (parent). */
 export const ledgerOptions = (type, lists = {}, typeOfProperty = () => '') => {
   if (type === 'HEAD') {
     return [
@@ -64,19 +64,19 @@ export const ledgerOptions = (type, lists = {}, typeOfProperty = () => '') => {
       if (units.length === 1) return [option(units[0].id, property.name, joined(units[0].type, rentText(units[0].targetRent)))];
       return [
         option(property.id, property.name, `Whole building · ${units.length} units`),
-        ...units.map((unit) => option(unit.id, unit.name, joined(unit.type, rentText(unit.targetRent), `in ${property.name}`))),
+        ...units.map((unit) => ({ ...option(unit.id, unit.name, joined(unit.type, rentText(unit.targetRent))), parent: property.name })),
       ];
     });
   }
   return (lists[LIST_OF[type]] || []).map((item) => ({ key: String(item.id), id: String(item.id), name: clean(item.name), detail: item.subtext || '' }));
 };
 
-/** Options that contain every word typed, in the name or the detail. */
+/** Options that contain every word typed, in the name, the detail or the building. */
 export const searchOptions = (options, text) => {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return options;
   return options.filter((option) => {
-    const found = `${option.name} ${option.detail}`.toLowerCase();
+    const found = `${option.name} ${option.detail} ${option.parent || ''}`.toLowerCase();
     return words.every((word) => found.includes(word));
   });
 };

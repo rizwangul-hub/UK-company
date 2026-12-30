@@ -19,14 +19,14 @@ const QUICK = [
 ];
 
 function LedgerTable({ ledger }) {
-  const cell = '!px-3 !py-2 !text-[13px]';
+  const cell = '!px-3 !py-2';
   return (
     <div className="overflow-x-auto border-t border-slate-200 dark:border-slate-700" tabIndex={0} role="region" aria-label={ledger.name}>
-      <table className="w-full text-slate-800 dark:text-slate-200">
-        <thead className="border-b-2 border-slate-300 dark:border-slate-600 text-slate-900 dark:text-white">
+      <table className="ledger-table w-full text-slate-800 dark:text-slate-200">
+        <thead>
           <tr>
             {['Date', 'Voucher', 'Details', 'Property', 'Paid from', 'Amount', 'Running total'].map((label, i) => (
-              <th key={label} scope="col" className={`${cell} font-bold whitespace-nowrap ${i > 4 ? 'text-right' : 'text-left'}`}>{label}</th>
+              <th key={label} scope="col" className={`${cell} whitespace-nowrap ${i > 4 ? 'text-right' : 'text-left'}`}>{label}</th>
             ))}
           </tr>
         </thead>

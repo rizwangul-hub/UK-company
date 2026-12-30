@@ -86,6 +86,13 @@ html.light .workspace-content .executive-card { box-shadow: 0 2px 5px #18384904 
 .workspace-content td, .workspace-content th { padding-top: 13px; padding-bottom: 13px; }
 .workspace-content .report-table { font-size: 15px; line-height: 1.5; }
 .workspace-content .report-table th { font-size: 12.5px; letter-spacing: .2px; }
+/* Ledger tables: a clear heading band in the colour of the site, and text that is easy to read. */
+.workspace-content .ledger-table { font-size: 14px; line-height: 1.5; }
+.workspace-content .ledger-table.is-wide { font-size: 13px; }
+.workspace-content .ledger-table.is-wide :is(td, th) { padding-left: 7px; padding-right: 7px; }
+.workspace-content .ledger-table th { font-size: 14px; font-weight: 700; letter-spacing: 0; text-transform: none; background: #d3ebe7; color: #0d3b38 !important; border-bottom: 2px solid #087f73; }
+.workspace-content .ledger-table.is-wide th { font-size: 13px; }
+html.dark .workspace-content .ledger-table th { background: #17434a; color: #e8f6f4 !important; border-bottom-color: #2fa798; }
 html.light .workspace-content tbody tr:where(:not(.no-hover)):hover { background: #f1f8f7; }
 .workspace-content input, .workspace-content select, .workspace-content textarea { font-size: 12px; }
 .workspace-content button { transition: background-color .15s, border-color .15s; }

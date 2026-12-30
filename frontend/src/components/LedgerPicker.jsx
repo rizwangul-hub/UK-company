@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Search, X } from 'lucide-react';
+import { ChevronDown, Search } from 'lucide-react';
 import { LEDGER_GROUPS, searchOptions } from '../utils/ledgerOptions.js';
 
 const Dot = ({ on }) => (
@@ -42,82 +42,108 @@ export function LedgerMenu({ value, onChange }) {
   );
 }
 
-/** Shows what is chosen. When open, a search box with the full list under it. */
-export function LedgerPicker({ label, noun, options, selectedKey, loading, open, onOpenChange, onPick }) {
+/** A dropdown with a search box at the top of its list. */
+export function LedgerPicker({ label, noun, options, selectedKey, loading, onPick }) {
+  const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
+  const [active, setActive] = useState(0); // the line the arrow keys are on
   const boxRef = useRef(null);
-  const searchRef = useRef(null);
+  const buttonRef = useRef(null);
+  const listRef = useRef(null);
   const shown = searchOptions(options, text);
   const chosen = options.find((option) => option.key === selectedKey);
-  const close = () => { setText(''); onOpenChange(false); };
-  const pick = (option) => { onPick(option); close(); };
 
-  // Bring the list into view. On a phone the search box is not focused, as the keyboard would cover the list.
+  const show = () => {
+    setText('');
+    setActive(Math.max(0, options.findIndex((option) => option.key === selectedKey)));
+    setOpen(true);
+  };
+  const pick = (option) => {
+    setOpen(false);
+    buttonRef.current?.focus();
+    onPick(option);
+  };
+
   useEffect(() => {
-    if (!open) return;
-    boxRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    if (window.matchMedia('(pointer: fine)').matches) searchRef.current?.focus({ preventScroll: true });
+    if (!open) return undefined;
+    const closeOutside = (e) => { if (!boxRef.current?.contains(e.target)) setOpen(false); };
+    document.addEventListener('pointerdown', closeOutside);
+    return () => document.removeEventListener('pointerdown', closeOutside);
   }, [open]);
 
+  useEffect(() => {
+    if (open) listRef.current?.children[active]?.scrollIntoView({ block: 'nearest' });
+  }, [open, active]);
+
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') {
+      setOpen(false);
+      buttonRef.current?.focus();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActive(Math.min(shown.length - 1, Math.max(0, active + (e.key === 'ArrowDown' ? 1 : -1))));
+    } else if (e.key === 'Enter') {
+      e.preventDefault(); // the search box sits inside the filter form
+      if (shown[active]) pick(shown[active]);
+    } else if (e.key === 'Tab') setOpen(false);
+  };
+
   return (
-    <div ref={boxRef} className="text-sm scroll-mt-24">
-      <span className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">{label}</span>
+    <div ref={boxRef} className="relative">
+      <span className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">{label}</span>
       <button
+        ref={buttonRef}
         type="button"
+        aria-haspopup="listbox"
         aria-expanded={open}
-        onClick={() => (open ? close() : onOpenChange(true))}
-        className="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-left cursor-pointer"
+        aria-label={`${label}: ${chosen?.name || 'not chosen'}`}
+        onClick={() => (open ? setOpen(false) : show())}
+        className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-left text-slate-900 dark:text-white cursor-pointer"
       >
-        <span className="min-w-0">
-          <strong className="text-slate-900 dark:text-white">{chosen?.name || (loading ? 'Loading...' : `Choose a ${noun}`)}</strong>
-          {chosen?.detail && <span className="ml-2 text-xs text-slate-600 dark:text-slate-400">{chosen.detail}</span>}
+        <span className="truncate">
+          <strong>{chosen?.name || (loading ? 'Loading...' : `Choose a ${noun}`)}</strong>
+          {chosen?.detail && <span className="text-slate-600 dark:text-slate-400"> ({chosen.detail})</span>}
         </span>
-        <ChevronDown size={16} className={`shrink-0 text-slate-500 ${open ? 'rotate-180' : ''}`} />
+        <ChevronDown size={14} className="shrink-0" />
       </button>
 
       {open && (
-        <div className="mt-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-3">
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1">
-              <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-              <input
-                type="text"
-                ref={searchRef}
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') close();
-                  if (e.key === 'Enter' && text.trim() && shown.length) pick(shown[0]);
-                }}
-                placeholder={`Search for a ${noun}`}
-                aria-label={`Search for a ${noun}`}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 !pl-9 pr-3 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-            </div>
-            <button type="button" onClick={close} aria-label="Close the list" className="rounded-lg p-2.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
-              <X size={16} />
-            </button>
+        <div className="absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-xl">
+          <div className="relative border-b border-slate-200 dark:border-slate-700 p-2">
+            <Search size={14} className="pointer-events-none absolute left-4.5 top-1/2 -translate-y-1/2 text-slate-500" />
+            <input
+              type="text"
+              autoFocus
+              role="combobox"
+              aria-expanded="true"
+              aria-controls="ledger-options"
+              aria-activedescendant={shown[active] ? `ledger-option-${active}` : undefined}
+              value={text}
+              onChange={(e) => { setText(e.target.value); setActive(0); }}
+              onKeyDown={onKeyDown}
+              placeholder={`Search for a ${noun}`}
+              aria-label={`Search for a ${noun}`}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 !pl-8 pr-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:border-teal-700 dark:focus:border-teal-400"
+            />
           </div>
-          <p role="status" className="px-1 pt-2 text-xs text-slate-600 dark:text-slate-400">
-            {loading && !options.length ? 'Loading...' : text.trim() ? `${shown.length} of ${options.length} found` : `${options.length} in the list`}
-          </p>
-          <ul className="mt-2 grid max-h-96 grid-cols-1 gap-1 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
-            {shown.map((option) => (
-              <li key={option.key}>
-                <button
-                  type="button"
-                  aria-current={option.key === selectedKey ? 'true' : undefined}
-                  onClick={() => pick(option)}
-                  className={`h-full w-full rounded-lg px-3 py-2 text-left cursor-pointer ${option.key === selectedKey
-                    ? 'bg-indigo-50 dark:bg-indigo-950/50'
-                    : 'hover:bg-slate-100 dark:hover:bg-slate-800'}`}
-                >
-                  <span className="block font-semibold text-slate-900 dark:text-white">{option.name}</span>
-                  {option.detail && <span className="block text-xs text-slate-600 dark:text-slate-400">{option.detail}</span>}
-                </button>
+          <ul ref={listRef} id="ledger-options" role="listbox" aria-label={label} className="max-h-72 overflow-y-auto py-1 text-[13px]">
+            {shown.map((option, i) => (
+              <li
+                key={option.key}
+                id={`ledger-option-${i}`}
+                role="option"
+                aria-selected={option.key === selectedKey}
+                onClick={() => pick(option)}
+                onPointerMove={() => { if (i !== active) setActive(i); }}
+                title={option.parent ? `${option.name}, in ${option.parent}` : undefined}
+                className={`truncate py-1.5 pr-3 cursor-pointer text-slate-900 dark:text-white ${option.parent && !text.trim() ? 'pl-8' : 'pl-3.5'} ${option.key === selectedKey ? 'font-bold' : 'font-medium'} ${i === active ? 'bg-teal-100 dark:bg-teal-900' : ''}`}
+              >
+                {option.name}
+                {option.detail && <span className="font-normal text-slate-600 dark:text-slate-300"> ({option.detail})</span>}
               </li>
             ))}
           </ul>
+          {!shown.length && <p role="status" className="px-3.5 pb-3 pt-1 text-[13px] text-slate-600 dark:text-slate-300">{loading ? 'Loading...' : 'Nothing found.'}</p>}
         </div>
       )}
     </div>

@@ -84,7 +84,7 @@ function AccountStatement({ statement, summary, entries, onOpen }) {
   const from = formatUKDate(statement.from);
   const to = formatUKDate(statement.to);
   const startDay = formatUKDate(new Date(new Date(statement.from).getTime() - 86400000));
-  const cell = '!px-2 !py-2 !text-xs';
+  const cell = '!px-2.5 !py-2.5';
   const Line = ({ label, value }) => (
     <div className="flex justify-between gap-6 max-w-md">
       <span>{label}</span>
@@ -109,8 +109,8 @@ function AccountStatement({ statement, summary, entries, onOpen }) {
         <Line label={`Total Amount Due at ${to}:`} value={formatGBP(summary.openingBalance + summary.totalDebit)} />
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full text-xs text-left">
-          <thead className="border-b-2 border-slate-300 dark:border-slate-600 text-slate-900 dark:text-white font-bold">
+        <table className="ledger-table w-full text-left">
+          <thead>
             <tr>
               {['Date', 'Reference', 'Description', 'Payee'].map((h) => <th key={h} className={cell}>{h}</th>)}
               {['Debit', 'Credit', 'Balance'].map((h) => <th key={h} className={`${cell} text-right`}>{h}</th>)}
@@ -167,7 +167,6 @@ export function LedgerPage({ selectedCompany }) {
   });
 
   const [selectedEntityId, setSelectedEntityId] = useState('');
-  const [pickerOpen, setPickerOpen] = useState(false);
   const [datePreset, setDatePreset] = useState('ALL');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -605,8 +604,6 @@ export function LedgerPage({ selectedCompany }) {
 
   const chooseLedger = (type) => {
     setLedgerType(type);
-    // The heads summary is already a full list, so only the other ledgers open theirs straight away.
-    setPickerOpen(type !== 'HEAD' && Boolean(ledgerTypeOf(type)?.pick));
     if (type === 'HEAD') {
       setHeadViewMode('SUMMARY');
       setDrilldownHead(null);
@@ -719,20 +716,20 @@ export function LedgerPage({ selectedCompany }) {
 
       {/* Filter & Selector Bar */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-4">
-        {picking && (
-          <LedgerPicker
-            key={ledgerType}
-            label={picking.label}
-            noun={picking.pick}
-            options={pickerOptions}
-            selectedKey={selectedKey}
-            loading={loadingEntities}
-            open={pickerOpen}
-            onOpenChange={setPickerOpen}
-            onPick={pickEntity}
-          />
-        )}
-        <form onSubmit={handleSearchSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+        <form onSubmit={handleSearchSubmit} className={`grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs ${picking ? 'lg:grid-cols-4' : ''}`}>
+          {picking && (
+            <div className="sm:col-span-2 min-w-0">
+              <LedgerPicker
+                key={ledgerType}
+                label={picking.label}
+                noun={picking.pick}
+                options={pickerOptions}
+                selectedKey={selectedKey}
+                loading={loadingEntities}
+                onPick={pickEntity}
+              />
+            </div>
+          )}
           {/* Date Period Selector */}
           <div>
             <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
@@ -822,36 +819,36 @@ export function LedgerPage({ selectedCompany }) {
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               {/* Total Receipts */}
               <div className="executive-card rounded-2xl p-4 sm:p-5 relative overflow-hidden">
-                <div className="flex items-center justify-between text-slate-400 mb-2">
-                  <span className="text-xs font-medium uppercase tracking-wider flex items-center gap-1">
+                <div className="flex items-center justify-between text-slate-700 dark:text-slate-300 mb-2">
+                  <span className="text-sm font-semibold flex items-center gap-1">
                     Total Receipts (In)
                   </span>
                   <div className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-400">
                     <ArrowDownLeft size={15} />
                   </div>
                 </div>
-                <div className="font-display text-xl sm:text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 tracking-tight tabular-nums">
+                <div className="font-display text-xl sm:text-2xl font-extrabold text-emerald-700 dark:text-emerald-400 tracking-tight tabular-nums">
                   {formatGBP(headSummaryData.grandTotalReceipts || 0)}
                 </div>
-                <div className="text-[11px] text-slate-400 mt-1 font-medium">
+                <div className="text-xs text-slate-600 dark:text-slate-400 mt-1 font-medium">
                   Income &amp; Credit Collections
                 </div>
               </div>
 
               {/* Total Payments */}
               <div className="executive-card rounded-2xl p-4 sm:p-5 relative overflow-hidden">
-                <div className="flex items-center justify-between text-slate-400 mb-2">
-                  <span className="text-xs font-medium uppercase tracking-wider flex items-center gap-1">
+                <div className="flex items-center justify-between text-slate-700 dark:text-slate-300 mb-2">
+                  <span className="text-sm font-semibold flex items-center gap-1">
                     Total Payments (Out)
                   </span>
                   <div className="p-1.5 rounded-lg bg-rose-500/10 text-rose-400">
                     <ArrowUpRight size={15} />
                   </div>
                 </div>
-                <div className="font-display text-xl sm:text-2xl font-extrabold text-rose-600 dark:text-rose-400 tracking-tight tabular-nums">
+                <div className="font-display text-xl sm:text-2xl font-extrabold text-rose-700 dark:text-rose-400 tracking-tight tabular-nums">
                   {formatGBP(headSummaryData.grandTotalPayments || 0)}
                 </div>
-                <div className="text-[11px] text-slate-400 mt-1 font-medium">
+                <div className="text-xs text-slate-600 dark:text-slate-400 mt-1 font-medium">
                   Expenses &amp; Loan Disbursements
                 </div>
               </div>
@@ -859,7 +856,7 @@ export function LedgerPage({ selectedCompany }) {
               {/* Net Position */}
               <div className="executive-card rounded-2xl p-4 sm:p-5 relative overflow-hidden border-indigo-500/40">
                 <div className="flex items-center justify-between text-indigo-400 mb-2">
-                  <span className="text-xs font-medium uppercase tracking-wider">Net Position</span>
+                  <span className="text-sm font-semibold">Net Position</span>
                   <div className="p-1.5 rounded-lg bg-indigo-500/20 text-indigo-300">
                     <Sparkles size={15} />
                   </div>
@@ -867,21 +864,21 @@ export function LedgerPage({ selectedCompany }) {
                 <div
                   className={`font-display text-xl sm:text-2xl font-extrabold tracking-tight tabular-nums ${
                     (headSummaryData.netLiquidity || 0) >= 0
-                      ? 'text-emerald-600 dark:text-emerald-400'
-                      : 'text-rose-600 dark:text-rose-400'
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-rose-700 dark:text-rose-400'
                   }`}
                 >
                   {formatGBP(headSummaryData.netLiquidity || 0)}
                 </div>
-                <div className="text-[11px] text-indigo-400/80 mt-1 font-medium">
+                <div className="text-xs text-indigo-400/80 mt-1 font-medium">
                   Receipts minus Payments
                 </div>
               </div>
 
               {/* Total Entries */}
               <div className="executive-card rounded-2xl p-4 sm:p-5 relative overflow-hidden">
-                <div className="flex items-center justify-between text-slate-400 mb-2">
-                  <span className="text-xs font-medium uppercase tracking-wider">Total Transactions</span>
+                <div className="flex items-center justify-between text-slate-700 dark:text-slate-300 mb-2">
+                  <span className="text-sm font-semibold">Total Transactions</span>
                   <div className="p-1.5 rounded-lg bg-slate-500/10 text-slate-400">
                     <BookOpen size={15} />
                   </div>
@@ -889,7 +886,7 @@ export function LedgerPage({ selectedCompany }) {
                 <div className="font-display text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight tabular-nums">
                   {headSummaryData.grandTotalCount || 0}
                 </div>
-                <div className="text-[11px] text-slate-400 mt-1 font-medium">
+                <div className="text-xs text-slate-600 dark:text-slate-400 mt-1 font-medium">
                   Across {(headSummaryData.heads || []).length} Nominal Heads
                 </div>
               </div>
@@ -904,7 +901,7 @@ export function LedgerPage({ selectedCompany }) {
                   <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
                     Bank Reconciliation Summary — Heads &amp; Sub Heads
                   </h3>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                  <span className="px-2 py-0.5 rounded text-xs font-black uppercase tracking-wider bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
                     Interactive Drilldown
                   </span>
                 </div>
@@ -956,15 +953,15 @@ export function LedgerPage({ selectedCompany }) {
               </div>
             ) : (
               <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl shadow-sm">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-100/90 dark:bg-slate-800 text-slate-800 dark:text-slate-200 uppercase font-black border-b border-slate-200 dark:border-slate-700 tracking-wider">
+                <table className="ledger-table w-full text-left">
+                  <thead>
                     <tr>
                       <th className="p-3.5">Head / Sub Head Category</th>
                       <th className="p-3.5 text-center w-20">Entries</th>
                       <th className="p-3.5 text-right">Payments (£) [Out]</th>
                       <th className="p-3.5 text-right">Receipts (£) [In]</th>
                       <th className="p-3.5 text-right">Net Total (£)</th>
-                      <th className="p-3.5 text-center w-36">Ledger Drilldown</th>
+                      <th className="p-3.5 text-center w-36">Ledger</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200 dark:divide-slate-800/80 font-medium text-slate-900 dark:text-slate-100">
@@ -976,7 +973,7 @@ export function LedgerPage({ selectedCompany }) {
                           {/* Master Head Row */}
                           <tr
                             onDoubleClick={() => handleDrilldown(h.head, null)}
-                            className="bg-slate-50/90 dark:bg-slate-800/60 hover:bg-indigo-50/60 dark:hover:bg-indigo-950/30 transition-colors cursor-pointer group select-none"
+                            className="bg-teal-50 dark:bg-slate-800/60 hover:bg-teal-100 dark:hover:bg-slate-800 cursor-pointer group select-none"
                             title={`Double click to open full ${h.head} Ledger`}
                           >
                             <td className="p-3.5">
@@ -992,10 +989,10 @@ export function LedgerPage({ selectedCompany }) {
                                 >
                                   {isExpanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                                 </button>
-                                <span className="font-black text-sm text-slate-900 dark:text-white tracking-tight">
+                                <span className="font-bold text-[15px] text-slate-900 dark:text-white">
                                   {h.head}
                                 </span>
-                                <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
+                                <span className="text-xs px-2 py-0.5 rounded-full font-bold bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
                                   {subCount} {subCount === 1 ? 'Sub Head' : 'Sub Heads'}
                                 </span>
                               </div>
@@ -1003,18 +1000,18 @@ export function LedgerPage({ selectedCompany }) {
                             <td className="p-3.5 text-center font-bold text-slate-600 dark:text-slate-400">
                               {h.count}
                             </td>
-                            <td className="p-3.5 text-right font-mono font-bold text-rose-600 dark:text-rose-400">
+                            <td className="p-3.5 text-right tabular-nums font-bold text-rose-700 dark:text-rose-400">
                               {h.totalPayments > 0 ? formatGBP(h.totalPayments) : '-'}
                             </td>
-                            <td className="p-3.5 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                            <td className="p-3.5 text-right tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
                               {h.totalReceipts > 0 ? formatGBP(h.totalReceipts) : '-'}
                             </td>
                             <td
-                              className={`p-3.5 text-right font-mono font-extrabold ${
+                              className={`p-3.5 text-right tabular-nums font-extrabold ${
                                 h.net > 0
-                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  ? 'text-emerald-700 dark:text-emerald-400'
                                   : h.net < 0
-                                  ? 'text-rose-600 dark:text-rose-400'
+                                  ? 'text-rose-700 dark:text-rose-400'
                                   : 'text-slate-600 dark:text-slate-400'
                               }`}
                             >
@@ -1027,10 +1024,10 @@ export function LedgerPage({ selectedCompany }) {
                                   e.stopPropagation();
                                   handleDrilldown(h.head, null);
                                 }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] shadow-sm shadow-indigo-600/20 transition cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 !text-white font-semibold text-xs transition cursor-pointer"
                                 title={`Open complete ${h.head} ledger`}
                               >
-                                <span>⚡ Head Ledger</span>
+                                <span>Open Head</span>
                               </button>
                             </td>
                           </tr>
@@ -1046,7 +1043,7 @@ export function LedgerPage({ selectedCompany }) {
                               >
                                 <td className="p-2.5 pl-10 sm:pl-12">
                                   <div className="flex items-center gap-2">
-                                    <span className="text-slate-300 dark:text-slate-600 font-mono text-xs select-none">
+                                    <span className="text-slate-400 dark:text-slate-500 select-none">
                                       └─
                                     </span>
                                     <span className="font-semibold text-slate-800 dark:text-slate-200">
@@ -1057,18 +1054,18 @@ export function LedgerPage({ selectedCompany }) {
                                 <td className="p-2.5 text-center text-slate-500 dark:text-slate-400 text-xs">
                                   {sh.count}
                                 </td>
-                                <td className="p-2.5 text-right font-mono text-rose-600/90 dark:text-rose-400/90">
+                                <td className="p-2.5 text-right tabular-nums text-rose-700 dark:text-rose-400">
                                   {sh.payments > 0 ? formatGBP(sh.payments) : '-'}
                                 </td>
-                                <td className="p-2.5 text-right font-mono text-emerald-600/90 dark:text-emerald-400/90">
+                                <td className="p-2.5 text-right tabular-nums text-emerald-700 dark:text-emerald-400">
                                   {sh.receipts > 0 ? formatGBP(sh.receipts) : '-'}
                                 </td>
                                 <td
-                                  className={`p-2.5 text-right font-mono font-semibold ${
+                                  className={`p-2.5 text-right tabular-nums font-semibold ${
                                     sh.net > 0
-                                      ? 'text-emerald-600/90 dark:text-emerald-400/90'
+                                      ? 'text-emerald-700 dark:text-emerald-400'
                                       : sh.net < 0
-                                      ? 'text-rose-600/90 dark:text-rose-400/90'
+                                      ? 'text-rose-700 dark:text-rose-400'
                                       : 'text-slate-500'
                                   }`}
                                 >
@@ -1081,10 +1078,10 @@ export function LedgerPage({ selectedCompany }) {
                                       e.stopPropagation();
                                       handleDrilldown(h.head, sh.subHead);
                                     }}
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] shadow-sm transition cursor-pointer"
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-teal-700 dark:border-teal-400 text-teal-800 dark:text-teal-200 hover:bg-teal-50 dark:hover:bg-teal-950 font-semibold text-xs transition cursor-pointer"
                                     title={`Open ${sh.subHead} ledger`}
                                   >
-                                    <span>⚡ Sub Head Ledger</span>
+                                    <span>Open Sub Head</span>
                                   </button>
                                 </td>
                               </tr>
@@ -1097,21 +1094,21 @@ export function LedgerPage({ selectedCompany }) {
                   <tfoot className="bg-slate-900 text-white dark:bg-slate-950 font-black border-t-2 border-slate-700">
                     <tr>
                       <td className="p-3.5">
-                        <span className="text-sm uppercase tracking-wider text-white">
-                          Grand Total (All Nominal Heads)
+                        <span className="text-base text-white">
+                          Grand Total
                         </span>
                       </td>
-                      <td className="p-3.5 text-center font-mono text-slate-300">
+                      <td className="p-3.5 text-center tabular-nums text-slate-300">
                         {headSummaryData.grandTotalCount}
                       </td>
-                      <td className="p-3.5 text-right font-mono text-rose-300 text-sm">
+                      <td className="p-3.5 text-right tabular-nums text-rose-300 text-sm">
                         {formatGBP(headSummaryData.grandTotalPayments)}
                       </td>
-                      <td className="p-3.5 text-right font-mono text-emerald-300 text-sm">
+                      <td className="p-3.5 text-right tabular-nums text-emerald-300 text-sm">
                         {formatGBP(headSummaryData.grandTotalReceipts)}
                       </td>
                       <td
-                        className={`p-3.5 text-right font-mono text-sm ${
+                        className={`p-3.5 text-right tabular-nums text-sm ${
                           headSummaryData.netLiquidity >= 0 ? 'text-emerald-300' : 'text-rose-300'
                         }`}
                       >
@@ -1121,9 +1118,9 @@ export function LedgerPage({ selectedCompany }) {
                         <button
                           type="button"
                           onClick={() => setLedgerType('CONSOLIDATED')}
-                          className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-[10px] border border-slate-700 transition cursor-pointer"
+                          className="px-2.5 py-1 rounded-lg border border-teal-700 dark:border-teal-400 text-teal-800 dark:text-teal-200 hover:bg-teal-50 dark:hover:bg-teal-950 font-semibold text-xs transition cursor-pointer"
                         >
-                          Master Journal
+                          All Transactions
                         </button>
                       </td>
                     </tr>
@@ -1177,7 +1174,7 @@ export function LedgerPage({ selectedCompany }) {
               {/* Quick switcher to other Sub Heads in this Head */}
               {drilldownHead && headSummaryData?.heads && (
                 <div className="flex items-center gap-2 text-xs font-bold">
-                  <span className="text-slate-500 dark:text-slate-400 text-[11px]">Sub Head:</span>
+                  <span className="text-slate-500 dark:text-slate-400 text-xs">Sub Head:</span>
                   <select
                     value={drilldownSubHead || ''}
                     onChange={(e) => handleDrilldown(drilldownHead, e.target.value || null)}
@@ -1217,8 +1214,8 @@ export function LedgerPage({ selectedCompany }) {
             {!ledgerData.statement && <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               {/* 1. Opening Balance */}
               <div className="executive-card rounded-2xl p-4 sm:p-5 relative overflow-hidden">
-                <div className="flex items-center justify-between text-slate-400 mb-2">
-                  <span className="text-xs font-medium uppercase tracking-wider">Opening Balance</span>
+                <div className="flex items-center justify-between text-slate-700 dark:text-slate-300 mb-2">
+                  <span className="text-sm font-semibold">Opening Balance</span>
                   <div className="p-1.5 rounded-lg bg-indigo-500/10 text-indigo-400">
                     <FileText size={15} />
                   </div>
@@ -1226,15 +1223,15 @@ export function LedgerPage({ selectedCompany }) {
                 <div className="font-display text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight tabular-nums">
                   {formatGBP(summary.openingBalance)}
                 </div>
-                <div className="text-[11px] text-slate-400 mt-1 font-medium">
+                <div className="text-xs text-slate-600 dark:text-slate-400 mt-1 font-medium">
                   Brought forward
                 </div>
               </div>
 
               {/* 2. Total Inflow / Debit */}
               <div className="executive-card rounded-2xl p-4 sm:p-5 relative overflow-hidden">
-                <div className="flex items-center justify-between text-slate-400 mb-2">
-                  <span className="text-xs font-medium uppercase tracking-wider flex items-center gap-1">
+                <div className="flex items-center justify-between text-slate-700 dark:text-slate-300 mb-2">
+                  <span className="text-sm font-semibold flex items-center gap-1">
                     {ledgerData.isLiquidity ? 'Total Receipts (In)' : 'Total Debit (Dr)'}
                   </span>
                   <div className={`p-1.5 rounded-lg ${ledgerData.isLiquidity ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'}`}>
@@ -1247,20 +1244,20 @@ export function LedgerPage({ selectedCompany }) {
                 </div>
                 <div
                   className={`font-display text-xl sm:text-2xl font-extrabold tracking-tight tabular-nums ${
-                    ledgerData.isLiquidity ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                    ledgerData.isLiquidity ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'
                   }`}
                 >
                   {formatGBP(summary.totalDebit)}
                 </div>
-                <div className="text-[11px] text-slate-400 mt-1 font-medium">
+                <div className="text-xs text-slate-600 dark:text-slate-400 mt-1 font-medium">
                   {ledgerData.isLiquidity ? 'Money in' : ledgerType === 'TENANT' ? 'Rent charged' : ledgerType === 'MORTGAGE' ? 'Interest paid' : 'Money paid out'}
                 </div>
               </div>
 
               {/* 3. Total Outflow / Credit */}
               <div className="executive-card rounded-2xl p-4 sm:p-5 relative overflow-hidden">
-                <div className="flex items-center justify-between text-slate-400 mb-2">
-                  <span className="text-xs font-medium uppercase tracking-wider flex items-center gap-1">
+                <div className="flex items-center justify-between text-slate-700 dark:text-slate-300 mb-2">
+                  <span className="text-sm font-semibold flex items-center gap-1">
                     {ledgerData.isLiquidity ? 'Total Payments (Out)' : 'Total Credit (Cr)'}
                   </span>
                   <div className={`p-1.5 rounded-lg ${ledgerData.isLiquidity ? 'bg-rose-500/10 text-rose-400' : 'bg-emerald-500/10 text-emerald-400'}`}>
@@ -1273,12 +1270,12 @@ export function LedgerPage({ selectedCompany }) {
                 </div>
                 <div
                   className={`font-display text-xl sm:text-2xl font-extrabold tracking-tight tabular-nums ${
-                    ledgerData.isLiquidity ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
+                    ledgerData.isLiquidity ? 'text-rose-700 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'
                   }`}
                 >
                   {formatGBP(summary.totalCredit)}
                 </div>
-                <div className="text-[11px] text-slate-400 mt-1 font-medium">
+                <div className="text-xs text-slate-600 dark:text-slate-400 mt-1 font-medium">
                   {ledgerData.isLiquidity ? 'Money out' : ledgerType === 'TENANT' ? 'Rent received' : ledgerType === 'MORTGAGE' ? 'Capital repaid' : 'Money received'}
                 </div>
               </div>
@@ -1286,7 +1283,7 @@ export function LedgerPage({ selectedCompany }) {
               {/* 4. Closing Balance */}
               <div className="executive-card rounded-2xl p-4 sm:p-5 relative overflow-hidden border-indigo-500/40">
                 <div className="flex items-center justify-between text-indigo-400 mb-2">
-                  <span className="text-xs font-medium uppercase tracking-wider">Closing Balance</span>
+                  <span className="text-sm font-semibold">Closing Balance</span>
                   <div className="p-1.5 rounded-lg bg-indigo-500/20 text-indigo-300">
                     <Sparkles size={15} />
                   </div>
@@ -1294,7 +1291,7 @@ export function LedgerPage({ selectedCompany }) {
                 <div className="font-display text-xl sm:text-2xl font-extrabold text-indigo-900 dark:text-indigo-200 tracking-tight tabular-nums">
                   {formatGBP(summary.closingBalance)}
                 </div>
-                <div className="text-[11px] text-indigo-400/80 mt-1 font-medium">
+                <div className="text-xs text-indigo-400/80 mt-1 font-medium">
                   Net carried forward
                 </div>
               </div>
@@ -1305,7 +1302,7 @@ export function LedgerPage({ selectedCompany }) {
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-4">
             {!ledgerData.statement && <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3 gap-2">
               <div>
-                <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white">
                   Chronological Transaction Register ({summary.entryCount || entries.length} Entries)
                 </h3>
                 <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
@@ -1318,7 +1315,7 @@ export function LedgerPage({ selectedCompany }) {
             {selectedRowIds.length > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/40 border-2 border-indigo-500/40 text-xs font-bold text-indigo-900 dark:text-indigo-200">
                 <div className="flex items-center gap-2.5">
-                  <span className="w-6 h-6 rounded-full bg-indigo-600 text-white flex items-center justify-center text-[11px] font-black">
+                  <span className="w-6 h-6 rounded-full bg-indigo-600 text-white flex items-center justify-center text-xs font-black">
                     {selectedRowIds.length}
                   </span>
                   <span>Transactions Selected for Targeted Audit Export</span>
@@ -1376,8 +1373,8 @@ export function LedgerPage({ selectedCompany }) {
               </div>
             ) : (
               <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 uppercase font-black border-b border-slate-200 dark:border-slate-700 tracking-wider">
+                <table className="ledger-table is-wide w-full text-left">
+                  <thead>
                     <tr>
                       <th className="p-3 w-10 text-center">
                         <input
@@ -1427,23 +1424,23 @@ export function LedgerPage({ selectedCompany }) {
                               />
                             )}
                           </td>
-                          <td className="p-3 whitespace-nowrap text-slate-600 dark:text-slate-400 font-mono">
+                          <td className="p-3 whitespace-nowrap text-slate-700 dark:text-slate-300 tabular-nums">
                             {formatUKDate(tx.date)}
                           </td>
                           <td className="p-3 whitespace-nowrap">
                             <button
                               onClick={() => setActiveVoucher(tx)}
-                              className="font-mono font-black text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                              className="tabular-nums font-black text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
                             >
                               {tx.voucherNo}
                             </button>
                           </td>
-                        <td className="p-3 max-w-xs">
+                        <td className="p-3 max-w-60">
                           <div className="font-bold text-slate-900 dark:text-white truncate">
                             {tx.detail || 'General transaction'}
                           </div>
                           {(tx.propertyName || tx.unitName || tx.tenantName) && (
-                            <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium mt-0.5 flex flex-wrap items-center gap-1">
+                            <div className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5 flex flex-wrap items-center gap-1">
                               {tx.propertyName && (
                                 <span className="px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                                   {tx.propertyName}
@@ -1472,7 +1469,7 @@ export function LedgerPage({ selectedCompany }) {
                                     setLedgerType('HEAD');
                                     handleDrilldown(tx.head, null);
                                   }}
-                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 font-extrabold text-[10px] border border-indigo-200 dark:border-indigo-800/60 w-fit cursor-pointer transition"
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 font-extrabold text-xs border border-indigo-200 dark:border-indigo-800/60 w-fit cursor-pointer transition"
                                   title={`View ${tx.head} Head Ledger`}
                                 >
                                   <span>{tx.head}</span>
@@ -1486,7 +1483,7 @@ export function LedgerPage({ selectedCompany }) {
                                     setLedgerType('HEAD');
                                     handleDrilldown(tx.head, tx.subHead);
                                   }}
-                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 font-bold text-[10px] border border-emerald-200 dark:border-emerald-800/60 w-fit cursor-pointer transition"
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 font-bold text-xs border border-emerald-200 dark:border-emerald-800/60 w-fit cursor-pointer transition"
                                   title={`View ${tx.subHead} Sub Head Ledger`}
                                 >
                                   <span>&rarr; {tx.subHead}</span>
@@ -1500,19 +1497,19 @@ export function LedgerPage({ selectedCompany }) {
                             </span>
                           )}
                         </td>
-                        <td className="p-3 whitespace-nowrap text-slate-600 dark:text-slate-400">
+                        <td className="p-3 text-slate-700 dark:text-slate-300">
                           {tx.drAccount || '-'}
                         </td>
-                        <td className="p-3 whitespace-nowrap text-slate-600 dark:text-slate-400">
+                        <td className="p-3 text-slate-700 dark:text-slate-300">
                           {tx.crAccount || '-'}
                         </td>
-                        <td className="p-3 whitespace-nowrap text-right font-mono font-bold text-slate-900 dark:text-slate-100">
+                        <td className="p-3 whitespace-nowrap text-right tabular-nums font-bold text-slate-900 dark:text-slate-100">
                           {tx.debit > 0 ? formatGBP(tx.debit) : '-'}
                         </td>
-                        <td className="p-3 whitespace-nowrap text-right font-mono font-bold text-slate-900 dark:text-slate-100">
+                        <td className="p-3 whitespace-nowrap text-right tabular-nums font-bold text-slate-900 dark:text-slate-100">
                           {tx.credit > 0 ? formatGBP(tx.credit) : '-'}
                         </td>
-                        <td className="p-3 whitespace-nowrap text-right font-mono font-extrabold text-indigo-600 dark:text-indigo-400">
+                        <td className="p-3 whitespace-nowrap text-right tabular-nums font-extrabold text-indigo-600 dark:text-indigo-400">
                           {formatGBP(tx.runningBalance)}
                         </td>
                         <td className="p-3 whitespace-nowrap text-center">
