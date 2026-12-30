@@ -1,14 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   BookOpen,
-  Building2,
-  Landmark,
-  Coins,
-  Users,
-  Percent,
-  Receipt,
-  CalendarCheck,
-  CircleDollarSign,
   Layers,
   Search,
   Calendar,
@@ -44,21 +36,9 @@ import ReportExportModal from '../components/ReportExportModal.jsx';
 import EditTransactionModal from '../components/EditTransactionModal.jsx';
 import DeleteConfirmModal from '../components/DeleteConfirmModal.jsx';
 import TransactionAuditModal from '../components/TransactionAuditModal.jsx';
+import { LedgerMenu, LedgerPicker } from '../components/LedgerPicker.jsx';
+import { ledgerOptions, ledgerTypeOf } from '../utils/ledgerOptions.js';
 import pixxLogo from '../assets/logo.png';
-
-const LEDGER_TYPES = [
-  { id: 'HEAD', label: 'Heads & Sub Heads', icon: Layers, desc: 'Interactive Summary & Drilldown Ledger' },
-  { id: 'BANK', label: 'Bank Accounts', icon: Landmark, desc: 'NatWest, Barclays, Lloyds' },
-  { id: 'CASH', label: 'Cash in Hand', icon: Coins, desc: 'Petty Cash & Floats' },
-  { id: 'PROPERTY_RENT', label: 'Property Statements', icon: FileText, desc: 'Rent due, received and owed' },
-  { id: 'PROPERTY', label: 'Properties', icon: Building2, desc: 'Property P&L & Cash Flow' },
-  { id: 'TENANT', label: 'Tenants', icon: Users, desc: 'Rent Arrears & Receipts' },
-  { id: 'MORTGAGE', label: 'Mortgages', icon: Percent, desc: 'Loan Debt & Principal Repayment' },
-  { id: 'ACCOUNT_HEAD', label: 'Expense Heads', icon: Receipt, desc: 'Repairs, Insurance, Agent, Gas/EICR' },
-  { id: 'RENT', label: 'Rent Journal', icon: CalendarCheck, desc: 'Invoicing vs Collections' },
-  { id: 'OTHER_INCOME', label: 'Other Income', icon: CircleDollarSign, desc: 'Parking, Recharges, Sundry' },
-  { id: 'CONSOLIDATED', label: 'Master Journal', icon: BookOpen, desc: 'All Double-Entry Transactions' },
-];
 
 export function formatPropertyType(p) {
   if (!p) return 'Property';
@@ -187,6 +167,7 @@ export function LedgerPage({ selectedCompany }) {
   });
 
   const [selectedEntityId, setSelectedEntityId] = useState('');
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [datePreset, setDatePreset] = useState('ALL');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -202,6 +183,7 @@ export function LedgerPage({ selectedCompany }) {
 
   const [ledgerData, setLedgerData] = useState(null);
   const [loading, setLoading] = useState(false);
+  const latestQuery = useRef(0); // an older answer must not replace the ledger chosen after it
   const [loadingEntities, setLoadingEntities] = useState(!cachedEntities?.data);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -335,7 +317,14 @@ export function LedgerPage({ selectedCompany }) {
         search: searchQuery || undefined,
       });
       if (res?.success && res.data) {
-        setHeadSummaryData(res.data);
+        const totals = res.data.totals || {};
+        setHeadSummaryData({
+          ...res.data,
+          grandTotalPayments: totals.totalPayments,
+          grandTotalReceipts: totals.totalReceipts,
+          grandTotalCount: totals.totalTransactions,
+          netLiquidity: totals.netMovement,
+        });
         // Expand all heads by default so user sees full hierarchy immediately
         setExpandedHeads(new Set((res.data.heads || []).map((h) => h.head)));
       } else {
@@ -353,6 +342,7 @@ export function LedgerPage({ selectedCompany }) {
 
   // Fetch Drilldown Ledger for a specific Head or Sub Head
   const fetchDrilldownLedger = async (headName, subHeadName) => {
+    const query = ++latestQuery.current;
     try {
       setLoading(true);
       setErrorMsg('');
@@ -365,6 +355,7 @@ export function LedgerPage({ selectedCompany }) {
         endDate: datePreset === 'CUSTOM' ? endDate : undefined,
         search: searchQuery || undefined,
       });
+      if (query !== latestQuery.current) return;
       if (res?.success) {
         setLedgerData(res.data);
       } else {
@@ -372,11 +363,12 @@ export function LedgerPage({ selectedCompany }) {
         setErrorMsg(res?.message || 'Failed to query drilldown ledger.');
       }
     } catch (err) {
+      if (query !== latestQuery.current) return;
       console.error('Failed to query drilldown ledger:', err);
       setErrorMsg(err.response?.data?.message || err.message || 'Error querying drilldown ledger.');
       setLedgerData(null);
     } finally {
-      setLoading(false);
+      if (query === latestQuery.current) setLoading(false);
     }
   };
 
@@ -439,6 +431,7 @@ export function LedgerPage({ selectedCompany }) {
       }
     }
 
+    const query = ++latestQuery.current;
     try {
       setLoading(true);
       setErrorMsg('');
@@ -452,6 +445,7 @@ export function LedgerPage({ selectedCompany }) {
         search: searchQuery || undefined,
       });
 
+      if (query !== latestQuery.current) return;
       if (res?.success) {
         setLedgerData(res.data);
       } else {
@@ -459,11 +453,12 @@ export function LedgerPage({ selectedCompany }) {
         setErrorMsg(res?.message || 'Failed to query entity ledger.');
       }
     } catch (err) {
+      if (query !== latestQuery.current) return;
       console.error('Failed to query ledger:', err);
       setErrorMsg(err.response?.data?.message || err.message || 'Error querying ledger from server.');
       setLedgerData(null);
     } finally {
-      setLoading(false);
+      if (query === latestQuery.current) setLoading(false);
     }
   };
 
@@ -602,6 +597,29 @@ export function LedgerPage({ selectedCompany }) {
 
   const entries = ledgerData?.entries || [];
 
+  // The ledger menu, and the list of what can be opened in the chosen ledger
+  const picking = ledgerTypeOf(ledgerType)?.pick ? ledgerTypeOf(ledgerType) : null;
+  const pickerOptions = ledgerOptions(ledgerType, entitiesMap, formatPropertyType);
+  const openHead = drilldownSubHead ? `S:${drilldownSubHead}` : `H:${drilldownHead}`;
+  const selectedKey = ledgerType !== 'HEAD' ? String(selectedEntityId) : headViewMode === 'SUMMARY' ? 'ALL' : openHead;
+
+  const chooseLedger = (type) => {
+    setLedgerType(type);
+    // The heads summary is already a full list, so only the other ledgers open theirs straight away.
+    setPickerOpen(type !== 'HEAD' && Boolean(ledgerTypeOf(type)?.pick));
+    if (type === 'HEAD') {
+      setHeadViewMode('SUMMARY');
+      setDrilldownHead(null);
+      setDrilldownSubHead(null);
+    }
+  };
+
+  const pickEntity = (option) => {
+    if (ledgerType !== 'HEAD') return setSelectedEntityId(option.id);
+    if (option.kind === 'ALL') return handleBackToSummary();
+    return option.kind === 'SUB_HEAD' ? handleDrilldown(null, option.id) : handleDrilldown(option.id, null);
+  };
+
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
       {/* Top Header & Professional Reporting Bar */}
@@ -697,137 +715,24 @@ export function LedgerPage({ selectedCompany }) {
         </div>
       </div>
 
-      {/* Ledger Type Segmented Switcher */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-2 shadow-sm">
-        <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-11 gap-1.5">
-          {LEDGER_TYPES.map((tab) => {
-            const Icon = tab.icon;
-            const isActive = ledgerType === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => {
-                  setLedgerType(tab.id);
-                  if (tab.id === 'HEAD') {
-                    setHeadViewMode('SUMMARY');
-                    setDrilldownHead(null);
-                    setDrilldownSubHead(null);
-                  }
-                }}
-                className={`flex flex-col items-center justify-center py-2.5 px-2 rounded-xl text-center transition-all cursor-pointer ${
-                  isActive
-                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <Icon size={18} className={isActive ? 'text-white' : 'text-slate-500 dark:text-slate-400'} />
-                <span className="text-[11px] font-black mt-1 leading-tight">{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <LedgerMenu value={ledgerType} onChange={chooseLedger} />
 
       {/* Filter & Selector Bar */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-4">
-        <form onSubmit={handleSearchSubmit} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-          {/* Entity Selector */}
-          <div className="lg:col-span-2">
-            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-              {ledgerType === 'RENT'
-                ? 'Rent Scope'
-                : ledgerType === 'CONSOLIDATED'
-                ? 'Master Journal Scope'
-                : ledgerType === 'HEAD'
-                ? 'Head & Sub Head View / Scope'
-                : `Select Specific ${LEDGER_TYPES.find((t) => t.id === ledgerType)?.label || 'Entity'}`}
-            </label>
-            <select
-              value={selectedEntityId}
-              onChange={(e) => {
-                const val = e.target.value;
-                setSelectedEntityId(val);
-                if (ledgerType === 'HEAD') {
-                  if (!val || val === 'ALL_HEADS') {
-                    handleBackToSummary();
-                  } else {
-                    const isSub = (entitiesMap.subHeads || []).some((s) => String(s.id) === String(val));
-                    if (isSub) {
-                      handleDrilldown(null, val);
-                    } else {
-                      handleDrilldown(val, null);
-                    }
-                  }
-                }
-              }}
-              disabled={loadingEntities || ledgerType === 'RENT' || ledgerType === 'CONSOLIDATED'}
-              className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50 disabled:bg-slate-100 dark:disabled:bg-slate-800/40"
-            >
-              {ledgerType === 'RENT' ? (
-                <option value="">★ Entire Portfolio Rent Journal (Consolidated Invoices &amp; Receipts)</option>
-              ) : ledgerType === 'CONSOLIDATED' ? (
-                <option value="">★ All Nominal Accounts &amp; Cash Accounts (Consolidated Journal)</option>
-              ) : ledgerType === 'HEAD' ? (
-                <>
-                  <option value="">★ Interactive Pivot Reconciliation Summary (Double-click any row to drill down)</option>
-                  <optgroup label="Main Nominal Heads">
-                    {(entitiesMap.heads || []).map((h) => (
-                      <option key={String(h.id)} value={String(h.id)}>
-                        Head: {h.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                  <optgroup label="Sub Heads">
-                    {(entitiesMap.subHeads || []).map((sh) => (
-                      <option key={String(sh.id)} value={String(sh.id)}>
-                        Sub Head: {sh.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                </>
-              ) : currentEntityList.length === 0 ? (
-                <option value="">{loadingEntities ? 'Loading UK entities...' : 'No entities configured'}</option>
-              ) : ['PROPERTY', 'PROPERTY_RENT'].includes(ledgerType) ? (
-                currentEntityList.map((item) => {
-                  const propUnits = Array.isArray(item.units) ? item.units : [];
-                  if (propUnits.length > 1) {
-                    return (
-                      <optgroup key={String(item.id)} label={`🏢 ${item.name} (${propUnits.length} Units)`}>
-                        {propUnits.map((u) => (
-                          <option key={String(u.id)} value={String(u.id)}>
-                            ↳ {u.name} — ({u.type || 'Unit'}{u.targetRent ? ` · £${u.targetRent}/mo` : ''})
-                          </option>
-                        ))}
-                        <option value={String(item.id)}>
-                          ★ {item.name} — Consolidated (All Units)
-                        </option>
-                      </optgroup>
-                    );
-                  }
-                  if (propUnits.length === 1) {
-                    const u = propUnits[0];
-                    return (
-                      <option key={String(u.id)} value={String(u.id)}>
-                        🏠 {item.name} — ({u.type || formatPropertyType(item)}{u.targetRent ? ` · £${u.targetRent}/mo` : ''})
-                      </option>
-                    );
-                  }
-                  return (
-                    <option key={String(item.id)} value={String(item.id)}>
-                      🏠 {item.name} — ({formatPropertyType(item)})
-                    </option>
-                  );
-                })
-              ) : (
-                currentEntityList.map((item) => (
-                  <option key={String(item.id)} value={String(item.id)}>
-                    {item.name} {item.subtext ? ` — (${item.subtext})` : ''}
-                  </option>
-                ))
-              )}
-            </select>
-          </div>
-
+        {picking && (
+          <LedgerPicker
+            key={ledgerType}
+            label={picking.label}
+            noun={picking.pick}
+            options={pickerOptions}
+            selectedKey={selectedKey}
+            loading={loadingEntities}
+            open={pickerOpen}
+            onOpenChange={setPickerOpen}
+            onPick={pickEntity}
+          />
+        )}
+        <form onSubmit={handleSearchSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
           {/* Date Period Selector */}
           <div>
             <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">

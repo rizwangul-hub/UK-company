@@ -115,7 +115,7 @@ export function PWAInstallBanner() {
               </span>
             </div>
             <div className="text-[11px] text-slate-300 truncate font-medium">
-              Install app for fast, fullscreen mobile access
+              Install on this computer or phone
             </div>
           </div>
         </div>

@@ -212,11 +212,11 @@ export function ProfitLossPage({ selectedCompany }) {
                 {selectedCompany?.name ? `${selectedCompany.name} Profit & Loss (P&L)` : 'UK Property Profit & Loss'}
               </h1>
               {selectedCompany?.legalName && (
-                <span className="px-2.5 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                <span className="px-2.5 py-0.5 rounded text-xs font-black uppercase tracking-wider bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
                   {selectedCompany.legalName}
                 </span>
               )}
-              <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+              <span className="px-2 py-0.5 rounded text-xs font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                 Official P&amp;L Module
               </span>
             </div>
@@ -404,7 +404,7 @@ export function ProfitLossPage({ selectedCompany }) {
             <AlertTriangle size={18} className="text-amber-600 shrink-0" />
             <div>
               <span className="font-black">{summary.unclassifiedCount} Unclassified / Ambiguous Transactions ({formatGBP(summary.unclassifiedTotal)})</span>
-              <p className="text-[11px] text-amber-800 dark:text-amber-300/80 font-medium">
+              <p className="text-xs text-amber-800 dark:text-amber-300/80 font-medium">
                 These transactions lack a clear nominal head and are excluded from profit calculations until classified.
               </p>
             </div>
@@ -442,7 +442,7 @@ export function ProfitLossPage({ selectedCompany }) {
           title="Click to view all revenue vouchers in popup"
         >
           <div className="flex items-center justify-between text-slate-400 mb-2">
-            <span className="text-[11px] font-black uppercase tracking-wider group-hover:text-emerald-500 transition">Total Revenue</span>
+            <span className="text-xs font-black uppercase tracking-wider group-hover:text-emerald-500 transition">Total Revenue</span>
             <div className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-400 group-hover:bg-emerald-500/20 transition">
               <ArrowDownLeft size={16} />
             </div>
@@ -450,7 +450,7 @@ export function ProfitLossPage({ selectedCompany }) {
           <div className="font-display text-xl sm:text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 tracking-tight tabular-nums">
             {formatGBP(summary.totalIncome)}
           </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1 font-semibold">
+          <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1 font-semibold">
             {comparison ? (
               <span className={comparison.incomeDelta >= 0 ? 'text-emerald-600' : 'text-rose-600'}>
                 {comparison.incomeDelta >= 0 ? '+' : ''}{comparison.incomeDeltaPct}% vs prev
@@ -478,7 +478,7 @@ export function ProfitLossPage({ selectedCompany }) {
           title="Click to view all operating expense vouchers in popup"
         >
           <div className="flex items-center justify-between text-slate-400 mb-2">
-            <span className="text-[11px] font-black uppercase tracking-wider group-hover:text-rose-500 transition">Operating Expenses</span>
+            <span className="text-xs font-black uppercase tracking-wider group-hover:text-rose-500 transition">Operating Expenses</span>
             <div className="p-1.5 rounded-lg bg-rose-500/10 text-rose-400 group-hover:bg-rose-500/20 transition">
               <ArrowUpRight size={16} />
             </div>
@@ -486,7 +486,7 @@ export function ProfitLossPage({ selectedCompany }) {
           <div className="font-display text-xl sm:text-2xl font-extrabold text-rose-600 dark:text-rose-400 tracking-tight tabular-nums">
             {formatGBP(summary.operatingExpenses)}
           </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-semibold">
+          <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-semibold">
             Repairs, tax &amp; overheads
           </div>
         </div>
@@ -508,7 +508,7 @@ export function ProfitLossPage({ selectedCompany }) {
           title="Click to view all finance cost vouchers in popup"
         >
           <div className="flex items-center justify-between text-slate-400 mb-2">
-            <span className="text-[11px] font-black uppercase tracking-wider group-hover:text-indigo-400 transition">Finance Costs</span>
+            <span className="text-xs font-black uppercase tracking-wider group-hover:text-indigo-400 transition">Finance Costs</span>
             <div className="p-1.5 rounded-lg bg-indigo-500/10 text-indigo-400 group-hover:bg-indigo-500/20 transition">
               <Landmark size={16} />
             </div>
@@ -516,7 +516,7 @@ export function ProfitLossPage({ selectedCompany }) {
           <div className="font-display text-xl sm:text-2xl font-extrabold text-indigo-600 dark:text-indigo-400 tracking-tight tabular-nums">
             {formatGBP(summary.financeCosts)}
           </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-semibold">
+          <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-semibold">
             Mortgage &amp; loan interest
           </div>
         </div>
@@ -526,7 +526,7 @@ export function ProfitLossPage({ selectedCompany }) {
           summary.isProfit ? 'border-emerald-500/40 bg-emerald-50/20' : 'border-rose-500/40 bg-rose-50/20'
         }`}>
           <div className="flex items-center justify-between text-slate-400 mb-2">
-            <span className={`text-[11px] font-black uppercase tracking-wider ${
+            <span className={`text-xs font-black uppercase tracking-wider ${
               summary.isProfit ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'
             }`}>
               {summary.isProfit ? 'Net Profit' : 'Net Loss'}
@@ -542,7 +542,7 @@ export function ProfitLossPage({ selectedCompany }) {
           }`}>
             {summary.isProfit ? formatGBP(summary.netProfit) : `(${formatGBP(summary.netLoss)})`}
           </div>
-          <div className="text-[11px] font-semibold mt-1 text-slate-500 dark:text-slate-400">
+          <div className="text-xs font-semibold mt-1 text-slate-500 dark:text-slate-400">
             {summary.isProfit ? 'Profitable Performance' : 'Operational Deficit'}
           </div>
         </div>
@@ -550,7 +550,7 @@ export function ProfitLossPage({ selectedCompany }) {
         {/* 5. Profit Margin % */}
         <div className="executive-card rounded-2xl p-4 sm:p-5 relative overflow-hidden">
           <div className="flex items-center justify-between text-slate-400 mb-2">
-            <span className="text-[11px] font-black uppercase tracking-wider">Net Profit Margin</span>
+            <span className="text-xs font-black uppercase tracking-wider">Net Profit Margin</span>
             <div className="p-1.5 rounded-lg bg-indigo-500/10 text-indigo-400">
               <Percent size={16} />
             </div>
@@ -560,7 +560,7 @@ export function ProfitLossPage({ selectedCompany }) {
           }`}>
             {Number(summary.netProfitMargin || 0).toFixed(2)}%
           </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-semibold">
+          <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-semibold">
             {summary.totalIncome > 0 ? 'Margin on revenue' : 'No revenue recorded'}
           </div>
         </div>
@@ -643,22 +643,24 @@ export function ProfitLossPage({ selectedCompany }) {
             </div>
           ) : (
             <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
-              <table className="w-full text-xs text-left">
+              <table className="report-table w-full text-left">
                 <thead className="bg-slate-100/90 dark:bg-slate-800 text-slate-800 dark:text-slate-200 uppercase font-black border-b border-slate-200 dark:border-slate-700 tracking-wider">
                   <tr>
                     <th className="p-3.5">Nominal Category Head</th>
-                    <th className="p-3.5 text-center w-24">Vouchers</th>
+                    <th className="hidden sm:table-cell p-3.5 text-center w-24">Vouchers</th>
                     <th className="p-3.5 text-right w-44">Amount (£)</th>
-                    <th className="p-3.5 text-center w-32">Drilldown</th>
+                    <th className="hidden sm:table-cell p-3.5 text-center w-32">Drilldown</th>
                   </tr>
                 </thead>
 
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-medium text-slate-900 dark:text-slate-100">
                   {/* 1. REVENUE (INCOME) SECTION */}
                   <tr className="bg-emerald-500/10 font-black text-emerald-950 dark:text-emerald-200 border-t border-b border-emerald-500/30">
-                    <td colSpan={4} className="p-3 text-xs tracking-wider uppercase flex items-center gap-1.5">
-                      <ArrowDownLeft size={14} className="text-emerald-600" />
-                      <span>1. OPERATING REVENUE (INCOME)</span>
+                    <td colSpan={4} className="p-3">
+                      <div className="flex items-center gap-2">
+                        <ArrowDownLeft size={14} className="text-emerald-600" />
+                        <span>1. Operating Revenue (Income)</span>
+                      </div>
                     </td>
                   </tr>
 
@@ -674,16 +676,18 @@ export function ProfitLossPage({ selectedCompany }) {
                       className="hover:bg-emerald-50/50 dark:hover:bg-emerald-950/20 transition cursor-pointer group"
                       title="Click to view underlying transactions"
                     >
-                      <td className="p-3 pl-6 font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2">
-                        <span className="text-slate-400 group-hover:text-emerald-600">&bull;</span>
-                        <span>{item.category}</span>
+                      <td className="p-3 pl-6 font-medium text-slate-800 dark:text-slate-200">
+                        <div className="flex items-center gap-2">
+                          <span className="text-slate-400 group-hover:text-emerald-600">&bull;</span>
+                          <span>{item.category}</span>
+                        </div>
                       </td>
-                      <td className="p-3 text-center text-slate-500 font-mono">{item.count}</td>
-                      <td className="p-3 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                      <td className="hidden sm:table-cell p-3 text-center text-slate-500 tabular-nums">{item.count}</td>
+                      <td className="p-3 text-right tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
                         {formatGBP(item.total)}
                       </td>
-                      <td className="p-3 text-center">
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 group-hover:underline">
+                      <td className="hidden sm:table-cell p-3 text-center">
+                        <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 dark:text-emerald-300 group-hover:underline">
                           <span>Inspect</span>
                           <ChevronRight size={12} />
                         </span>
@@ -692,21 +696,23 @@ export function ProfitLossPage({ selectedCompany }) {
                   ))}
 
                   <tr className="bg-emerald-50 dark:bg-emerald-950/40 font-black border-t-2 border-emerald-500/40 text-emerald-950 dark:text-emerald-200">
-                    <td className="p-3 pl-6 uppercase tracking-wider text-xs">Total Operating Revenue</td>
-                    <td className="p-3 text-center font-mono">
+                    <td className="p-3 pl-6">Total Operating Revenue</td>
+                    <td className="hidden sm:table-cell p-3 text-center tabular-nums">
                       {reportData?.breakdown?.income?.reduce((sum, c) => sum + c.count, 0) || 0}
                     </td>
-                    <td className="p-3 text-right font-mono font-extrabold text-sm text-emerald-700 dark:text-emerald-300">
+                    <td className="p-3 text-right tabular-nums font-extrabold text-emerald-700 dark:text-emerald-300">
                       {formatGBP(summary.totalIncome)}
                     </td>
-                    <td></td>
+                    <td className="hidden sm:table-cell"></td>
                   </tr>
 
                   {/* 2. OPERATING EXPENSES SECTION */}
                   <tr className="bg-rose-500/10 font-black text-rose-950 dark:text-rose-200 border-t-2 border-b border-rose-500/30">
-                    <td colSpan={4} className="p-3 text-xs tracking-wider uppercase flex items-center gap-1.5">
-                      <ArrowUpRight size={14} className="text-rose-600" />
-                      <span>2. OPERATING EXPENSES (ADMIN &amp; PROPERTY OVERHEADS)</span>
+                    <td colSpan={4} className="p-3">
+                      <div className="flex items-center gap-2">
+                        <ArrowUpRight size={14} className="text-rose-600" />
+                        <span>2. Operating Expenses (Admin &amp; Property Overheads)</span>
+                      </div>
                     </td>
                   </tr>
 
@@ -722,16 +728,18 @@ export function ProfitLossPage({ selectedCompany }) {
                       className="hover:bg-rose-50/50 dark:hover:bg-rose-950/20 transition cursor-pointer group"
                       title="Click to view underlying transactions"
                     >
-                      <td className="p-3 pl-6 font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2">
-                        <span className="text-slate-400 group-hover:text-rose-600">&bull;</span>
-                        <span>{item.category}</span>
+                      <td className="p-3 pl-6 font-medium text-slate-800 dark:text-slate-200">
+                        <div className="flex items-center gap-2">
+                          <span className="text-slate-400 group-hover:text-rose-600">&bull;</span>
+                          <span>{item.category}</span>
+                        </div>
                       </td>
-                      <td className="p-3 text-center text-slate-500 font-mono">{item.count}</td>
-                      <td className="p-3 text-right font-mono font-bold text-rose-600 dark:text-rose-400">
+                      <td className="hidden sm:table-cell p-3 text-center text-slate-500 tabular-nums">{item.count}</td>
+                      <td className="p-3 text-right tabular-nums font-semibold text-rose-700 dark:text-rose-400">
                         {formatGBP(item.total)}
                       </td>
-                      <td className="p-3 text-center">
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-700 dark:text-rose-300 group-hover:underline">
+                      <td className="hidden sm:table-cell p-3 text-center">
+                        <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-700 dark:text-rose-300 group-hover:underline">
                           <span>Inspect</span>
                           <ChevronRight size={12} />
                         </span>
@@ -740,21 +748,23 @@ export function ProfitLossPage({ selectedCompany }) {
                   ))}
 
                   <tr className="bg-rose-50 dark:bg-rose-950/40 font-black border-t-2 border-rose-500/40 text-rose-950 dark:text-rose-200">
-                    <td className="p-3 pl-6 uppercase tracking-wider text-xs">Total Operating Expenses</td>
-                    <td className="p-3 text-center font-mono">
+                    <td className="p-3 pl-6">Total Operating Expenses</td>
+                    <td className="hidden sm:table-cell p-3 text-center tabular-nums">
                       {reportData?.breakdown?.operatingExpenses?.reduce((sum, c) => sum + c.count, 0) || 0}
                     </td>
-                    <td className="p-3 text-right font-mono font-extrabold text-sm text-rose-700 dark:text-rose-300">
+                    <td className="p-3 text-right tabular-nums font-extrabold text-rose-700 dark:text-rose-300">
                       {formatGBP(summary.operatingExpenses)}
                     </td>
-                    <td></td>
+                    <td className="hidden sm:table-cell"></td>
                   </tr>
 
                   {/* 3. FINANCE COSTS (MORTGAGE INTEREST) */}
                   <tr className="bg-indigo-500/10 font-black text-indigo-950 dark:text-indigo-200 border-t-2 border-b border-indigo-500/30">
-                    <td colSpan={4} className="p-3 text-xs tracking-wider uppercase flex items-center gap-1.5">
-                      <Landmark size={14} className="text-indigo-600" />
-                      <span>3. FINANCE COSTS (MORTGAGE &amp; LOAN INTEREST EXPENDITURE)</span>
+                    <td colSpan={4} className="p-3">
+                      <div className="flex items-center gap-2">
+                        <Landmark size={14} className="text-indigo-600" />
+                        <span>3. Finance Costs (Mortgage &amp; Loan Interest)</span>
+                      </div>
                     </td>
                   </tr>
 
@@ -770,16 +780,18 @@ export function ProfitLossPage({ selectedCompany }) {
                       className="hover:bg-indigo-50/50 dark:hover:bg-indigo-950/20 transition cursor-pointer group"
                       title="Click to view underlying transactions"
                     >
-                      <td className="p-3 pl-6 font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2">
-                        <span className="text-slate-400 group-hover:text-indigo-600">&bull;</span>
-                        <span>{item.category}</span>
+                      <td className="p-3 pl-6 font-medium text-slate-800 dark:text-slate-200">
+                        <div className="flex items-center gap-2">
+                          <span className="text-slate-400 group-hover:text-indigo-600">&bull;</span>
+                          <span>{item.category}</span>
+                        </div>
                       </td>
-                      <td className="p-3 text-center text-slate-500 font-mono">{item.count}</td>
-                      <td className="p-3 text-right font-mono font-bold text-indigo-600 dark:text-indigo-400">
+                      <td className="hidden sm:table-cell p-3 text-center text-slate-500 tabular-nums">{item.count}</td>
+                      <td className="p-3 text-right tabular-nums font-semibold text-indigo-700 dark:text-indigo-400">
                         {formatGBP(item.total)}
                       </td>
-                      <td className="p-3 text-center">
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-700 dark:text-indigo-300 group-hover:underline">
+                      <td className="hidden sm:table-cell p-3 text-center">
+                        <span className="inline-flex items-center gap-1 text-xs font-bold text-indigo-700 dark:text-indigo-300 group-hover:underline">
                           <span>Inspect</span>
                           <ChevronRight size={12} />
                         </span>
@@ -788,27 +800,27 @@ export function ProfitLossPage({ selectedCompany }) {
                   ))}
 
                   <tr className="bg-indigo-50 dark:bg-indigo-950/40 font-black border-t-2 border-indigo-500/40 text-indigo-950 dark:text-indigo-200">
-                    <td className="p-3 pl-6 uppercase tracking-wider text-xs">Total Finance Costs</td>
-                    <td className="p-3 text-center font-mono">
+                    <td className="p-3 pl-6">Total Finance Costs</td>
+                    <td className="hidden sm:table-cell p-3 text-center tabular-nums">
                       {reportData?.breakdown?.financeCosts?.reduce((sum, c) => sum + c.count, 0) || 0}
                     </td>
-                    <td className="p-3 text-right font-mono font-extrabold text-sm text-indigo-700 dark:text-indigo-300">
+                    <td className="p-3 text-right tabular-nums font-extrabold text-indigo-700 dark:text-indigo-300">
                       {formatGBP(summary.financeCosts)}
                     </td>
-                    <td></td>
+                    <td className="hidden sm:table-cell"></td>
                   </tr>
 
                   {/* TOTAL OPERATING & FINANCE EXPENSES */}
                   <tr className="bg-slate-100 dark:bg-slate-800 font-black border-t-2 border-b-2 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white">
-                    <td className="p-3.5 uppercase tracking-wider text-xs">Total Operating &amp; Finance Expenses</td>
-                    <td className="p-3.5 text-center font-mono text-slate-500">
+                    <td className="p-3.5">Total Operating &amp; Finance Expenses</td>
+                    <td className="hidden sm:table-cell p-3.5 text-center tabular-nums text-slate-500">
                       {(reportData?.breakdown?.operatingExpenses?.reduce((s, c) => s + c.count, 0) || 0) +
                        (reportData?.breakdown?.financeCosts?.reduce((s, c) => s + c.count, 0) || 0)}
                     </td>
-                    <td className="p-3.5 text-right font-mono font-black text-sm text-rose-700 dark:text-rose-400">
+                    <td className="p-3.5 text-right tabular-nums font-black text-rose-700 dark:text-rose-400">
                       {formatGBP(summary.totalExpenses)}
                     </td>
-                    <td></td>
+                    <td className="hidden sm:table-cell"></td>
                   </tr>
                 </tbody>
 
@@ -817,21 +829,21 @@ export function ProfitLossPage({ selectedCompany }) {
                   summary.isProfit ? 'bg-emerald-900 border-emerald-500' : 'bg-rose-900 border-rose-500'
                 }`}>
                   <tr>
-                    <td className="p-4">
+                    <td className="p-4 !text-white">
                       <div className="flex items-center gap-2">
-                        {summary.isProfit ? <TrendingUp size={20} /> : <TrendingDown size={20} />}
-                        <span className="text-base uppercase tracking-wider">
-                          {summary.isProfit ? 'NET OPERATING PROFIT' : 'NET OPERATING LOSS'}
+                        {summary.isProfit ? <TrendingUp size={20} className="shrink-0 !text-white" /> : <TrendingDown size={20} className="shrink-0 !text-white" />}
+                        <span className="text-base !text-white">
+                          {summary.isProfit ? 'Net Operating Profit' : 'Net Operating Loss'}
                         </span>
                       </div>
                     </td>
-                    <td className="p-4 text-center font-mono text-white/80">
+                    <td className="hidden sm:table-cell p-4 text-center tabular-nums !text-white">
                       {summary.totalTransactions} Total
                     </td>
-                    <td className="p-4 text-right font-mono text-xl tracking-tight">
+                    <td className="p-4 text-right !text-white tabular-nums text-xl tracking-tight">
                       {summary.isProfit ? formatGBP(summary.netProfit) : `(${formatGBP(summary.netLoss)})`}
                     </td>
-                    <td className="p-4 text-center text-xs font-black">
+                    <td className="hidden sm:table-cell p-4 text-center !text-white text-xs font-black">
                       Margin: {Number(summary.netProfitMargin || 0).toFixed(1)}%
                     </td>
                   </tr>
@@ -876,33 +888,33 @@ export function ProfitLossPage({ selectedCompany }) {
                   <tr key={String(p.propertyId)} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
                     <td className="p-3">
                       <div className="font-bold text-slate-900 dark:text-white">{p.name}</div>
-                      {p.postcode && <div className="text-[10px] text-slate-500 font-mono">{p.postcode}</div>}
+                      {p.postcode && <div className="text-xs text-slate-500 tabular-nums">{p.postcode}</div>}
                     </td>
-                    <td className="p-3 text-right font-mono text-emerald-600 dark:text-emerald-400 font-semibold">
+                    <td className="p-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400 font-semibold">
                       {p.rentalIncome > 0 ? formatGBP(p.rentalIncome) : '-'}
                     </td>
-                    <td className="p-3 text-right font-mono text-slate-600 dark:text-slate-400">
+                    <td className="p-3 text-right tabular-nums text-slate-600 dark:text-slate-400">
                       {p.otherIncome > 0 ? formatGBP(p.otherIncome) : '-'}
                     </td>
-                    <td className="p-3 text-right font-mono font-bold text-emerald-700 dark:text-emerald-300">
+                    <td className="p-3 text-right tabular-nums font-bold text-emerald-700 dark:text-emerald-300">
                       {p.totalIncome > 0 ? formatGBP(p.totalIncome) : '-'}
                     </td>
-                    <td className="p-3 text-right font-mono text-rose-600 dark:text-rose-400 font-semibold">
+                    <td className="p-3 text-right tabular-nums text-rose-600 dark:text-rose-400 font-semibold">
                       {p.operatingExpenses > 0 ? formatGBP(p.operatingExpenses) : '-'}
                     </td>
-                    <td className="p-3 text-right font-mono text-indigo-600 dark:text-indigo-400 font-semibold">
+                    <td className="p-3 text-right tabular-nums text-indigo-600 dark:text-indigo-400 font-semibold">
                       {p.financeCosts > 0 ? formatGBP(p.financeCosts) : '-'}
                     </td>
-                    <td className="p-3 text-right font-mono font-bold text-rose-700 dark:text-rose-300">
+                    <td className="p-3 text-right tabular-nums font-bold text-rose-700 dark:text-rose-300">
                       {p.totalExpenses > 0 ? formatGBP(p.totalExpenses) : '-'}
                     </td>
-                    <td className={`p-3 text-right font-mono font-black ${
+                    <td className={`p-3 text-right tabular-nums font-black ${
                       p.isProfit ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
                     }`}>
                       {formatGBP(p.netProfit)}
                     </td>
                     <td className="p-3 text-center">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-black ${
+                      <span className={`px-2 py-0.5 rounded text-xs font-black ${
                         p.isProfit
                           ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
                           : 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
@@ -917,23 +929,23 @@ export function ProfitLossPage({ selectedCompany }) {
                 {reportData?.companyUnallocated && (
                   <tr className="bg-slate-50 dark:bg-slate-800/30 italic text-slate-700 dark:text-slate-300">
                     <td className="p-3 font-semibold">{reportData.companyUnallocated.name}</td>
-                    <td className="p-3 text-right font-mono">-</td>
-                    <td className="p-3 text-right font-mono text-emerald-600">
+                    <td className="p-3 text-right tabular-nums">-</td>
+                    <td className="p-3 text-right tabular-nums text-emerald-600">
                       {reportData.companyUnallocated.otherIncome > 0 ? formatGBP(reportData.companyUnallocated.otherIncome) : '-'}
                     </td>
-                    <td className="p-3 text-right font-mono font-bold">
+                    <td className="p-3 text-right tabular-nums font-bold">
                       {formatGBP(reportData.companyUnallocated.totalIncome)}
                     </td>
-                    <td className="p-3 text-right font-mono text-rose-600">
+                    <td className="p-3 text-right tabular-nums text-rose-600">
                       {formatGBP(reportData.companyUnallocated.operatingExpenses)}
                     </td>
-                    <td className="p-3 text-right font-mono text-indigo-600">
+                    <td className="p-3 text-right tabular-nums text-indigo-600">
                       {formatGBP(reportData.companyUnallocated.financeCosts)}
                     </td>
-                    <td className="p-3 text-right font-mono font-bold text-rose-700">
+                    <td className="p-3 text-right tabular-nums font-bold text-rose-700">
                       {formatGBP(reportData.companyUnallocated.totalExpenses)}
                     </td>
-                    <td className={`p-3 text-right font-mono font-black ${
+                    <td className={`p-3 text-right tabular-nums font-black ${
                       reportData.companyUnallocated.isProfit ? 'text-emerald-600' : 'text-rose-600'
                     }`}>
                       {formatGBP(reportData.companyUnallocated.netProfit)}
@@ -946,13 +958,13 @@ export function ProfitLossPage({ selectedCompany }) {
               <tfoot className="bg-slate-900 text-white font-black border-t-2 border-slate-700">
                 <tr>
                   <td className="p-3.5 uppercase tracking-wider text-xs">Company Portfolio Total</td>
-                  <td className="p-3.5 text-right font-mono text-emerald-300">{formatGBP(summary.totalIncome)}</td>
-                  <td className="p-3.5 text-right font-mono text-slate-300">£0.00</td>
-                  <td className="p-3.5 text-right font-mono text-emerald-300 font-bold">{formatGBP(summary.totalIncome)}</td>
-                  <td className="p-3.5 text-right font-mono text-rose-300">{formatGBP(summary.operatingExpenses)}</td>
-                  <td className="p-3.5 text-right font-mono text-indigo-300">{formatGBP(summary.financeCosts)}</td>
-                  <td className="p-3.5 text-right font-mono text-rose-300 font-bold">{formatGBP(summary.totalExpenses)}</td>
-                  <td className={`p-3.5 text-right font-mono text-sm ${
+                  <td className="p-3.5 text-right tabular-nums text-emerald-300">{formatGBP(summary.totalIncome)}</td>
+                  <td className="p-3.5 text-right tabular-nums text-slate-300">£0.00</td>
+                  <td className="p-3.5 text-right tabular-nums text-emerald-300 font-bold">{formatGBP(summary.totalIncome)}</td>
+                  <td className="p-3.5 text-right tabular-nums text-rose-300">{formatGBP(summary.operatingExpenses)}</td>
+                  <td className="p-3.5 text-right tabular-nums text-indigo-300">{formatGBP(summary.financeCosts)}</td>
+                  <td className="p-3.5 text-right tabular-nums text-rose-300 font-bold">{formatGBP(summary.totalExpenses)}</td>
+                  <td className={`p-3.5 text-right tabular-nums text-sm ${
                     summary.isProfit ? 'text-emerald-300' : 'text-rose-300'
                   }`}>
                     {summary.isProfit ? formatGBP(summary.netProfit) : `(${formatGBP(summary.netLoss)})`}
@@ -995,7 +1007,7 @@ export function ProfitLossPage({ selectedCompany }) {
                     <span className="font-extrabold text-sm text-slate-900 dark:text-white">
                       {m.monthLabel}
                     </span>
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
+                    <span className={`px-2 py-0.5 rounded text-xs font-black uppercase ${
                       m.isProfit
                         ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
                         : 'bg-rose-500/20 text-rose-700 dark:text-rose-300'
@@ -1004,7 +1016,7 @@ export function ProfitLossPage({ selectedCompany }) {
                     </span>
                   </div>
 
-                  <div className="space-y-1.5 text-xs font-mono">
+                  <div className="space-y-1.5 text-xs tabular-nums">
                     <div className="flex justify-between">
                       <span className="text-slate-500">Revenue:</span>
                       <span className="font-bold text-emerald-600 dark:text-emerald-400">{formatGBP(m.income)}</span>
@@ -1023,7 +1035,7 @@ export function ProfitLossPage({ selectedCompany }) {
                         {formatGBP(m.netProfit)}
                       </span>
                     </div>
-                    <div className="flex justify-between text-[11px] text-slate-400 pt-0.5">
+                    <div className="flex justify-between text-xs text-slate-400 pt-0.5">
                       <span>Cumulative YTD Net:</span>
                       <span className="font-semibold">{formatGBP(m.ytdNetProfit)}</span>
                     </div>
@@ -1065,7 +1077,7 @@ export function ProfitLossPage({ selectedCompany }) {
                   <div className="font-black text-sm text-slate-900 dark:text-white">{item.classification}</div>
                   <div className="text-slate-500 dark:text-slate-400 font-medium mt-0.5">{item.reason}</div>
                 </div>
-                <div className="flex items-center gap-4 shrink-0 font-mono">
+                <div className="flex items-center gap-4 shrink-0 tabular-nums">
                   <span className="text-slate-500 font-bold">{item.count} Vouchers</span>
                   <span className="font-black text-base text-slate-800 dark:text-slate-200">{formatGBP(item.total)}</span>
                   <button className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-indigo-600 hover:text-white font-bold transition">
@@ -1095,12 +1107,12 @@ export function ProfitLossPage({ selectedCompany }) {
                     <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
                       {activeDrilldown.title}
                     </h3>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
+                    <span className="px-2 py-0.5 rounded text-xs font-black uppercase bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
                       {activeDrilldown.transactions?.length || 0} Transactions
                     </span>
                   </div>
                   <div className="text-xs text-slate-500 dark:text-slate-400 font-semibold mt-0.5">
-                    Total Reconciled Amount: <span className="font-mono font-bold text-slate-900 dark:text-white">{formatGBP(activeDrilldown.total)}</span>
+                    Total Reconciled Amount: <span className="tabular-nums font-bold text-slate-900 dark:text-white">{formatGBP(activeDrilldown.total)}</span>
                   </div>
                 </div>
               </div>
@@ -1138,29 +1150,29 @@ export function ProfitLossPage({ selectedCompany }) {
                     ) : (
                       activeDrilldown.transactions?.map((tx) => (
                         <tr key={tx._id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                          <td className="p-2.5 font-mono whitespace-nowrap text-slate-500">
+                          <td className="p-2.5 tabular-nums whitespace-nowrap text-slate-500">
                             {formatUKDate(tx.date)}
                           </td>
-                          <td className="p-2.5 font-mono font-bold text-indigo-600 dark:text-indigo-400 whitespace-nowrap">
+                          <td className="p-2.5 tabular-nums font-bold text-indigo-600 dark:text-indigo-400 whitespace-nowrap">
                             {tx.voucherNo}
                           </td>
                           <td className="p-2.5 max-w-xs truncate" title={tx.narration}>
                             <div className="font-bold text-slate-900 dark:text-white truncate">{tx.narration}</div>
                             {tx.head && (
-                              <span className="text-[10px] text-slate-400 font-semibold">{tx.head} &bull; {tx.subHead}</span>
+                              <span className="text-xs text-slate-400 font-semibold">{tx.head} &bull; {tx.subHead}</span>
                             )}
                           </td>
                           <td className="p-2.5 whitespace-nowrap text-slate-600 dark:text-slate-300">
                             {tx.propertyName || '-'}
                           </td>
                           <td className="p-2.5 whitespace-nowrap text-slate-500">{tx.accountName || '-'}</td>
-                          <td className="p-2.5 text-right font-mono font-bold text-slate-900 dark:text-white">
+                          <td className="p-2.5 text-right tabular-nums font-bold text-slate-900 dark:text-white">
                             {formatGBP(tx.amount)}
                           </td>
                           <td className="p-2.5 text-center whitespace-nowrap">
                             <button
                               onClick={() => setActiveVoucher(tx)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 font-bold text-[10px] transition cursor-pointer shadow-xs"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 font-bold text-xs transition cursor-pointer shadow-xs"
                             >
                               <Eye size={12} />
                               <span>Voucher</span>
