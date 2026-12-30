@@ -2,6 +2,7 @@ import RentSchedule from '../models/RentSchedule.js';
 import TenancyAgreement from '../models/TenancyAgreement.js';
 import EmailNotificationConfig from '../models/EmailNotificationConfig.js';
 import { sendRentDueNoticeEmail } from './emailService.js';
+import { sendOfficeRentAlert } from './officeRentAlert.js';
 import { recipientsForBills } from './rentReminderRecipient.js';
 import { withRentReceived } from './rentBillService.js';
 
@@ -116,6 +117,7 @@ export const ensureCurrentMonthRentSchedules = async ({ targetCompanyId = null, 
  * Evaluates all due RentSchedules and dispatches rent due notice emails: to the agent
  * when an agent manages the letting, otherwise to the tenant.
  * Uses configured SMTP credentials (pixxtechinfo@gmail.com) and sets Reply-To to ftaccountants@hotmail.com.
+ * The office gets one alert per run that lists every rent and who was written to.
  */
 export const evaluateAndSendRentDueEmails = async ({
   targetCompanyId = null,
@@ -133,6 +135,7 @@ export const evaluateAndSendRentDueEmails = async ({
     skippedNoEmailCount: 0,
     skipped: [], // who could not be written to, and why
     failedCount: 0,
+    officeAlertSent: false,
     createdSchedulesCount: 0,
     errors: [],
   };
@@ -191,6 +194,20 @@ export const evaluateAndSendRentDueEmails = async ({
     const bills = await withRentReceived(schedules.map((s) => s.toObject()));
     const recipients = await recipientsForBills(bills);
 
+    const emailConfig = {
+      smtpHost: config.smtpHost,
+      smtpPort: config.smtpPort,
+      smtpSecure: config.smtpSecure,
+      smtpUser: config.smtpUser,
+      smtpPass: config.smtpPass,
+      fromEmail: config.fromEmail,
+      fromName: 'Kamran Ijaz & Fahad Rasheed (FT Accountants)',
+      replyTo: replyToEmail,
+      bcc: '', // the office gets its own alert below instead of a copy of each reminder
+    };
+    const officeRows = [];
+    const officeIds = [];
+
     for (const [i, schedule] of schedules.entries()) {
       const bill = bills[i];
       if (!isScheduleDueForNotice(bill, now)) {
@@ -202,13 +219,23 @@ export const evaluateAndSendRentDueEmails = async ({
       const unitName = schedule.unitId?.unitName || '';
       const recipient = recipients.get(String(schedule._id));
       const sentTo = recipient.email;
+      const amountDue =
+        bill.outstandingAmount > 0 ? bill.outstandingAmount : bill.expectedAmount;
+      // A reminder that could not go out is tried again on every run, but the office hears of it once.
+      const tellOffice = (status) => {
+        if (dryRun || (status !== 'SENT' && schedule.officeAlertedAt)) return;
+        officeIds.push(schedule._id);
+        officeRows.push({
+          companyId: schedule.companyId, propertyName, unitName, tenantName, dueDate: schedule.dueDate, amountDue,
+          status, sentTo, recipientType: recipient.type, recipientName: recipient.name, problem: recipient.problem,
+        });
+      };
       if (!sentTo) {
+        tellOffice('SKIPPED');
         results.skippedNoEmailCount++;
         if (results.skipped.length < 50) results.skipped.push({ tenantName, propertyName, unitName, reason: recipient.problem });
         continue;
       }
-      const amountDue =
-        bill.outstandingAmount > 0 ? bill.outstandingAmount : bill.expectedAmount;
       const paymentReference = `RENT-${(schedule.billingMonth || '').replace('-', '')}-${tenantName
         .slice(0, 4)
         .toUpperCase()}`;
@@ -220,18 +247,6 @@ export const evaluateAndSendRentDueEmails = async ({
         }
         continue;
       }
-
-      const emailConfig = {
-        smtpHost: config.smtpHost,
-        smtpPort: config.smtpPort,
-        smtpSecure: config.smtpSecure,
-        smtpUser: config.smtpUser,
-        smtpPass: config.smtpPass,
-        fromEmail: config.fromEmail,
-        fromName: 'Kamran Ijaz & Fahad Rasheed (FT Accountants)',
-        replyTo: replyToEmail,
-        bcc: replyToEmail,
-      };
 
       const sendRes = await sendRentDueNoticeEmail({
         tenantName,
@@ -246,6 +261,7 @@ export const evaluateAndSendRentDueEmails = async ({
         config: emailConfig,
       });
 
+      tellOffice(sendRes.success ? 'SENT' : 'FAILED');
       if (sendRes.success) {
         schedule.dueNoticeSentAt = now;
         schedule.dueNoticeSentTo = sentTo;
@@ -282,6 +298,13 @@ export const evaluateAndSendRentDueEmails = async ({
         results.failedCount++;
         results.errors.push(`${sentTo}: ${sendRes.error}`);
       }
+    }
+
+    if (officeRows.length) {
+      const officeRes = await sendOfficeRentAlert({ rows: officeRows, to: replyToEmail, config: emailConfig, now });
+      results.officeAlertSent = officeRes.success;
+      if (officeRes.success) await RentSchedule.updateMany({ _id: { $in: officeIds } }, { $set: { officeAlertedAt: now } });
+      else results.errors.push(`Office alert to ${replyToEmail}: ${officeRes.error}`);
     }
 
     if (dryRun) {

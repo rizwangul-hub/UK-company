@@ -78,6 +78,8 @@ const rentScheduleSchema = new mongoose.Schema(
       default: null,
       index: true,
     },
+    // When the office was told that this rent is due.
+    officeAlertedAt: { type: Date, default: null },
     dueNoticeSentTo: {
       type: String,
       trim: true,

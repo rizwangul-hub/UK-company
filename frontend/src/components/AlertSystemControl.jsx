@@ -102,7 +102,7 @@ export default function AlertSystemControl({ onChange }) {
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-1 max-w-2xl">
-              One switch for all automatic emails: rent due notices when rent is due and unpaid (to the agent if one manages the property, otherwise to the tenant), and expiry alerts to the agent when a tenant or property document needs renewing.
+              One switch for all automatic emails: rent due notices when rent is due and unpaid (to the agent if one manages the property, otherwise to the tenant) with an alert to Fahad Rasheed each time, and expiry alerts to the agent when a tenant or property document needs renewing.
             </p>
             {active && status?.activatedAt && (
               <p className="text-[11px] text-emerald-400 mt-1">
