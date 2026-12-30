@@ -17,9 +17,10 @@ import { formatGBP } from '../utils/formatters.js';
 import { reportsAPI, getApiCache, downloadCsvRows as downloadCsv } from '../services/api.js';
 import ReportExportModal from '../components/ReportExportModal.jsx';
 import MonthlyReports from '../components/MonthlyReports.jsx';
+import ExpenseLedgers from '../components/ExpenseLedgers.jsx';
 
 export function ReportsPage({ selectedCompany }) {
-  const [activeTab, setActiveTab] = useState('monthly'); // 'monthly' | 'tax' | 'profitability'
+  const [activeTab, setActiveTab] = useState('monthly'); // 'monthly' | 'expenses' | 'tax' | 'profitability'
 
   // Tax Report State
   const cachedTax = getApiCache('/reports/financial-year', { params: { taxYear: '2026-2027' } });
@@ -235,6 +236,16 @@ export function ReportsPage({ selectedCompany }) {
               Monthly Reports
             </button>
             <button
+              onClick={() => setActiveTab('expenses')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                activeTab === 'expenses'
+                  ? 'bg-indigo-600 text-white shadow'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Expense Ledgers
+            </button>
+            <button
               onClick={() => setActiveTab('tax')}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                 activeTab === 'tax'
@@ -259,6 +270,7 @@ export function ReportsPage({ selectedCompany }) {
       </div>
 
       {activeTab === 'monthly' && <MonthlyReports selectedCompany={selectedCompany} />}
+      {activeTab === 'expenses' && <ExpenseLedgers selectedCompany={selectedCompany} />}
 
       {/* Tab 1: UK Tax Year Schedule (Section 24) */}
       {activeTab === 'tax' && (

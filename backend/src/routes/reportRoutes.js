@@ -13,6 +13,9 @@ import {
   getMonthlyReport,
   exportMonthlyReportExcel,
   exportMonthlyReportPdf,
+  getExpenseLedgers,
+  exportExpenseLedgersExcel,
+  exportExpenseLedgersPdf,
 } from '../controllers/reportController.js';
 import { protect } from '../middleware/auth.js';
 import { requireCompanyContext } from '../middleware/companyContext.js';
@@ -41,6 +44,9 @@ router.post('/ledger/export/pdf', protect, requireCompanyContext, exportLedgerPd
 router.get('/monthly', protect, requireCompanyContext, getMonthlyReport);
 router.get('/monthly/excel', protect, requireCompanyContext, exportMonthlyReportExcel);
 router.get('/monthly/pdf', protect, requireCompanyContext, exportMonthlyReportPdf);
+router.get('/expense-ledgers', protect, requireCompanyContext, getExpenseLedgers);
+router.get('/expense-ledgers/excel', protect, requireCompanyContext, exportExpenseLedgersExcel);
+router.get('/expense-ledgers/pdf', protect, requireCompanyContext, exportExpenseLedgersPdf);
 router.get('/landlord-statement/excel', protect, requireCompanyContext, exportLandlordRentStatementExcel);
 
 export default router;

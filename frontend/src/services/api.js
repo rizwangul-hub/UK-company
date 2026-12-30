@@ -685,6 +685,15 @@ export const reportsAPI = {
       extension
     );
   },
+  getExpenseLedgers: (params, config = {}) => cachedGet('/reports/expense-ledgers', { params, ...config }),
+  downloadExpenseLedgers: (format, params, company = 'company') => {
+    const extension = format === 'pdf' ? 'pdf' : 'xlsx';
+    return downloadReportFile(
+      api.get(`/reports/expense-ledgers/${format}`, { params, responseType: 'blob' }),
+      `${company}_Expense_Ledgers_${params.from}_to_${params.to}.${extension}`,
+      extension
+    );
+  },
   getLedgerPreview: async (params) => {
     const res = await api.post('/reports/ledger/preview', params);
     return res.data;

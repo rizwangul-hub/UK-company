@@ -10,6 +10,7 @@ import { round2 } from '../services/ledgerService.js';
 import { withRentReceived } from '../services/rentBillService.js';
 import { buildMonthlyReport, hideColumns } from '../services/monthlyReportService.js';
 import { monthlyReportExcel, monthlyReportPdf } from '../services/monthlyReportExport.js';
+import { buildExpenseLedgers, expenseLedgersExcel, expenseLedgersPdf } from '../services/expenseLedgerService.js';
 import { calculateProfitAndLoss, classifyTransaction } from '../services/profitLossService.js';
 import { apiSuccess, apiError } from '../utils/apiResponse.js';
 import { getCompanyById, normalizeCompanyId } from '../config/companies.js';
@@ -512,6 +513,26 @@ const sendMonthlyFile = (render, contentType, extension) => monthlyReportHandler
 export const getMonthlyReport = monthlyReportHandler((res, report) => apiSuccess(res, report, 'Monthly reports ready'));
 export const exportMonthlyReportExcel = sendMonthlyFile(monthlyReportExcel, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx');
 export const exportMonthlyReportPdf = sendMonthlyFile(monthlyReportPdf, 'application/pdf', 'pdf');
+
+/** GET /api/reports/expense-ledgers, /expense-ledgers/excel and /expense-ledgers/pdf?from=YYYY-MM-DD&to=YYYY-MM-DD */
+const expenseLedgerHandler = (send) => async (req, res) => {
+  try {
+    return await send(res, await buildExpenseLedgers(req.companyId, { from: req.query.from, to: req.query.to }));
+  } catch (error) {
+    if (error.statusCode === 400) return apiError(res, error.message, 400);
+    return apiError(res, 'Failed to build the expense ledgers', 500, error);
+  }
+};
+const sendExpenseFile = (render, contentType, extension) => expenseLedgerHandler(async (res, report) => {
+  const buffer = await render(report);
+  res.setHeader('Content-Type', contentType);
+  res.setHeader('Content-Disposition', `attachment; filename="${report.companyId}_Expense_Ledgers_${report.from}_to_${report.to}.${extension}"`);
+  res.setHeader('Content-Length', buffer.length);
+  return res.end(buffer);
+});
+export const getExpenseLedgers = expenseLedgerHandler((res, report) => apiSuccess(res, report, 'Expense ledgers ready'));
+export const exportExpenseLedgersExcel = sendExpenseFile(expenseLedgersExcel, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx');
+export const exportExpenseLedgersPdf = sendExpenseFile(expenseLedgersPdf, 'application/pdf', 'pdf');
 
 /**
  * Companies the signed-in user may see in group reports.

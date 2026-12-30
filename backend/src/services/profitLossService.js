@@ -627,6 +627,7 @@ export async function calculateProfitAndLoss({
       categoryName: tx.categoryId?.name || tx.subHead || tx.head || tx.transactionType,
       accountName: tx.accountId?.name || 'Bank Account',
       amount: round2(tx.amount),
+      pnlAmount: amount, // the part counted in the profit and loss, for example only the interest of a mortgage payment
       direction: tx.direction,
       transactionType: tx.transactionType,
       propertyName: tx.propertyId?.name || tx.propertyId?.title || tx.propertyId?.addressLine1 || '-',
@@ -721,7 +722,7 @@ export async function calculateProfitAndLoss({
         const feeCategory = operatingExpenseCategories.get(feeKey);
         feeCategory.total = round2(feeCategory.total + fee);
         feeCategory.count += 1;
-        feeCategory.transactions.push({ ...rowDetail, amount: fee });
+        feeCategory.transactions.push({ ...rowDetail, amount: fee, pnlAmount: fee });
       }
 
       // Also record principal component if split from mortgage payment (balance sheet liability reduction)
