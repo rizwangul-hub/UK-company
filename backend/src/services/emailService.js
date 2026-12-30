@@ -1,9 +1,18 @@
 import nodemailer from 'nodemailer';
 
+/** The email login in the server's .env, or null when it is not complete. */
+export const serverEmailLogin = () => {
+  const smtpUser = (process.env.SMTP_USER || process.env.EMAIL_USER || '').trim();
+  const smtpPass = (process.env.SMTP_PASS || process.env.EMAIL_PASS || '').trim();
+  return smtpUser && smtpPass ? { smtpUser, smtpPass, fromEmail: (process.env.SMTP_FROM || '').trim() || smtpUser } : null;
+};
+
 /**
- * Builds a Nodemailer transporter based on DB config or environment variables
+ * Builds a Nodemailer transporter. The login in the server's .env comes first;
+ * the one saved in Settings is only used when .env has none.
  */
-export const createTransporter = (config = {}) => {
+export const createTransporter = (savedConfig = {}) => {
+  const config = serverEmailLogin() || savedConfig;
   const user = (config.smtpUser || process.env.SMTP_USER || process.env.EMAIL_USER || '').trim();
   const pass = (config.smtpPass || process.env.SMTP_PASS || process.env.EMAIL_PASS || '').trim();
 
@@ -40,13 +49,16 @@ export const createTransporter = (config = {}) => {
     return null;
   }
 
+  // Google shows an App Password in groups of four; the spaces are not part of it.
+  const password = host === 'smtp.gmail.com' ? pass.replace(/\s+/g, '') : pass;
+
   return nodemailer.createTransport({
     host,
     port,
     secure,
     auth: {
       user,
-      pass,
+      pass: password,
     },
     tls: {
       rejectUnauthorized: false,
@@ -80,7 +92,7 @@ export const sendEmail = async ({ to, subject, html, text, attachments, config =
     };
   }
 
-  const fromEmail = config.fromEmail || process.env.SMTP_FROM || config.smtpUser || process.env.SMTP_USER;
+  const fromEmail = serverEmailLogin()?.fromEmail || config.fromEmail || process.env.SMTP_FROM || config.smtpUser || process.env.SMTP_USER;
   const fromName = config.fromName || 'Fahad Rasheed - FT Accountants';
   const replyTo = config.replyTo || process.env.RENT_DUE_REPLY_TO || 'ftaccountants@hotmail.com';
   const bcc = config.bcc !== undefined ? config.bcc : 'ftaccountants@hotmail.com';
@@ -124,7 +136,9 @@ export const sendEmail = async ({ to, subject, html, text, attachments, config =
       : '';
     return {
       success: false,
-      error: `${smtpMeta}${err.message || 'Failed to dispatch email via SMTP server.'}`,
+      error: err.code === 'EAUTH'
+        ? `The mail server refused the login of ${transporter.options.auth?.user}. The password comes from ${serverEmailLogin() ? "SMTP_PASS in the server's .env" : 'the Settings page'}: put a new App Password there. ${smtpMeta}${err.message}`
+        : `${smtpMeta}${err.message || 'Failed to dispatch email via SMTP server.'}`,
     };
   }
 };

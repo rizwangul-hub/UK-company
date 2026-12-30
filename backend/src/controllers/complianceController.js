@@ -10,7 +10,7 @@ import cloudinary, { isCloudinaryConfigured, CLOUDINARY_FOLDER } from '../config
 import { checkAndGenerateComplianceReminders } from '../services/complianceReminderService.js';
 import EmailNotificationConfig from '../models/EmailNotificationConfig.js';
 import User from '../models/User.js';
-import { sendTestEmail } from '../services/emailService.js';
+import { sendTestEmail, serverEmailLogin } from '../services/emailService.js';
 import { evaluateAndSendExpiryEmails } from '../services/documentExpiryEmailEngine.js';
 import {
   getAlertConfig,
@@ -1073,6 +1073,7 @@ export const getEmailSettings = async (req, res) => {
       smtpSecure: config.smtpSecure || false,
       smtpUser: config.smtpUser || '',
       hasSmtpPass: Boolean(config.smtpPass),
+      serverEmailUser: serverEmailLogin()?.smtpUser || '',
       fromEmail: config.fromEmail || '',
       fromName: config.fromName || 'UK Property Management Alerts',
       lastCheckedAt: config.lastCheckedAt,
@@ -1139,6 +1140,7 @@ export const updateEmailSettings = async (req, res) => {
       smtpSecure: config.smtpSecure,
       smtpUser: config.smtpUser,
       hasSmtpPass: Boolean(config.smtpPass),
+      serverEmailUser: serverEmailLogin()?.smtpUser || '',
       fromEmail: config.fromEmail,
       fromName: config.fromName,
       lastCheckedAt: config.lastCheckedAt,

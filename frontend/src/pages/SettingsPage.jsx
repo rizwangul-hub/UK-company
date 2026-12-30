@@ -610,6 +610,11 @@ export function SettingsPage({ user }) {
 
             {showSmtpConfig && (
               <div className="p-4 pt-0 space-y-3.5 border-t border-slate-800/80 mt-2">
+                {emailSettings.serverEmailUser && (
+                  <p className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+                    Emails are sent with the login in the server&apos;s .env file ({emailSettings.serverEmailUser}). The server, username and password below are not used while that login is there.
+                  </p>
+                )}
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-3">
                   <span className="text-[11px] font-semibold text-slate-400">Quick Provider Presets:</span>
                   <div className="flex flex-wrap gap-2">
