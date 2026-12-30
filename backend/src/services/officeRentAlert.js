@@ -1,4 +1,5 @@
 import { getCompanyById } from '../config/companies.js';
+import { MANAGER } from '../config/emailSignature.js';
 import { sendEmail } from './emailService.js';
 
 /**
@@ -41,7 +42,7 @@ export function composeOfficeRentAlert(rows, now = new Date()) {
       </table>
     </div>`;
   const html = `<div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;max-width:640px;">
-    <p>Dear Fahad Rasheed,</p>
+    <p>Dear ${MANAGER.name},</p>
     <p>${rows.length === 1 ? 'The rent below has reached its due date and is not yet paid.' : `The ${rows.length} rents below have reached their due date and are not yet paid.`} This is what the system has done:</p>
     ${rows.map(card).join('')}
     <p style="font-size:12px;color:#475569;">Automatic alert from the property system, ${today}.</p>

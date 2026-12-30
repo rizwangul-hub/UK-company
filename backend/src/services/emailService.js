@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import { MANAGER, landlordName, senderName } from '../config/emailSignature.js';
 
 /** The email login in the server's .env, or null when it is not complete. */
 export const serverEmailLogin = () => {
@@ -93,7 +94,7 @@ export const sendEmail = async ({ to, subject, html, text, attachments, config =
   }
 
   const fromEmail = serverEmailLogin()?.fromEmail || config.fromEmail || process.env.SMTP_FROM || config.smtpUser || process.env.SMTP_USER;
-  const fromName = config.fromName || 'Fahad Rasheed - FT Accountants';
+  const fromName = config.fromName || MANAGER.name;
   const replyTo = config.replyTo || process.env.RENT_DUE_REPLY_TO || 'ftaccountants@hotmail.com';
   const bcc = config.bcc !== undefined ? config.bcc : 'ftaccountants@hotmail.com';
 
@@ -114,7 +115,7 @@ export const sendEmail = async ({ to, subject, html, text, attachments, config =
       html,
       headers: {
         'X-Priority': '3',
-        'X-Mailer': 'FT Accountants Property Management Portal',
+        'X-Mailer': 'Property Management Portal',
       },
     };
     if (bcc) {
@@ -350,6 +351,7 @@ export const sendTestEmail = async (toEmail, config = {}) => {
  * Sends an official UK Rent Due Notice to Tenant
  */
 export const sendRentDueNoticeEmail = async ({
+  companyId = '',
   tenantName,
   tenantEmail,
   agentName = '', // set when the letting is managed by an agent, who then gets this notice
@@ -369,6 +371,7 @@ export const sendRentDueNoticeEmail = async ({
   });
   const replyToEmail = config.replyTo || process.env.RENT_DUE_REPLY_TO || 'ftaccountants@hotmail.com';
 
+  const landlord = landlordName(companyId);
   const place = `${propertyName}${unitName && unitName !== propertyName ? ` (${unitName})` : ''}`;
   const subject = `Rent Payment Due: ${formattedAmount} for ${agentName ? place : propertyName} (Due: ${formattedDueDate})`;
 
@@ -405,7 +408,7 @@ export const sendRentDueNoticeEmail = async ({
 <body>
   <div class="card">
     <div class="header">
-      <div class="brand">FT Accountants UK &amp; Property Finance</div>
+      <div class="brand">${landlord}</div>
       <h1 class="title">Rent Due Payment Notice</h1>
       <p class="subtitle">${agentName ? 'Rent Reminder to the Managing Agent' : 'Official Tenancy Demand from Landlord Management'}</p>
     </div>
@@ -468,14 +471,14 @@ export const sendRentDueNoticeEmail = async ({
 
       <div class="signature">
         Kind regards,<br>
-        <strong style="color: #0f172a;">Kamran Ijaz</strong> (Director / Boss)<br>
-        <strong style="color: #0f172a;">Fahad Rasheed</strong> (Property Manager)<br>
-        <span>FT Accountants UK &middot; Management &amp; Accounts Division</span><br>
-        <span style="color: #059669; font-weight: 600;">${replyToEmail}</span>
+        <strong style="color: #0f172a;">${MANAGER.name}</strong><br>
+        ${MANAGER.title}, ${landlord}<br>
+        Contact Number: ${MANAGER.phone}<br>
+        Mobile: ${MANAGER.mobile}
       </div>
     </div>
     <div class="footer">
-      This is an automated rental accounting demand issued on behalf of FT Accountants UK &amp; Property Finance.
+      This is an automated rental accounting demand issued on behalf of ${landlord}.
     </div>
   </div>
 </body>
@@ -488,7 +491,7 @@ export const sendRentDueNoticeEmail = async ({
     html,
     config: {
       ...config,
-      fromName: config.fromName || 'Kamran Ijaz & Fahad Rasheed (FT Accountants)',
+      fromName: config.fromName || senderName(companyId),
       replyTo: replyToEmail,
       bcc: config.bcc !== undefined ? config.bcc : replyToEmail,
     },

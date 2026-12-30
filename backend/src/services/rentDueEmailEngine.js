@@ -201,7 +201,6 @@ export const evaluateAndSendRentDueEmails = async ({
       smtpUser: config.smtpUser,
       smtpPass: config.smtpPass,
       fromEmail: config.fromEmail,
-      fromName: 'Kamran Ijaz & Fahad Rasheed (FT Accountants)',
       replyTo: replyToEmail,
       bcc: '', // the office gets its own alert below instead of a copy of each reminder
     };
@@ -249,6 +248,7 @@ export const evaluateAndSendRentDueEmails = async ({
       }
 
       const sendRes = await sendRentDueNoticeEmail({
+        companyId: schedule.companyId,
         tenantName,
         tenantEmail: sentTo,
         agentName: recipient.type === 'AGENT' ? recipient.name : '',

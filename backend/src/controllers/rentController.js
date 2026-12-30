@@ -463,6 +463,7 @@ export const sendRentNotice = async (req, res) => {
       config.rentDueReplyTo || process.env.RENT_DUE_REPLY_TO || 'ftaccountants@hotmail.com';
 
     const sendRes = await sendRentDueNoticeEmail({
+      companyId: req.companyId,
       tenantName,
       tenantEmail: sentTo,
       agentName: recipient.type === 'AGENT' ? recipient.name : '',
@@ -479,7 +480,6 @@ export const sendRentNotice = async (req, res) => {
         smtpUser: config.smtpUser,
         smtpPass: config.smtpPass,
         fromEmail: config.fromEmail,
-        fromName: 'Kamran Ijaz & Fahad Rasheed (FT Accountants)',
         replyTo: replyToEmail,
         bcc: replyToEmail,
       },
@@ -537,6 +537,7 @@ export const sendTestRentDueNotice = async (req, res) => {
       config.rentDueReplyTo || process.env.RENT_DUE_REPLY_TO || 'ftaccountants@hotmail.com';
 
     const sendRes = await sendRentDueNoticeEmail({
+      companyId: req.companyId,
       tenantName: 'Test Tenant (Rizwan)',
       tenantEmail: targetEmail,
       propertyName: 'Sample UK Property',
@@ -552,7 +553,6 @@ export const sendTestRentDueNotice = async (req, res) => {
         smtpUser: config.smtpUser,
         smtpPass: config.smtpPass,
         fromEmail: config.fromEmail,
-        fromName: 'Kamran Ijaz & Fahad Rasheed (FT Accountants)',
         replyTo: replyToEmail,
         bcc: '', // Do not BCC ftaccountants during test dispatch
       },
