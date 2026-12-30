@@ -56,7 +56,7 @@ export const renderTenantStatementPdf = (reportData, logoPath) => {
     period: content.period,
     before: content.before.map(([label, value, isBalance]) => [label, isBalance ? balanceText(value) : value]),
     columns: [
-      { label: 'Date', width: 58 }, { label: 'Reference', width: 102, fit: true }, { label: 'Description', width: 139 }, { label: 'Payee', width: 84 },
+      { label: 'Date', width: 58, fit: true }, { label: 'Reference', width: 102, fit: true }, { label: 'Description', width: 143 }, { label: 'Payee', width: 107 },
       amount('Debit', 44), amount('Credit', 46), amount('Balance', 50),
     ],
     rows: [
