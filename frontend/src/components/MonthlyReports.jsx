@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, FileSpreadsheet, FileText, Loader2, RefreshCw } from 'lucide-react';
+import EmailReportButton from './EmailReportButton.jsx';
 import { reportsAPI } from '../services/api.js';
 import { formatGBP, formatUKDate } from '../utils/formatters.js';
 
@@ -145,12 +146,13 @@ export default function MonthlyReports({ selectedCompany }) {
     load(chosen);
   };
 
+  // Always the period on screen, even if the month boxes were changed since.
+  const file = (format) => reportsAPI.downloadMonthlyReport(format, { from: report.from, to: report.to, hide: hidden.join(',') || undefined }, selectedCompany?.slug);
   const download = async (format) => {
     setDownloading(format);
     setError('');
     try {
-      // Always the period on screen, even if the month boxes were changed since.
-      await reportsAPI.downloadMonthlyReport(format, { from: report.from, to: report.to, hide: hidden.join(',') || undefined }, selectedCompany?.slug);
+      await file(format);
     } catch (err) {
       setError(err.message || 'The file could not be downloaded.');
     } finally {
@@ -200,6 +202,7 @@ export default function MonthlyReports({ selectedCompany }) {
               {downloading === format ? <Loader2 size={15} className="animate-spin" /> : <Icon size={15} />} {label}
             </button>
           ))}
+          <div className="text-sm"><EmailReportButton disabled={!report} formats={[['PDF', () => file('pdf')], ['Excel', () => file('excel')]]} /></div>
         </div>
       </form>
 

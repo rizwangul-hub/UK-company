@@ -1,5 +1,7 @@
 import express from 'express';
+import multer from 'multer';
 import {
+  emailReport,
   getDashboardStats,
   getPropertyProfitability,
   getFinancialYearReport,
@@ -21,6 +23,7 @@ import { protect } from '../middleware/auth.js';
 import { requireCompanyContext } from '../middleware/companyContext.js';
 
 const router = express.Router();
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 1 } });
 
 // Master Consolidated All-Companies Endpoints (Protected by user auth, no single-company lock)
 router.get('/consolidated/overview', protect, getConsolidatedOverview);
@@ -39,6 +42,9 @@ router.get('/ledger/export/excel', protect, requireCompanyContext, exportLedgerE
 router.post('/ledger/export/excel', protect, requireCompanyContext, exportLedgerExcel);
 router.get('/ledger/export/pdf', protect, requireCompanyContext, exportLedgerPdf);
 router.post('/ledger/export/pdf', protect, requireCompanyContext, exportLedgerPdf);
+
+// Email a finished report file to the office
+router.post('/email', protect, requireCompanyContext, upload.single('file'), emailReport);
 
 // Direct Property Landlord Rent Statement (No Inside Units)
 router.get('/monthly', protect, requireCompanyContext, getMonthlyReport);

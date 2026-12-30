@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { ledgerAPI, accountsAPI, reportsAPI, getApiCache, downloadCsvRows } from '../services/api.js';
 import { formatGBP, formatUKDate } from '../utils/formatters.js';
+import EmailReportButton from '../components/EmailReportButton.jsx';
 import SingleVoucherPrintModal from '../components/SingleVoucherPrintModal.jsx';
 import ReportExportModal from '../components/ReportExportModal.jsx';
 import EditTransactionModal from '../components/EditTransactionModal.jsx';
@@ -80,7 +81,7 @@ export function formatPropertyType(p) {
 const formatOwed = (owed) => (owed > 0 ? `(${formatGBP(owed)})` : formatGBP(Math.abs(owed || 0)));
 
 /** Statement of account for a tenant or a property: the same layout as the PDF and Excel files. */
-function AccountStatement({ statement, summary, entries, onOpen }) {
+function AccountStatement({ statement, summary, entries, onOpen, actions }) {
   const from = formatUKDate(statement.from);
   const to = formatUKDate(statement.to);
   const startDay = formatUKDate(new Date(new Date(statement.from).getTime() - 86400000));
@@ -147,6 +148,7 @@ function AccountStatement({ statement, summary, entries, onOpen }) {
         />
         <p className="text-xs text-slate-500">Amounts in brackets are owed by the tenant.</p>
       </div>
+      {actions}
     </div>
   );
 }
@@ -417,7 +419,7 @@ export function LedgerPage({ selectedCompany }) {
     });
     rows.push(['GRAND TOTAL', '', headSummaryData.grandTotalCount, formatAmount(headSummaryData.grandTotalPayments), formatAmount(headSummaryData.grandTotalReceipts), formatAmount(headSummaryData.netLiquidity)]);
     const compPrefix = selectedCompany?.slug ? `${selectedCompany.slug}_` : 'UK_';
-    downloadCsvRows([headers, ...rows], `${compPrefix}Head_Summary_${datePreset}.csv`);
+    return downloadCsvRows([headers, ...rows], `${compPrefix}Head_Summary_${datePreset}.csv`);
   };
 
   // Query Ledger
@@ -518,7 +520,7 @@ export function LedgerPage({ selectedCompany }) {
 
     const cleanTitle = (ledgerData.ledgerTitle || 'Ledger').replace(/[^a-zA-Z0-9_-]/g, '_');
     const compPrefix = selectedCompany?.slug ? `${selectedCompany.slug}_` : 'UK_';
-    downloadCsvRows([headers, ...rows], `${compPrefix}Ledger_${cleanTitle}_${datePreset}.csv`);
+    return downloadCsvRows([headers, ...rows], `${compPrefix}Ledger_${cleanTitle}_${datePreset}.csv`);
   };
 
   // --------------------------------------------------------------------------
@@ -552,27 +554,30 @@ export function LedgerPage({ selectedCompany }) {
     }
   };
 
+  // What the server needs to make the file of the ledger on screen, or of the ticked rows.
+  const exportPayload = (useSelected = false) => {
+    const isHead = ledgerType === 'HEAD';
+    return {
+      scope: useSelected
+        ? 'SELECTED'
+        : isHead
+        ? (drilldownSubHead ? 'SUB_HEAD' : 'HEAD')
+        : (ledgerType === 'CONSOLIDATED' ? 'COMPLETE' : ledgerType),
+      entityId: useSelected ? undefined : (selectedEntityId || undefined),
+      head: isHead ? (drilldownHead || undefined) : undefined,
+      subHead: isHead ? (drilldownSubHead || undefined) : undefined,
+      datePreset,
+      startDate: datePreset === 'CUSTOM' ? startDate : undefined,
+      endDate: datePreset === 'CUSTOM' ? endDate : undefined,
+      search: searchQuery || undefined,
+      selectedIds: useSelected ? selectedRowIds : undefined,
+    };
+  };
+
   const handleExportDirect = async (type, useSelected = false) => {
     try {
       setDirectExporting(true);
-      const isHead = ledgerType === 'HEAD';
-      const payload = {
-        scope: useSelected
-          ? 'SELECTED'
-          : isHead
-          ? (drilldownSubHead ? 'SUB_HEAD' : 'HEAD')
-          : (ledgerType === 'CONSOLIDATED' ? 'COMPLETE' : ledgerType),
-        entityId: useSelected ? undefined : (selectedEntityId || undefined),
-        head: isHead ? (drilldownHead || undefined) : undefined,
-        subHead: isHead ? (drilldownSubHead || undefined) : undefined,
-        datePreset,
-        startDate: datePreset === 'CUSTOM' ? startDate : undefined,
-        endDate: datePreset === 'CUSTOM' ? endDate : undefined,
-        search: searchQuery || undefined,
-      };
-      if (useSelected) {
-        payload.selectedIds = selectedRowIds;
-      }
+      const payload = exportPayload(useSelected);
       if (type === 'excel') {
         await reportsAPI.downloadLedgerExcel(payload);
       } else {
@@ -616,6 +621,23 @@ export function LedgerPage({ selectedCompany }) {
     if (option.kind === 'ALL') return handleBackToSummary();
     return option.kind === 'SUB_HEAD' ? handleDrilldown(null, option.id) : handleDrilldown(option.id, null);
   };
+
+  const onSummary = ledgerType === 'HEAD' && headViewMode === 'SUMMARY';
+  const mailName = (ext) => `${(ledgerData?.ledgerTitle || 'Ledger').replace(/[^a-zA-Z0-9]+/g, '_')}_${new Date().toISOString().slice(0, 10)}.${ext}`;
+  const emailButton = (up) => (
+    <EmailReportButton
+      up={up}
+      disabled={onSummary ? !headSummaryData : loading || !ledgerData?.entries?.length}
+      formats={[
+        // The heads summary has no PDF or Excel file of its own.
+        ...(onSummary ? [] : [
+          ['PDF', () => reportsAPI.downloadLedgerPdf(exportPayload(), mailName('pdf'))],
+          ['Excel', () => reportsAPI.downloadLedgerExcel(exportPayload(), mailName('xlsx'))],
+        ]),
+        ['CSV', handleExportCSV],
+      ]}
+    />
+  );
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
@@ -709,6 +731,7 @@ export function LedgerPage({ selectedCompany }) {
             <Printer size={13} />
             Print
           </button>
+          <div className="text-xs">{emailButton(false)}</div>
         </div>
       </div>
 
@@ -1360,7 +1383,14 @@ export function LedgerPage({ selectedCompany }) {
                 Querying database transactions...
               </div>
             ) : ledgerData.statement ? (
-              <AccountStatement statement={ledgerData.statement} summary={summary} entries={entries} onOpen={setActiveVoucher} />
+              <AccountStatement statement={ledgerData.statement} summary={summary} entries={entries} onOpen={setActiveVoucher} actions={(
+                <div className="flex flex-wrap gap-2 pt-2 print:hidden">
+                  {[['Print', () => window.print()], ['Export to PDF', () => handleExportDirect('pdf')], ['Export to Excel', () => handleExportDirect('excel')]].map(([label, onClick]) => (
+                    <button key={label} type="button" disabled={directExporting} onClick={onClick} className="rounded-lg border border-slate-300 dark:border-slate-600 px-3.5 py-2 font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer">{label}</button>
+                  ))}
+                  {emailButton(true)}
+                </div>
+              )} />
             ) : entries.length === 0 ? (
               <div className="py-16 text-center border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
                 <BookOpen size={32} className="mx-auto text-slate-400 mb-2.5" />

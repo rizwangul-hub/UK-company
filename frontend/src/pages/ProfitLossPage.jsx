@@ -33,6 +33,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { pnlAPI, propertiesAPI, getApiCache } from '../services/api.js';
+import EmailReportButton from '../components/EmailReportButton.jsx';
 import { formatGBP, formatUKDate } from '../utils/formatters.js';
 import SingleVoucherPrintModal from '../components/SingleVoucherPrintModal.jsx';
 import pixxLogo from '../assets/logo.png';
@@ -83,13 +84,7 @@ export function ProfitLossPage({ selectedCompany }) {
       setLoading(true);
       setErrorMsg('');
 
-      const params = {
-        propertyId: selectedPropertyId || undefined,
-        datePreset,
-        startDate: datePreset === 'CUSTOM' ? startDate : undefined,
-        endDate: datePreset === 'CUSTOM' ? endDate : undefined,
-        taxYear: datePreset === 'UK_TAX_YEAR' ? taxYear : undefined,
-      };
+      const params = exportParams();
 
       const res = await pnlAPI.getReport(params, { forceRefresh: force });
       if (res?.success && res.data) {
@@ -117,15 +112,16 @@ export function ProfitLossPage({ selectedCompany }) {
   };
 
   // Direct Exports
+  const exportParams = () => ({
+    propertyId: selectedPropertyId || undefined,
+    datePreset,
+    startDate: datePreset === 'CUSTOM' ? startDate : undefined,
+    endDate: datePreset === 'CUSTOM' ? endDate : undefined,
+    taxYear: datePreset === 'UK_TAX_YEAR' ? taxYear : undefined,
+  });
   const handleExportExcel = async () => {
     try {
-      await pnlAPI.downloadExcel({
-        propertyId: selectedPropertyId || undefined,
-        datePreset,
-        startDate: datePreset === 'CUSTOM' ? startDate : undefined,
-        endDate: datePreset === 'CUSTOM' ? endDate : undefined,
-        taxYear: datePreset === 'UK_TAX_YEAR' ? taxYear : undefined,
-      });
+      await pnlAPI.downloadExcel(exportParams());
     } catch (err) {
       alert(err.message || 'Excel export failed');
     }
@@ -133,13 +129,7 @@ export function ProfitLossPage({ selectedCompany }) {
 
   const handleExportPdf = async () => {
     try {
-      await pnlAPI.downloadPdf({
-        propertyId: selectedPropertyId || undefined,
-        datePreset,
-        startDate: datePreset === 'CUSTOM' ? startDate : undefined,
-        endDate: datePreset === 'CUSTOM' ? endDate : undefined,
-        taxYear: datePreset === 'UK_TAX_YEAR' ? taxYear : undefined,
-      });
+      await pnlAPI.downloadPdf(exportParams());
     } catch (err) {
       alert(err.message || 'PDF export failed');
     }
@@ -147,13 +137,7 @@ export function ProfitLossPage({ selectedCompany }) {
 
   const handleExportCsv = async () => {
     try {
-      await pnlAPI.downloadCsv({
-        propertyId: selectedPropertyId || undefined,
-        datePreset,
-        startDate: datePreset === 'CUSTOM' ? startDate : undefined,
-        endDate: datePreset === 'CUSTOM' ? endDate : undefined,
-        taxYear: datePreset === 'UK_TAX_YEAR' ? taxYear : undefined,
-      });
+      await pnlAPI.downloadCsv(exportParams());
     } catch (err) {
       alert(err.message || 'CSV export failed');
     }
@@ -266,6 +250,17 @@ export function ProfitLossPage({ selectedCompany }) {
             <Printer size={13} />
             <span>Print</span>
           </button>
+
+          <div className="text-xs">
+            <EmailReportButton
+              disabled={!reportData || loading}
+              formats={[
+                ['PDF', () => pnlAPI.downloadPdf(exportParams())],
+                ['Excel', () => pnlAPI.downloadExcel(exportParams())],
+                ['CSV', () => pnlAPI.downloadCsv(exportParams())],
+              ]}
+            />
+          </div>
 
           <button
             onClick={() => fetchPnL(true)}

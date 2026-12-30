@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, FileSpreadsheet, FileText, ListPlus, Loader2, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { cashFlowAPI, propertiesAPI } from '../services/api.js';
+import EmailReportButton from '../components/EmailReportButton.jsx';
 import { ModalPortal } from '../components/ModalPortal.jsx';
 import { formatMonthLabel, formatUKDate } from '../utils/formatters.js';
 
@@ -384,6 +385,10 @@ export function CashFlowPage({ selectedCompany }) {
               {busy === format ? <Loader2 size={15} className="animate-spin" /> : <Icon size={15} />} {label}
             </button>
           ))}
+          <div className="text-sm"><EmailReportButton disabled={!report || Boolean(busy)} formats={[
+            ['PDF', () => cashFlowAPI.download('pdf', { to: report.toMonth, late: report.lateDays || undefined }, selectedCompany?.slug)],
+            ['Excel', () => cashFlowAPI.download('excel', { to: report.toMonth, late: report.lateDays || undefined }, selectedCompany?.slug)],
+          ]} /></div>
         </div>
       </form>
 

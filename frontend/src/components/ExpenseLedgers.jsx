@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, ChevronDown, FileSpreadsheet, FileText, Loader2, RefreshCw } from 'lucide-react';
+import EmailReportButton from './EmailReportButton.jsx';
 import { reportsAPI } from '../services/api.js';
 import { formatGBP, formatUKDate } from '../utils/formatters.js';
 
@@ -76,12 +77,13 @@ export default function ExpenseLedgers({ selectedCompany }) {
     load(lastTwelveMonths());
   }, [selectedCompany?.id]);
 
+  // Always the period on screen, even if the dates were changed since.
+  const file = (format) => reportsAPI.downloadExpenseLedgers(format, { from: report.from, to: report.to }, selectedCompany?.slug);
   const download = async (format) => {
     setDownloading(format);
     setError('');
     try {
-      // Always the period on screen, even if the dates were changed since.
-      await reportsAPI.downloadExpenseLedgers(format, { from: report.from, to: report.to }, selectedCompany?.slug);
+      await file(format);
     } catch (err) {
       setError(err.message || 'The file could not be downloaded.');
     } finally {
@@ -115,6 +117,7 @@ export default function ExpenseLedgers({ selectedCompany }) {
               {downloading === format ? <Loader2 size={15} className="animate-spin" /> : <Icon size={15} />} {label}
             </button>
           ))}
+          <div className="text-sm"><EmailReportButton disabled={loading || !report?.ledgers.length} formats={[['PDF', () => file('pdf')], ['Excel', () => file('excel')]]} /></div>
         </div>
       </form>
 

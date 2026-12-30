@@ -572,7 +572,7 @@ export const ledgerAPI = {
 // and a BOM is added so Excel reads "£" correctly.
 export const downloadCsvRows = (rows, filename) => {
   const csv = rows.map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
-  triggerBlobDownload(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }), filename);
+  return deliverFile(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }), filename);
 };
 
 export const triggerBlobDownload = (blob, filename) => {
@@ -584,6 +584,32 @@ export const triggerBlobDownload = (blob, filename) => {
   link.click();
   link.remove();
   window.setTimeout(() => window.URL.revokeObjectURL(url), 30_000);
+};
+
+// What happens to a finished report file: it is saved, or emailed to the office.
+let deliverFile = triggerBlobDownload;
+
+const emailFile = async (blob, filename) => {
+  const form = new FormData();
+  form.append('file', blob, filename);
+  try {
+    return (await api.post('/reports/email', form, { headers: { 'Content-Type': 'multipart/form-data' } })).data;
+  } catch (error) {
+    throw new Error(error.response?.data?.message || 'The email could not be sent. Please check the internet connection.', { cause: error });
+  }
+};
+
+/**
+ * Runs one of the download functions of this file, but emails the report instead of saving it.
+ * Each of them notes where its file goes before it waits for the server, so other downloads are not affected.
+ */
+export const emailInstead = (download) => {
+  deliverFile = emailFile;
+  try {
+    return Promise.resolve(download());
+  } finally {
+    deliverFile = triggerBlobDownload;
+  }
 };
 
 async function reportErrorMessage(blob) {
@@ -630,6 +656,7 @@ export const agentsAPI = {
 };
 
 async function downloadReportFile(request, filename, format) {
+  const deliver = deliverFile;
   const label = format === 'pdf' ? 'PDF' : 'Excel';
   let response;
   try {
@@ -645,8 +672,7 @@ async function downloadReportFile(request, filename, format) {
   if (!signature.every((byte, index) => byte === prefix[index])) {
     throw new Error(await reportErrorMessage(blob) || `The server returned an invalid ${label} report. Please try again.`);
   }
-  triggerBlobDownload(blob, filename);
-  return true;
+  return (await deliver(blob, filename)) || true;
 }
 
 // --------------------------------------------------------------------------
@@ -769,13 +795,13 @@ export const pnlAPI = {
   downloadPdf: async (params) =>
     downloadReportFile(api.get('/pnl/export/pdf', { params, responseType: 'blob' }), `Profit_and_Loss_${params?.datePreset || 'Statement'}.pdf`, 'pdf'),
   downloadCsv: async (params, customFilename) => {
+    const deliver = deliverFile;
     const res = await api.get('/pnl/export/csv', {
       params,
       responseType: 'blob',
     });
     const filename = customFilename || `UK_Property_Profit_and_Loss_${params?.datePreset || 'Statement'}.csv`;
-    triggerBlobDownload(res.data, filename);
-    return true;
+    return (await deliver(res.data, filename)) || true;
   },
 };
 

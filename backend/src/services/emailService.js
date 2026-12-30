@@ -70,7 +70,7 @@ const formatUKDate = (d) => {
 /**
  * Sends a generic email
  */
-export const sendEmail = async ({ to, subject, html, text, config = {} }) => {
+export const sendEmail = async ({ to, subject, html, text, attachments, config = {} }) => {
   const transporter = createTransporter(config);
   if (!transporter) {
     console.warn('[EmailService] SMTP not configured. Cannot send email to:', to);
@@ -107,6 +107,9 @@ export const sendEmail = async ({ to, subject, html, text, config = {} }) => {
     };
     if (bcc) {
       mailOptions.bcc = bcc;
+    }
+    if (attachments?.length) {
+      mailOptions.attachments = attachments;
     }
     const info = await transporter.sendMail(mailOptions);
 

@@ -11,6 +11,7 @@ import { withRentReceived } from '../services/rentBillService.js';
 import { buildMonthlyReport, hideColumns } from '../services/monthlyReportService.js';
 import { monthlyReportExcel, monthlyReportPdf } from '../services/monthlyReportExport.js';
 import { buildExpenseLedgers, expenseLedgersExcel, expenseLedgersPdf } from '../services/expenseLedgerService.js';
+import { emailReportFile } from '../services/reportEmailService.js';
 import { calculateProfitAndLoss, classifyTransaction } from '../services/profitLossService.js';
 import { apiSuccess, apiError } from '../utils/apiResponse.js';
 import { getCompanyById, normalizeCompanyId } from '../config/companies.js';
@@ -25,6 +26,20 @@ import {
   generateConsolidatedGroupExcelReport,
   generateConsolidatedGroupPdfReport,
 } from '../services/consolidatedReportService.js';
+
+/** Emails a report file the user has just made to the office. */
+export const emailReport = async (req, res) => {
+  try {
+    const sent = await emailReportFile({
+      file: req.file,
+      companyName: req.company?.name || req.companyId,
+      sentBy: req.user?.name || req.user?.email,
+    });
+    return apiSuccess(res, sent, `${sent.filename} was sent to ${sent.sentTo}.`);
+  } catch (error) {
+    return apiError(res, error.message || 'The report could not be emailed.', error.status || 502, error);
+  }
+};
 
 export const getDashboardStats = async (req, res) => {
   try {
