@@ -34,7 +34,7 @@ export const LEDGER_GROUPS = [
   {
     title: 'Financial & Tax Reporting',
     items: [
-      { id: 'REPORT_SUMMARY', label: 'Summary', page: 'reports', view: 'Summary' },
+      { id: 'REPORT_SUMMARY', label: 'Rent Summary', page: 'reports', view: 'Summary' },
       { id: 'REPORT_PROFIT_LOSS', label: 'Profit and Loss', page: 'reports', view: 'Profit and Loss' },
       { id: 'REPORT_BALANCE_SHEET', label: 'Balance Sheet', page: 'reports', view: 'Balance Sheet' },
       { id: 'REPORT_RENT', label: 'Rent Receipts', page: 'reports', view: 'Rent Receipts' },

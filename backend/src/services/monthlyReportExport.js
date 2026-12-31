@@ -128,7 +128,7 @@ export function monthlyReportPdf(report) {
   return renderReportPdf({
     title: 'Monthly Reports',
     sections: [
-      section('Summary', ['summary', 'summary-months'], {
+      section('Rent Summary', ['summary', 'summary-months'], {
         metrics: [
           { label: 'Rent received', value: formatGBP(totals.rent), tone: 'green' },
           { label: 'Running costs', value: formatGBP(totals.expenses), tone: 'red' },

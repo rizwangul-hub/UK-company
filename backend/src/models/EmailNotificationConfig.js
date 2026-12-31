@@ -117,6 +117,8 @@ const emailNotificationConfigSchema = new mongoose.Schema(
         new mongoose.Schema(
           {
             scheduleId: { type: mongoose.Schema.Types.ObjectId, ref: 'RentSchedule' },
+            // Set on reminders sent by hand for everything a lease owes.
+            agreementId: { type: mongoose.Schema.Types.ObjectId, ref: 'TenancyAgreement' },
             tenantName: { type: String, default: '' },
             recipientType: { type: String, enum: ['TENANT', 'AGENT'], default: 'TENANT' },
             propertyName: { type: String, default: '' },

@@ -434,6 +434,9 @@ export const rentAPI = {
     const res = await api.post(`/rent/schedules/${id}/send-notice`);
     return res.data;
   },
+  // Never from the cache: it must show what is owed now.
+  getOutstandingReminder: async (params) => (await api.get('/rent/outstanding-reminder', { params })).data,
+  sendOutstandingReminder: async (data) => (await api.post('/rent/outstanding-reminder', data)).data,
   checkRentDueNoticesNow: async () => {
     const res = await api.post('/rent/due-notices/check-now');
     return res.data;

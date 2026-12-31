@@ -168,13 +168,15 @@ export function LedgerPage({ selectedCompany, initialReport = '' }) {
   const report = ledgerTypeOf(reportId);
   const [pnl, setPnl] = useState(null);
   const reportRef = useRef(null);
+  const accountRef = useRef(null); // the ledger opened from a report
+  const [fromReport, setFromReport] = useState(''); // the report that a ledger was opened from
   const reportPicked = useRef(Boolean(initialReport));
 
   // The menu is tall, so bring a chosen report into view.
   useEffect(() => {
     // After the layout has put a newly opened page at its top.
     const timer = setTimeout(() => {
-      if (reportPicked.current) reportRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (reportPicked.current) (reportRef.current || accountRef.current)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       reportPicked.current = false;
     }, 0);
     return () => clearTimeout(timer);
@@ -633,7 +635,21 @@ export function LedgerPage({ selectedCompany, initialReport = '' }) {
   const openHead = drilldownSubHead ? `S:${drilldownSubHead}` : `H:${drilldownHead}`;
   const selectedKey = ledgerType !== 'HEAD' ? String(selectedEntityId) : headViewMode === 'SUMMARY' ? 'ALL' : openHead;
 
+  /** From a line of the Rent Summary: the tenant's whole account, or the property's when it has no tenant now. */
+  const openAccount = ({ tenantId, propertyId, unitId }) => {
+    const hasTenant = (entitiesMap.tenants || []).some((t) => String(t.id) === tenantId);
+    reportPicked.current = true;
+    setFromReport(reportId);
+    setReportId('');
+    setSearchQuery('');
+    setDatePreset('ALL');
+    setLedgerData(null);
+    setLedgerType(hasTenant ? 'TENANT' : 'PROPERTY_RENT');
+    setSelectedEntityId(hasTenant ? tenantId : unitId || propertyId);
+  };
+
   const chooseLedger = (type) => {
+    setFromReport('');
     if (ledgerTypeOf(type)?.page) {
       reportPicked.current = true;
       return setReportId(type);
@@ -684,7 +700,7 @@ export function LedgerPage({ selectedCompany, initialReport = '' }) {
         {menu}
         <div ref={reportRef} className="min-h-screen scroll-mt-4">
           {report.page === 'reports'
-            ? <ReportsPage selectedCompany={selectedCompany} view={report.view} />
+            ? <ReportsPage selectedCompany={selectedCompany} view={report.view} onOpenLedger={openAccount} />
             : <ProfitLossPage selectedCompany={selectedCompany} viewTab={report.view} onReport={setPnl} />}
         </div>
       </div>
@@ -789,8 +805,14 @@ export function LedgerPage({ selectedCompany, initialReport = '' }) {
         </div>
       </div>
 
+      {fromReport && (
+        <button type="button" onClick={() => chooseLedger(fromReport)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-600 px-3.5 py-2 text-sm font-semibold text-slate-800 dark:text-slate-100 cursor-pointer print:hidden">
+          <ArrowLeft size={15} /> Back to {ledgerTypeOf(fromReport).label}
+        </button>
+      )}
+
       {/* Filter & Selector Bar */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-4">
+      <div ref={accountRef} className="scroll-mt-20 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-4">
         <form onSubmit={handleSearchSubmit} className={`grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs ${picking ? 'lg:grid-cols-4' : ''}`}>
           {picking && (
             <div className="sm:col-span-2 min-w-0">

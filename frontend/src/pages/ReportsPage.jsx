@@ -20,7 +20,7 @@ import MonthlyReports from '../components/MonthlyReports.jsx';
 import ExpenseLedgers from '../components/ExpenseLedgers.jsx';
 
 /** One report at a time; the ledger menu chooses it. view: 'expenses', 'tax', 'profitability' or the name of a monthly report. */
-export function ReportsPage({ selectedCompany, view = 'Summary' }) {
+export function ReportsPage({ selectedCompany, view = 'Summary', onOpenLedger }) {
   const activeTab = ['expenses', 'tax', 'profitability'].includes(view) ? view : 'monthly';
 
   // Tax Report State
@@ -227,7 +227,7 @@ export function ReportsPage({ selectedCompany, view = 'Summary' }) {
         </div>
       </div>
 
-      {activeTab === 'monthly' && <MonthlyReports selectedCompany={selectedCompany} view={view} />}
+      {activeTab === 'monthly' && <MonthlyReports selectedCompany={selectedCompany} view={view} onOpenLedger={onOpenLedger} />}
       {activeTab === 'expenses' && <ExpenseLedgers selectedCompany={selectedCompany} />}
 
       {/* Tab 1: Company tax summary */}

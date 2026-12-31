@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, FileSpreadsheet, FileText, Loader2, RefreshCw } from 'lucide-react';
+import { AlertCircle, CheckCircle2, FileSpreadsheet, FileText, Loader2, Mail, RefreshCw } from 'lucide-react';
 import EmailReportButton from './EmailReportButton.jsx';
+import RentReminderModal from './RentReminderModal.jsx';
 import { reportsAPI } from '../services/api.js';
 import { formatGBP, formatUKDate } from '../utils/formatters.js';
 
@@ -66,7 +67,7 @@ function ColumnPicker({ columns, hidden, onChange }) {
   );
 }
 
-function ReportTable({ table, hidden }) {
+function ReportTable({ table, hidden, onOpenLedger, onRemind }) {
   const columns = table.columns.map((column, i) => ({ ...column, i })).filter((column) => !hidden.includes(column.key));
   const note = [table.note, ...columns.map((column) => column.note)].filter(Boolean).join(' ');
   const cell = '!px-3 !py-2 !text-xs';
@@ -89,7 +90,12 @@ function ReportTable({ table, hidden }) {
               <tr key={r} className={`no-hover ${ROW_FILL[row.fill] || ROW_STYLE[row.style]}`}>
                 {columns.map(({ i, ...column }) => (
                   <td key={i} className={`${cell} ${side(column.type)} ${i === 0 ? `sticky left-0 z-10 min-w-36 sm:min-w-52 ${ROW_FILL[row.fill] || FIRST_CELL[row.style]}` : ''} ${column.wide ? 'min-w-64' : ''}`}>
-                    {show(row.cells[i], column.type)}
+                    {column.key === 'outstanding' && row.link?.owed && (
+                      <button type="button" onClick={() => onRemind({ ...row.link, name: row.cells[0] })} title="Email a reminder" aria-label={`Email a reminder for ${row.cells[0]}`} className="mr-2.5 inline-flex rounded-md bg-teal-700 hover:bg-teal-800 !text-white p-1.5 align-middle cursor-pointer print:hidden"><Mail size={13} /></button>
+                    )}
+                    {row.link && i === 0 && onOpenLedger ? (
+                      <button type="button" onClick={() => onOpenLedger(row.link)} title="Open the full ledger" className="text-left underline decoration-slate-400 underline-offset-2 hover:decoration-2 cursor-pointer">{row.cells[i]}</button>
+                    ) : show(row.cells[i], column.type)}
                   </td>
                 ))}
               </tr>
@@ -107,7 +113,8 @@ const thisMonth = () => {
 };
 
 /** The owner's reports: summary, profit and loss, balance sheet, rent and interest, by month. */
-export default function MonthlyReports({ selectedCompany, view = 'Summary' }) {
+export default function MonthlyReports({ selectedCompany, view = 'Summary', onOpenLedger }) {
+  const [remind, setRemind] = useState(null); // the line whose reminder is open
   const [report, setReport] = useState(null);
   const [picked, setPicked] = useState(null); // null: the usual columns
   const [mode, setMode] = useState('month'); // 'month': one month, 'range': from one month to another
@@ -247,12 +254,13 @@ export default function MonthlyReports({ selectedCompany, view = 'Summary' }) {
             {tab.tables.map((id) => report.tables.find((table) => table.id === id)).filter(Boolean).map((table) => (
               <React.Fragment key={table.id}>
                 {table.columns.some((column) => column.key) && <ColumnPicker columns={table.columns} hidden={hidden} onChange={setPicked} />}
-                <ReportTable table={table} hidden={hidden} />
+                <ReportTable table={table} hidden={hidden} onOpenLedger={onOpenLedger} onRemind={setRemind} />
               </React.Fragment>
             ))}
           </div>
         </>
       )}
+      {remind && <RentReminderModal place={remind} onClose={() => setRemind(null)} />}
     </div>
   );
 }

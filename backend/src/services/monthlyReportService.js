@@ -288,6 +288,8 @@ export const composeMonthlyReport = ({
       places.set(key, {
         property: property?.name || 'Not linked to a property',
         unitCount: owned.length,
+        // What the screen opens, or writes to, from this line.
+        link: property && { propertyId, unitId: idOf(unit), tenantId: idOf(lease?.tenantId) },
         unit: missing ? NO_UNIT : unit?.unitName || property?.name || '-',
         gross, fee: round2(lease?.agentCommission || 0), dueDay: lease?.rentDueDay || '', leased: Boolean(lease), values: blank(),
       });
@@ -372,6 +374,7 @@ export const composeMonthlyReport = ({
     style: 'line',
     ...(r.needs ? { needs: r.needs } : {}),
     ...colourOf(r),
+    ...(r.link ? { link: { ...r.link, owed: r.owed > 0 } } : {}),
     cells: [
       r.name, round2(r.gross), r.fee ? -round2(r.fee) : 0, round2(r.net), round2(r.rent), r.owed === undefined ? '' : round2(r.owed),
       round2(r.gross * 12), round2(r.net * 12), round2(r.interest), round2(r.rent - r.interest),
@@ -416,7 +419,7 @@ export const composeMonthlyReport = ({
 
   const tables = [
     {
-      id: 'summary', sheet: 'Summary', title: 'Summary by Property',
+      id: 'summary', sheet: 'Rent Summary', title: 'Rent Summary',
       note: (summaryRows.some((r) => r.shared) ? 'A building with several units has one line for each unit. ' : '') + (oneMonth
         ? 'Red: nothing was paid for this month. Green: this month was paid in part. No colour: this month is paid or not due yet, or there is no lease.'
         : 'Red: at least one month has no rent paid at all. Green: rent was paid, but less than was due. No colour: nothing is owed, or there is no lease.'),
@@ -519,7 +522,7 @@ export const hideColumns = (report, keys) => ({
 });
 
 /** Each month's bill up to a day: what is left of it, and whether the tenant paid nothing. Commission kept by the agent is not a payment. */
-const billsUntil = (account, periodEnd) => {
+export const billsUntil = (account, periodEnd) => {
   const rows = account.rows.filter((r) => new Date(r.date) <= periodEnd);
   const paid = allocateRent({ ...account, rows });
   const commission = new Map(rows.filter((r) => r.transactionType === 'AGENT_COMMISSION').map((r) => [r.billingMonth, r.received]));
@@ -575,7 +578,7 @@ export const buildMonthlyReport = async (companyId, { from, to } = {}) => {
     Account.find({ companyId }).select('openingBalance currentBalance').lean(),
     Property.find({ companyId }).select('name contractualRent isActive').lean(),
     Unit.find({ companyId }).select('unitName propertyId targetRent isActive').lean(),
-    TenancyAgreement.find({ companyId }).select('propertyId unitId startDate status rentAmount rentDueDay agentCommission').lean(),
+    TenancyAgreement.find({ companyId }).select('tenantId propertyId unitId startDate status rentAmount rentDueDay agentCommission').lean(),
     Mortgage.find({ companyId }).select('propertyId lenderName').lean(),
     MortgagePayment.find({ companyId, status: { $ne: 'VOID' }, isDeleted: { $ne: true } }).select('transactionId interestAmount principalAmount feeAmount').lean(),
     rentReceiptTransactionIds(companyId),

@@ -14,6 +14,7 @@ import EmailNotificationConfig from '../models/EmailNotificationConfig.js';
 import { evaluateAndSendRentDueEmails } from '../services/rentDueEmailEngine.js';
 import { recipientsForBills } from '../services/rentReminderRecipient.js';
 import { isUnpaid, withRentReceived } from '../services/rentBillService.js';
+import { previewOutstanding, sendOutstanding } from '../services/outstandingRentEmail.js';
 
 export const generateMonthlySchedules = async (req, res) => {
   try {
@@ -503,6 +504,20 @@ export const sendRentNotice = async (req, res) => {
     return apiError(res, error.message || 'Failed to send rent notice email', 500, error);
   }
 };
+
+const outstandingHandler = (work, message) => async (req, res) => {
+  try {
+    return apiSuccess(res, await work(req), message);
+  } catch (error) {
+    return apiError(res, error.statusCode ? error.message : 'The rent reminder failed.', error.statusCode || 500, error);
+  }
+};
+/** GET /api/rent/outstanding-reminder?propertyId&unitId: who would be written to, and for how much. */
+export const getOutstandingReminder = outstandingHandler(
+  (req) => previewOutstanding({ companyId: req.companyId, propertyId: req.query.propertyId, unitId: req.query.unitId }), 'Reminder ready');
+/** POST /api/rent/outstanding-reminder { leaseId, amount } */
+export const sendOutstandingReminder = outstandingHandler(
+  (req) => sendOutstanding({ companyId: req.companyId, leaseId: req.body.leaseId, amount: req.body.amount }), 'Reminder sent');
 
 /**
  * Triggers automatic rent due-date email evaluation for the active company.

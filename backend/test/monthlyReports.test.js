@@ -124,7 +124,7 @@ test('SUMMARY: hidden columns are left out of the files and the other figures st
   const summary = async (keys) => {
     const book = new ExcelJS.Workbook();
     await book.xlsx.load(await monthlyReportExcel(hideColumns(report, keys)));
-    const sheet = book.getWorksheet('Summary');
+    const sheet = book.getWorksheet('Rent Summary');
     return [5, 6, 7].map((r) => sheet.getRow(r).values.slice(1).map((v) => v?.formula ?? v));
   };
   assert.deepEqual(await summary(['grossMonth', 'agentFee', 'netMonth', 'grossYear', 'netYear', 'outstanding']), [
@@ -158,7 +158,7 @@ test('SUMMARY: rows are red for a month with no rent, green for part paid, and p
   assert.deepEqual(fills, { None: 'red', Part: 'green', Full: undefined, Credit: undefined, TOTAL: undefined });
   const book = new ExcelJS.Workbook();
   await book.xlsx.load(await monthlyReportExcel(hideColumns(report, ['grossYear'])));
-  const colour = (name) => { let found; book.getWorksheet('Summary').eachRow((r) => { if (r.getCell(1).value === name) found = r.getCell(3).fill.fgColor.argb; }); return found; };
+  const colour = (name) => { let found; book.getWorksheet('Rent Summary').eachRow((r) => { if (r.getCell(1).value === name) found = r.getCell(3).fill.fgColor.argb; }); return found; };
   assert.equal(colour('None'), 'FFF9CDD3');
   assert.equal(colour('Part'), 'FFC3E9CF');
   assert.notEqual(colour('Full'), 'FFC3E9CF');
