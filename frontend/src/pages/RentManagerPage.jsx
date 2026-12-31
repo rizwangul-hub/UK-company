@@ -23,6 +23,7 @@ import {
 import { formatGBP, formatUKDate, formatMonthLabel, getCurrentMonth } from '../utils/formatters.js';
 import { rentAPI, accountsAPI, ledgerAPI, reportsAPI, getApiCache } from '../services/api.js';
 import { ModalPortal } from '../components/ModalPortal.jsx';
+import { FileLink } from '../components/FileLink.jsx';
 
 export function RentManagerPage({ selectedCompany }) {
   const currentMonthVal = getCurrentMonth();
@@ -422,15 +423,14 @@ export function RentManagerPage({ selectedCompany }) {
                     <td className="py-3.5 px-4 text-right">
                       <div className="flex items-center justify-end gap-1.5">
                         {s.receiptUrl && (
-                          <a
-                            href={s.receiptUrl}
-                            target="_blank"
-                            rel="noreferrer"
+                          <FileLink
+                            url={s.receiptUrl}
+                            name={s.receiptFilename}
                             className="p-1.5 rounded-xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-400 hover:bg-indigo-500/25 transition"
                             title={`View Payment Receipt: ${s.receiptFilename || 'Receipt'}`}
                           >
                             <Paperclip className="w-3.5 h-3.5" />
-                          </a>
+                          </FileLink>
                         )}
                         {s.status !== 'PAID' ? (
                           <button

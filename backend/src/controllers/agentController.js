@@ -3,7 +3,7 @@ import Agent from '../models/Agent.js';
 import AgentExpense, { AGENT_EXPENSE_STATUSES } from '../models/AgentExpense.js';
 import AgentSettlement from '../models/AgentSettlement.js';
 import Property from '../models/Property.js';
-import cloudinary, { isCloudinaryConfigured, CLOUDINARY_FOLDER } from '../config/cloudinary.js';
+import { saveFile } from '../services/fileStore.js';
 import { apiSuccess, apiError } from '../utils/apiResponse.js';
 import { round2 } from '../services/ledgerService.js';
 import { currentUkMonth } from '../services/landlordStatementService.js';
@@ -204,17 +204,11 @@ export const getExpenses = handle('Failed to load agent expenses', async (req, r
   return apiSuccess(res, { expenses });
 });
 
-const uploadReceipt = async (file) => {
+const uploadReceipt = async (file, companyId) => {
   if (!/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(file.mimetype)) {
     throw new InputError('Receipt must be a JPG, PNG, WebP or PDF file.');
   }
-  if (!isCloudinaryConfigured()) return `data:${file.mimetype};base64,${file.buffer.toString('base64')}`;
-  const result = await new Promise((resolve, reject) => {
-    cloudinary.uploader
-      .upload_stream({ folder: `${CLOUDINARY_FOLDER}/agent-expenses`, resource_type: 'auto' }, (err, r) => (err ? reject(err) : resolve(r)))
-      .end(file.buffer);
-  });
-  return result.secure_url;
+  return saveFile(file, companyId, 'agent-expenses');
 };
 
 export const createExpense = handle('Failed to add expense', async (req, res) => {
@@ -232,7 +226,7 @@ export const createExpense = handle('Failed to add expense', async (req, res) =>
     amount: requireAmount(amount),
   };
   if (req.file) {
-    data.receiptUrl = await uploadReceipt(req.file);
+    data.receiptUrl = await uploadReceipt(req.file, req.companyId);
     data.receiptFilename = req.file.originalname;
   }
   return apiSuccess(res, await AgentExpense.create(data), 'Expense added. Approve it to deduct it.', 201);

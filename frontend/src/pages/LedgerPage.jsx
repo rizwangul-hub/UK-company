@@ -40,6 +40,7 @@ import TransactionAuditModal from '../components/TransactionAuditModal.jsx';
 import { LedgerMenu, LedgerPicker } from '../components/LedgerPicker.jsx';
 import { ledgerOptions, ledgerTypeOf } from '../utils/ledgerOptions.js';
 import pixxLogo from '../assets/logo.png';
+import { FileLink } from '../components/FileLink.jsx';
 
 export function formatPropertyType(p) {
   if (!p) return 'Property';
@@ -1545,15 +1546,14 @@ export function LedgerPage({ selectedCompany }) {
                         <td className="p-3 whitespace-nowrap text-center">
                           <div className="flex items-center justify-center gap-1.5">
                             {tx.receiptUrl && (
-                              <a
-                                href={tx.receiptUrl}
-                                target="_blank"
-                                rel="noreferrer"
+                              <FileLink
+                                url={tx.receiptUrl}
+                                name={tx.receiptFilename}
                                 className="p-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-600 hover:text-white transition"
                                 title={`View Attached Receipt: ${tx.receiptFilename || 'Document'}`}
                               >
                                 <Paperclip size={13} />
-                              </a>
+                              </FileLink>
                             )}
                             <button
                               onClick={() => setActiveVoucher(tx)}

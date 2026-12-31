@@ -25,6 +25,9 @@ import profitLossRoutes from './routes/profitLossRoutes.js';
 import aiRoutes from './routes/aiRoutes.js';
 import cashFlowRoutes from './routes/cashFlowRoutes.js';
 import agentRoutes from './routes/agentRoutes.js';
+import { openStoredFile } from './controllers/fileController.js';
+import { protect } from './middleware/auth.js';
+import { requireCompanyContext } from './middleware/companyContext.js';
 
 // Configure UK Cloudinary if credentials are present in UK .env
 configureCloudinary();
@@ -223,6 +226,7 @@ app.use('/api/property-charges', propertyChargeRoutes);
 app.use('/api/statement-import', statementImportRoutes);
 app.use('/api/pnl', profitLossRoutes);
 app.use('/api/ai', aiRoutes);
+app.get('/api/files', protect, requireCompanyContext, openStoredFile);
 app.use('/api', tenancyRoutes); // exposes /api/tenants and /api/tenancies
 
 // 404 Handler
@@ -253,6 +257,9 @@ if (process.env.NODE_ENV !== 'test' && !process.env.VERCEL) {
       const conn = await connectDB();
       console.log(`  [Database Connected]: ${conn.connection.name}`);
       console.log(`  [Database Host]:      ${conn.connection.host}`);
+      const { lockSavedBankDetails } = await import('./services/bankDetails.js');
+      const locked = await lockSavedBankDetails([mongoose.model('Account'), mongoose.model('ServiceChargePayee')]);
+      if (locked) console.log(`  [Bank details]: ${locked} records are now encrypted.`);
       const { seedDefaultsIfEmpty } = await import('./scripts/seedDefaults.js');
       await seedDefaultsIfEmpty();
       const { checkAndGenerateComplianceReminders } = await import('./services/complianceReminderService.js');

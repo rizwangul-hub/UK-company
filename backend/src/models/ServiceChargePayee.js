@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { lockBankDetails } from '../services/bankDetails.js';
 import { VALID_COMPANY_IDS } from '../config/companies.js';
 
 /**
@@ -106,6 +107,8 @@ serviceChargePayeeSchema
   });
 
 serviceChargePayeeSchema.index({ companyId: 1, name: 1 });
+
+serviceChargePayeeSchema.plugin(lockBankDetails);
 
 export const ServiceChargePayee = mongoose.model('ServiceChargePayee', serviceChargePayeeSchema);
 export default ServiceChargePayee;

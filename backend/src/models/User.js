@@ -52,6 +52,12 @@ const userSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    // Browsers this account has signed in from, so a new one can be reported by email.
+    knownDevices: {
+      type: [{ _id: false, id: String, lastUsedAt: Date }],
+      select: false,
+      default: undefined,
+    },
   },
   {
     timestamps: true,

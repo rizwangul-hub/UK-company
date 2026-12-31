@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Lock, Mail, User, ShieldCheck, AlertCircle, Building2, Landmark, ArrowRight, Loader2, Eye, EyeOff } from 'lucide-react';
 import { authAPI } from '../services/api.js';
+import { saveSession, signInDetails } from '../utils/session.js';
 import { ThemeToggle } from './ThemeToggle.jsx';
 import { LoginAppInstallSection } from './LoginAppInstallSection.jsx';
 import pixxLogo from '../assets/logo.png';
@@ -59,11 +60,11 @@ export function LoginForm({ onLoginSuccess }) {
           name: name.trim(),
           email: email.trim(),
           password,
+          ...signInDetails(),
         });
 
-        if (res?.success && res?.data?.token) {
-          localStorage.setItem('token', res.data.token);
-          localStorage.setItem('user', JSON.stringify(res.data.user));
+        if (res?.success && res?.data?.user) {
+          saveSession(res.data);
           onLoginSuccess(res.data.user);
         }
       } catch (err) {
@@ -77,11 +78,11 @@ export function LoginForm({ onLoginSuccess }) {
         const res = await authAPI.login({
           email: email.trim(),
           password,
+          ...signInDetails(),
         });
 
-        if (res?.success && res?.data?.token) {
-          localStorage.setItem('token', res.data.token);
-          localStorage.setItem('user', JSON.stringify(res.data.user));
+        if (res?.success && res?.data?.user) {
+          saveSession(res.data);
           onLoginSuccess(res.data.user);
         }
       } catch (err) {

@@ -31,6 +31,7 @@ import {
 import { formatGBP, formatUKDate } from '../utils/formatters.js';
 import { propertyChargesAPI, accountsAPI } from '../services/api.js';
 import { ModalPortal } from './ModalPortal.jsx';
+import { FileLink } from './FileLink.jsx';
 
 export function PropertyChargesSection({ propertyId, propertyName, companyId, onRefreshParent }) {
   const [activeTab, setActiveTab] = useState('ALL'); // 'ALL' | 'SERVICE_CHARGE' | 'GROUND_RENT' | 'CONFIG' | 'PAYEE'
@@ -776,15 +777,14 @@ export function PropertyChargesSection({ propertyId, propertyName, companyId, on
                         <td className="py-2.5 px-3 text-right whitespace-nowrap">
                           <div className="flex items-center justify-end gap-1.5">
                             {row.documentUrl && (
-                              <a
-                                href={row.documentUrl}
-                                target="_blank"
-                                rel="noreferrer"
+                              <FileLink
+                                url={row.documentUrl}
+                                name={row.fileName}
                                 className="p-1 text-slate-400 hover:text-indigo-600 rounded transition-colors"
                                 title="View Document Notice"
                               >
                                 <ExternalLink className="w-3.5 h-3.5" />
-                              </a>
+                              </FileLink>
                             )}
                             {isDemand && row.status !== 'PAID' && row.status !== 'CANCELLED' && (
                               <button

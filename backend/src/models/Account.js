@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { lockBankDetails } from '../services/bankDetails.js';
 
 /**
  * UK Account Schema
@@ -85,6 +86,8 @@ const accountSchema = new mongoose.Schema(
 accountSchema.index({ companyId: 1, name: 1 }, { unique: true });
 accountSchema.index({ companyId: 1, accountType: 1 });
 accountSchema.index({ companyId: 1, isActive: 1 });
+
+accountSchema.plugin(lockBankDetails);
 
 export const Account = mongoose.model('Account', accountSchema);
 export default Account;

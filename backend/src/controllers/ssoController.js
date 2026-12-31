@@ -1,6 +1,8 @@
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
-import { getJwtSecret, JWT_EXPIRES_IN } from '../config/jwt.js';
+import { getJwtSecret } from '../config/jwt.js';
+import { alertNewDevice } from '../services/loginAlertService.js';
+import { callerIp, startSession } from '../services/sessionService.js';
 import { apiSuccess, apiError } from '../utils/apiResponse.js';
 
 const SSO_ISSUER = 'https://portal.pixxtech.internal';
@@ -22,12 +24,6 @@ setInterval(() => {
 const getSSOSecret = () => {
   // Never a secret written in the code: anyone who can read the code could then sign in.
   return process.env.SSO_SECRET || process.env.CENTRAL_PORTAL_SECRET || getJwtSecret();
-};
-
-const generateToken = (userId) => {
-  return jwt.sign({ id: userId }, getJwtSecret(), {
-    expiresIn: JWT_EXPIRES_IN || '7d',
-  });
 };
 
 /**
@@ -98,13 +94,12 @@ export const ssoExchange = async (req, res) => {
     user.lastLoginAt = new Date();
     await user.save();
 
-    // Mint native JWT token
-    const token = generateToken(user._id);
+    alertNewDevice(user, req, callerIp(req), { nameIsEnough: true });
 
     return apiSuccess(
       res,
       {
-        token,
+        ...startSession(req, res, user._id),
         user: {
           id: user._id,
           name: user.name,

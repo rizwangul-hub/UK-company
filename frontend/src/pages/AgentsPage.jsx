@@ -6,6 +6,7 @@ import {
 import { agentsAPI, propertiesAPI } from '../services/api.js';
 import { ModalPortal } from '../components/ModalPortal.jsx';
 import { formatGBP, formatMonthLabel, formatUKDate, getCurrentMonth } from '../utils/formatters.js';
+import { FileLink } from '../components/FileLink.jsx';
 
 const TABS = [
   ['agents', 'Agents', UserCheck],
@@ -507,7 +508,7 @@ export function AgentsPage({ selectedCompany }) {
                 <td className="py-3.5 px-4">
                   <div>{e.category}</div>
                   <div className="text-[11px] text-slate-400">{e.description}</div>
-                  {e.receiptUrl && <a href={e.receiptUrl} download={e.receiptFilename || 'receipt'} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[11px] text-indigo-400"><Paperclip className="w-3 h-3" /> Receipt</a>}
+                  {e.receiptUrl && <FileLink url={e.receiptUrl} name={e.receiptFilename} className="inline-flex items-center gap-1 text-[11px] text-indigo-400"><Paperclip className="w-3 h-3" /> Receipt</FileLink>}
                 </td>
                 <td className="py-3.5 px-4 font-semibold">{formatGBP(e.amount)}</td>
                 <td className="py-3.5 px-4"><StatusPill status={e.status} /></td>

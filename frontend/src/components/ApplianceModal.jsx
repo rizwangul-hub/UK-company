@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { appliancesAPI, propertiesAPI } from '../services/api.js';
 import { ModalPortal } from './ModalPortal.jsx';
+import { FileLink } from './FileLink.jsx';
 
 export const APPLIANCE_TYPES = [
   { id: 'WASHING_MACHINE', label: 'Washing Machine' },
@@ -986,15 +987,14 @@ export function ApplianceModal({
                           <span className="font-medium text-slate-200">{doc.title}</span>
                           <span className="text-[10px] text-slate-500">({doc.docType})</span>
                         </div>
-                        <a
-                          href={doc.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                        <FileLink
+                          url={doc.url}
+                          name={doc.title}
                           className="text-xs font-semibold text-indigo-400 hover:text-indigo-300 flex items-center gap-1"
                         >
                           <span>View</span>
                           <ExternalLink className="w-3 h-3" />
-                        </a>
+                        </FileLink>
                       </div>
                     ))}
                   </div>

@@ -20,6 +20,7 @@ import { formatGBP, formatUKDate } from '../utils/formatters.js';
 import { appliancesAPI } from '../services/api.js';
 import { ModalPortal } from './ModalPortal.jsx';
 import ApplianceModal from './ApplianceModal.jsx';
+import { FileLink } from './FileLink.jsx';
 
 export const APPLIANCE_ICONS = {
   WASHING_MACHINE: '🫧',
@@ -351,15 +352,14 @@ export function PropertyAppliancesSection({
 
                   <div className="flex items-center gap-2">
                     {docsCount > 0 ? (
-                      <a
-                        href={item.documents[0].url}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                      <FileLink
+                        url={item.documents[0].url}
+                        name={item.documents[0].title}
                         className="text-xs text-indigo-400 hover:text-indigo-300 font-semibold inline-flex items-center gap-1"
                       >
                         <span>View Receipt</span>
                         <ExternalLink className="w-3 h-3" />
-                      </a>
+                      </FileLink>
                     ) : (
                       <button
                         onClick={() => setUploadModalAppliance(item)}

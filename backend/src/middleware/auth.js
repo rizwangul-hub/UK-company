@@ -1,19 +1,14 @@
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 import { getJwtSecret } from '../config/jwt.js';
+import { readSession } from '../services/sessionService.js';
 
 /**
  * Middleware to protect private routes via JWT authentication.
  * Single authorized user validation.
  */
 export const protect = async (req, res, next) => {
-  let token = null;
-
-  if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
-    token = req.headers.authorization.split(' ')[1];
-  } else if (req.query && req.query.token) {
-    token = req.query.token;
-  }
+  const token = readSession(req);
 
   if (!token) {
     return res.status(401).json({

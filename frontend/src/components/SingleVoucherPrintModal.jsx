@@ -16,6 +16,7 @@ import {
 import { formatGBP, formatUKDate } from '../utils/formatters.js';
 import pixxLogo from '../assets/logo.png';
 import { ModalPortal } from './ModalPortal.jsx';
+import { FileLink } from './FileLink.jsx';
 
 export function SingleVoucherPrintModal({ voucher, selectedCompany, onClose, onEdit }) {
   if (!voucher) return null;
@@ -284,15 +285,14 @@ export function SingleVoucherPrintModal({ voucher, selectedCompany, onClose, onE
                       </div>
                     </div>
                   </div>
-                  <a
-                    href={voucher.receiptUrl}
-                    target="_blank"
-                    rel="noreferrer"
+                  <FileLink
+                    url={voucher.receiptUrl}
+                    name={voucher.receiptFilename}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs transition shadow-xs shrink-0"
                   >
                     <ExternalLink size={12} />
                     <span>View Document</span>
-                  </a>
+                  </FileLink>
                 </div>
               )}
             </div>

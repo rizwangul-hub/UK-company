@@ -5,7 +5,7 @@ import PropertyChargeConfig from '../models/PropertyChargeConfig.js';
 import PropertyDemand from '../models/PropertyDemand.js';
 import PropertyChargePayment from '../models/PropertyChargePayment.js';
 import ServiceChargePayee from '../models/ServiceChargePayee.js';
-import cloudinary, { isCloudinaryConfigured, CLOUDINARY_FOLDER } from '../config/cloudinary.js';
+import { saveFile } from '../services/fileStore.js';
 import {
   seedDefaultPayees,
   getPropertyChargeConfigs,
@@ -143,24 +143,7 @@ export const createDemand = async (req, res) => {
       const mimeType = req.file.mimetype;
       let fileUrl = '';
 
-      if (isCloudinaryConfigured()) {
-        const uploadResult = await new Promise((resolve, reject) => {
-          const stream = cloudinary.uploader.upload_stream(
-            {
-              folder: `${CLOUDINARY_FOLDER}/properties/${req.body.propertyId}/demands`,
-              resource_type: 'auto',
-            },
-            (err, result) => {
-              if (err) return reject(err);
-              resolve(result);
-            }
-          );
-          stream.end(req.file.buffer);
-        });
-        fileUrl = uploadResult.secure_url;
-      } else {
-        fileUrl = `data:${mimeType || 'application/octet-stream'};base64,${req.file.buffer.toString('base64')}`;
-      }
+      fileUrl = await saveFile(req.file, req.companyId, `properties/${req.body.propertyId}/demands`);
 
       documentData = {
         fileUrl,
@@ -285,24 +268,7 @@ export const recordPayment = async (req, res) => {
       const mimeType = req.file.mimetype;
       let fileUrl = '';
 
-      if (isCloudinaryConfigured()) {
-        const uploadResult = await new Promise((resolve, reject) => {
-          const stream = cloudinary.uploader.upload_stream(
-            {
-              folder: `${CLOUDINARY_FOLDER}/payments`,
-              resource_type: 'auto',
-            },
-            (err, result) => {
-              if (err) return reject(err);
-              resolve(result);
-            }
-          );
-          stream.end(req.file.buffer);
-        });
-        fileUrl = uploadResult.secure_url;
-      } else {
-        fileUrl = `data:${mimeType || 'application/octet-stream'};base64,${req.file.buffer.toString('base64')}`;
-      }
+      fileUrl = await saveFile(req.file, req.companyId, 'payments');
 
       proofData = {
         fileUrl,

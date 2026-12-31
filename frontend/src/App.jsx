@@ -24,6 +24,7 @@ import { CashFlowPage } from './pages/CashFlowPage.jsx';
 import { PixxAIAssistantPage } from './pages/PixxAIAssistantPage.jsx';
 import { authAPI, clearApiCache } from './services/api.js';
 import { isRequestCanceled } from './utils/requestErrors.js';
+import { clearSession } from './utils/session.js';
 import { ThemeProvider } from './context/ThemeContext.jsx';
 import { PWAInstallBanner } from './components/PWAInstallBanner.jsx';
 import { COMPANIES, getCompanyBySlug } from './config/companies.js';
@@ -31,9 +32,8 @@ import { COMPANIES, getCompanyBySlug } from './config/companies.js';
 // Synchronous initial state helpers for 0ms initial render
 const getInitialAuthState = () => {
   try {
-    const token = localStorage.getItem('token');
     const cachedUser = localStorage.getItem('user');
-    if (token && cachedUser) {
+    if (cachedUser) {
       return JSON.parse(cachedUser);
     }
   } catch (e) {
@@ -169,10 +169,9 @@ export function App() {
     let authenticatedUser = getInitialAuthState();
 
     try {
-      const token = localStorage.getItem('token');
       const cachedUser = localStorage.getItem('user');
 
-      if (token && cachedUser) {
+      if (cachedUser) {
         try {
           const parsedUser = authenticatedUser || JSON.parse(cachedUser);
           setUser((prev) => prev || parsedUser);
@@ -188,8 +187,7 @@ export function App() {
           if (!isRequestCanceled(authErr)) console.warn('Session verification notice:', authErr);
           if (authErr?.response?.status === 401) {
             clearApiCache();
-            localStorage.removeItem('token');
-            localStorage.removeItem('user');
+            clearSession();
             localStorage.removeItem('selected_company');
             authenticatedUser = null;
             setUser(null);
@@ -292,8 +290,8 @@ export function App() {
   // Action: Log out
   const handleLogout = () => {
     clearApiCache();
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
+    clearSession();
+    authAPI.logout().catch(() => {}); // ends the session cookie
     localStorage.removeItem('selected_company');
     setUser(null);
     setSelectedCompany(null);

@@ -21,7 +21,7 @@
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
   Header always set Permissions-Policy "camera=(), geolocation=(), payment=(), usb=()"
   # What the pages may load. A new outside service must be added here, or the browser will block it.
-  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://res.cloudinary.com https://uk-api.leabridgecycles.co.uk; connect-src 'self' https://uk-api.leabridgecycles.co.uk; object-src 'self' blob:; frame-src 'self' blob:; base-uri 'self'; form-action 'self'; frame-ancestors 'self' https://pixxtech.com https://*.pixxtech.com https://pixxtech.vercel.app"
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://uk-api.leabridgecycles.co.uk https://uk-api.pixxtech.com; object-src 'self' blob:; frame-src 'self' blob:; base-uri 'self'; form-action 'self'; frame-ancestors 'self' https://pixxtech.com https://*.pixxtech.com https://pixxtech.vercel.app"
   <FilesMatch "(\.html|^sw\.js)$">
     Header set Cache-Control "no-cache"
   </FilesMatch>

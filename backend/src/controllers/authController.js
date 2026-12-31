@@ -1,14 +1,8 @@
 import { clearLoginTries, countLoginTry } from '../services/loginLimitService.js';
-import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
-import { getJwtSecret, JWT_EXPIRES_IN } from '../config/jwt.js';
+import { alertFailedLogins, alertNewDevice } from '../services/loginAlertService.js';
+import { callerIp, endSession, startSession } from '../services/sessionService.js';
 import { apiSuccess, apiError } from '../utils/apiResponse.js';
-
-const generateToken = (userId) => {
-  return jwt.sign({ id: userId }, getJwtSecret(), {
-    expiresIn: JWT_EXPIRES_IN,
-  });
-};
 
 /**
  * Check if the application has an authorized user configured
@@ -49,12 +43,10 @@ export const setupInitialUser = async (req, res) => {
       isActive: true,
     });
 
-    const token = generateToken(newUser._id);
-
     return apiSuccess(
       res,
       {
-        token,
+        ...startSession(req, res, newUser._id),
         user: {
           id: newUser._id,
           name: newUser.name,
@@ -88,10 +80,10 @@ export const login = async (req, res) => {
       return apiError(res, 'Email and password are required.', 400);
     }
     const loginEmail = email.trim().toLowerCase();
-    // The last address is the one our own web server added; the ones before it can be made up by the caller.
-    const ip = String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket?.remoteAddress || '';
-    const waitMinutes = await countLoginTry(loginEmail, ip);
+    const ip = callerIp(req);
+    const { waitMinutes, justReached } = await countLoginTry(loginEmail, ip);
     if (waitMinutes) {
+      if (justReached) alertFailedLogins(loginEmail, req, ip);
       console.warn('[Sign-in] Too many failed sign-ins; refused for', waitMinutes, 'minutes.');
       res.setHeader('Retry-After', String(waitMinutes * 60));
       return apiError(res, `Too many failed sign-ins. Please try again in ${waitMinutes} ${waitMinutes === 1 ? 'minute' : 'minutes'}.`, 429);
@@ -116,10 +108,10 @@ export const login = async (req, res) => {
     user.lastLoginAt = new Date();
     await user.save();
 
-    const token = generateToken(user._id);
+    alertNewDevice(user, req, ip);
 
     return apiSuccess(res, {
-      token,
+      ...startSession(req, res, user._id),
       user: {
         id: user._id,
         name: user.name,
@@ -130,6 +122,15 @@ export const login = async (req, res) => {
   } catch (error) {
     return apiError(res, 'Login failed', 500, error);
   }
+};
+
+/**
+ * End the session in this browser
+ * POST /api/auth/logout
+ */
+export const logout = (req, res) => {
+  endSession(req, res);
+  return apiSuccess(res, null, 'Signed out.');
 };
 
 /**

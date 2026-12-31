@@ -3,7 +3,7 @@ import Appliance, { OFFICIAL_VALET_CHECKLISTS } from '../models/Appliance.js';
 import MaintenanceTask, { DEFAULT_MAINTENANCE_TASKS } from '../models/MaintenanceTask.js';
 import SupplierReceipt from '../models/SupplierReceipt.js';
 import Property from '../models/Property.js';
-import cloudinary, { isCloudinaryConfigured, CLOUDINARY_FOLDER } from '../config/cloudinary.js';
+import { saveFile } from '../services/fileStore.js';
 import { apiSuccess, apiError } from '../utils/apiResponse.js';
 
 // Official Currys Directory transcribed from Care & Repair leaflet
@@ -415,25 +415,7 @@ export const uploadApplianceDocument = async (req, res) => {
     }
 
     let fileUrl = '';
-    if (isCloudinaryConfigured()) {
-      const uploadResult = await new Promise((resolve, reject) => {
-        const stream = cloudinary.uploader.upload_stream(
-          {
-            folder: `${CLOUDINARY_FOLDER}/appliances`,
-            resource_type: 'auto',
-          },
-          (err, result) => {
-            if (err) return reject(err);
-            resolve(result);
-          }
-        );
-        stream.end(req.file.buffer);
-      });
-      fileUrl = uploadResult.secure_url;
-    } else {
-      const mime = req.file.mimetype || 'application/octet-stream';
-      fileUrl = `data:${mime};base64,${req.file.buffer.toString('base64')}`;
-    }
+    fileUrl = await saveFile(req.file, req.companyId, 'appliances');
 
     const doc = {
       title: req.body.title || req.file.originalname,
@@ -531,25 +513,7 @@ export const uploadReceiptDocument = async (req, res) => {
     }
 
     let fileUrl = '';
-    if (isCloudinaryConfigured()) {
-      const uploadResult = await new Promise((resolve, reject) => {
-        const stream = cloudinary.uploader.upload_stream(
-          {
-            folder: `${CLOUDINARY_FOLDER}/receipts`,
-            resource_type: 'auto',
-          },
-          (err, result) => {
-            if (err) return reject(err);
-            resolve(result);
-          }
-        );
-        stream.end(req.file.buffer);
-      });
-      fileUrl = uploadResult.secure_url;
-    } else {
-      const mime = req.file.mimetype || 'application/octet-stream';
-      fileUrl = `data:${mime};base64,${req.file.buffer.toString('base64')}`;
-    }
+    fileUrl = await saveFile(req.file, req.companyId, 'receipts');
 
     const doc = {
       title: req.body.title || req.file.originalname,

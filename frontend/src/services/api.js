@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { retryInterruptedRead } from '../utils/requestErrors.js';
+import { clearSession } from '../utils/session.js';
 
 const resolveBaseURL = () => {
   const envUrl = import.meta.env.VITE_API_URL;
@@ -10,7 +11,9 @@ const resolveBaseURL = () => {
 
 const api = axios.create({
   baseURL: resolveBaseURL(),
+  withCredentials: true, // sends the session cookie
   headers: {
+    'X-Requested-With': 'XMLHttpRequest', // the server accepts the cookie only together with this
     'Content-Type': 'application/json',
   },
 });
@@ -162,13 +165,59 @@ api.interceptors.response.use(
   (error) => {
     if (error.response?.status === 401 && !error.config?.url?.includes('/auth/login')) {
       clearApiCache();
-      localStorage.removeItem('token');
-      localStorage.removeItem('user');
+      clearSession();
       window.dispatchEvent(new CustomEvent('auth:logout'));
     }
     return Promise.reject(error);
   }
 );
+
+// --------------------------------------------------------------------------
+// Uploaded files
+// --------------------------------------------------------------------------
+
+/** Show a file in a new tab. Anything a browser would run or cannot show is downloaded instead. */
+const showBlob = async (load, name = 'document') => {
+  // Opened before the file has loaded, or the browser would block it as a pop-up.
+  const newTab = window.open('', '_blank');
+  try {
+    const blob = await load();
+    const objectUrl = URL.createObjectURL(blob);
+    const viewable = /^(application\/pdf|text\/plain|image\/(png|jpe?g|webp|gif|bmp))\b/i.test(blob.type);
+    if (newTab && viewable) {
+      newTab.location.href = objectUrl;
+    } else {
+      newTab?.close();
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      if (viewable) {
+        link.target = '_blank';
+        link.rel = 'noopener';
+      } else {
+        link.download = name;
+      }
+      link.click();
+    }
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 300_000);
+  } catch (error) {
+    newTab?.close();
+    throw error;
+  }
+};
+
+const dataUrlToBlob = (url) => {
+  const [head, body] = url.split(',');
+  return new Blob([Uint8Array.from(atob(body), (c) => c.charCodeAt(0))], { type: head.slice(5).split(';')[0] });
+};
+
+/** Open an uploaded file by the address saved in its record. */
+export const openFile = async (url, name) => {
+  if (url.startsWith('data:')) return showBlob(async () => dataUrlToBlob(url), name);
+  if (url.startsWith('https://res.cloudinary.com/')) {
+    return showBlob(async () => (await api.get('/files', { params: { url }, responseType: 'blob' })).data, name);
+  }
+  if (/^(https?|blob):/i.test(url)) window.open(url, '_blank', 'noopener');
+};
 
 // --------------------------------------------------------------------------
 // Auth API
@@ -183,6 +232,10 @@ export const authAPI = {
   },
   login: async (credentials) => {
     const res = await api.post('/auth/login', credentials);
+    return res.data;
+  },
+  logout: async () => {
+    const res = await api.post('/auth/logout');
     return res.data;
   },
   getMe: async (config = {}) => {
@@ -837,24 +890,7 @@ export const complianceAPI = {
     const path = versionIndex === undefined
       ? `/compliance/documents/${id}/download`
       : `/compliance/documents/${id}/versions/${versionIndex}/download`;
-    const newTab = window.open('', '_blank');
-    try {
-      const res = await api.get(path, { responseType: 'blob' });
-      const objectUrl = URL.createObjectURL(res.data);
-      if (newTab) {
-        newTab.location.href = objectUrl;
-      } else {
-        const link = document.createElement('a');
-        link.href = objectUrl;
-        link.target = '_blank';
-        link.rel = 'noopener';
-        link.click();
-      }
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 300_000);
-    } catch (error) {
-      newTab?.close();
-      throw error;
-    }
+    await showBlob(async () => (await api.get(path, { responseType: 'blob' })).data);
   },
   getCouncilApplications: async (propertyId, params, config = {}) => {
     const url = propertyId

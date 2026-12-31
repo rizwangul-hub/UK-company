@@ -40,6 +40,7 @@ import { ModalPortal } from '../components/ModalPortal.jsx';
 import EditTransactionModal from '../components/EditTransactionModal.jsx';
 import DeleteConfirmModal from '../components/DeleteConfirmModal.jsx';
 import TransactionAuditModal from '../components/TransactionAuditModal.jsx';
+import { FileLink } from '../components/FileLink.jsx';
 
 // Reusable Receipt / Document Attachment Field
 function ReceiptUploadField({ file, setFile, label = "Upload Receipt / Document (Optional)", colorScheme = "indigo" }) {
@@ -2322,16 +2323,15 @@ export function DataEntryPage({ selectedCompany }) {
                         <td className="py-2.5 px-3 text-center whitespace-nowrap">
                           <div className="flex items-center justify-center gap-1.5">
                             {tx.receiptUrl ? (
-                              <a
-                                href={tx.receiptUrl}
-                                target="_blank"
-                                rel="noreferrer"
+                              <FileLink
+                                url={tx.receiptUrl}
+                                name={tx.receiptFilename}
                                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 hover:bg-indigo-500/25 text-[10px] font-semibold transition"
                                 title={tx.receiptFilename || 'View Receipt'}
                               >
                                 <ExternalLink className="w-3 h-3" />
                                 <span>View</span>
-                              </a>
+                              </FileLink>
                             ) : (
                               <span className="text-[10px] text-slate-500 italic">None</span>
                             )}
@@ -2420,15 +2420,14 @@ export function DataEntryPage({ selectedCompany }) {
               </div>
               {attachModalTx.receiptUrl && (
                 <div className="pt-2 mt-2 border-t border-slate-800 flex items-center justify-between">
-                  <a
-                    href={attachModalTx.receiptUrl}
-                    target="_blank"
-                    rel="noreferrer"
+                  <FileLink
+                    url={attachModalTx.receiptUrl}
+                    name={attachModalTx.receiptFilename}
                     className="text-indigo-400 hover:text-indigo-300 underline inline-flex items-center gap-1 font-semibold"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
                     <span>View current ({attachModalTx.receiptFilename || 'Document'})</span>
-                  </a>
+                  </FileLink>
                   <button
                     type="button"
                     onClick={() => handleRemoveReceipt(attachModalTx._id, attachModalTx.voucherNo)}

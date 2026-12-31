@@ -30,7 +30,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { formatUKDate } from '../utils/formatters.js';
-import { complianceAPI } from '../services/api.js';
+import { complianceAPI, openFile } from '../services/api.js';
 import { ModalPortal } from './ModalPortal.jsx';
 
 export const COMPLIANCE_CATEGORIES = [
@@ -891,7 +891,7 @@ export function PropertyComplianceSection({ propertyId, propertyName, onRefreshP
                     {doc.fileUrl ? (
                       <button
                         type="button"
-                        onClick={() => complianceAPI.downloadDocument(doc._id).catch((error) => {
+                        onClick={() => (doc.isVirtualLink ? openFile(doc.fileUrl, doc.fileName) : complianceAPI.downloadDocument(doc._id)).catch((error) => {
                           console.error('Failed to view property document:', error);
                           window.alert(error.response?.data?.message || 'Unable to open this document. Please try again.');
                         })}

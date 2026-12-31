@@ -1,7 +1,9 @@
 import TenantDocument, { TENANT_STANDARD_DOCUMENTS } from '../models/TenantDocument.js';
 import Tenant from '../models/Tenant.js';
-import cloudinary, { isCloudinaryConfigured, CLOUDINARY_FOLDER } from '../config/cloudinary.js';
+import { asDataUrl, removeFile, saveFile } from '../services/fileStore.js';
 import { apiSuccess, apiError } from '../utils/apiResponse.js';
+
+const dropFile = (fileUrl) => removeFile(fileUrl).catch((e) => console.warn('[File storage delete notice]', e.message));
 
 /**
  * Get all documents for a specific tenant
@@ -49,33 +51,12 @@ export const uploadTenantDocument = async (req, res) => {
       return apiError(res, 'Please select a file to upload', 400);
     }
 
-    let fileUrl = '';
-    let publicId = '';
-
-    if (isCloudinaryConfigured()) {
-      try {
-        const uploadResult = await new Promise((resolve, reject) => {
-          const stream = cloudinary.uploader.upload_stream(
-            {
-              folder: `${CLOUDINARY_FOLDER}/tenants/${tenantId}`,
-              resource_type: 'auto',
-            },
-            (error, result) => {
-              if (error) reject(error);
-              else resolve(result);
-            }
-          );
-          stream.end(req.file.buffer);
-        });
-
-        fileUrl = uploadResult.secure_url || uploadResult.url;
-        publicId = uploadResult.public_id || '';
-      } catch (cloudErr) {
-        console.warn('[Cloudinary Upload Warning, falling back to base64]', cloudErr.message);
-        fileUrl = `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`;
-      }
-    } else {
-      fileUrl = `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`;
+    let fileUrl;
+    try {
+      fileUrl = await saveFile(req.file, req.companyId, `tenants/${tenantId}`);
+    } catch (cloudErr) {
+      console.warn('[File storage notice, keeping the file in the database]', cloudErr.message);
+      fileUrl = asDataUrl(req.file);
     }
 
     const parsedExpiryDate = expiryDate ? new Date(expiryDate) : null;
@@ -91,16 +72,9 @@ export const uploadTenantDocument = async (req, res) => {
       });
 
       if (existingDoc) {
-        if (existingDoc.publicId && isCloudinaryConfigured()) {
-          try {
-            await cloudinary.uploader.destroy(existingDoc.publicId);
-          } catch (e) {
-            console.warn('[Cloudinary cleanup notice]', e.message);
-          }
-        }
+        await dropFile(existingDoc.fileUrl);
 
         existingDoc.fileUrl = fileUrl;
-        existingDoc.publicId = publicId;
         existingDoc.originalFileName = req.file.originalname;
         existingDoc.fileType = req.file.mimetype;
         existingDoc.fileSize = req.file.size;
@@ -124,7 +98,6 @@ export const uploadTenantDocument = async (req, res) => {
         documentName,
         documentType: documentType === 'custom' ? 'custom' : 'standard',
         fileUrl,
-        publicId,
         originalFileName: req.file.originalname,
         fileType: req.file.mimetype,
         fileSize: req.file.size,
@@ -167,34 +140,9 @@ export const updateTenantDocument = async (req, res) => {
     }
 
     if (req.file) {
-      if (doc.publicId && isCloudinaryConfigured()) {
-        try {
-          await cloudinary.uploader.destroy(doc.publicId);
-        } catch (e) {
-          console.warn('[Cloudinary cleanup notice]', e.message);
-        }
-      }
-
-      if (isCloudinaryConfigured()) {
-        const uploadResult = await new Promise((resolve, reject) => {
-          const stream = cloudinary.uploader.upload_stream(
-            {
-              folder: `${CLOUDINARY_FOLDER}/tenants/${doc.tenantId}`,
-              resource_type: 'auto',
-            },
-            (error, result) => {
-              if (error) reject(error);
-              else resolve(result);
-            }
-          );
-          stream.end(req.file.buffer);
-        });
-
-        doc.fileUrl = uploadResult.secure_url || uploadResult.url;
-        doc.publicId = uploadResult.public_id || '';
-      } else {
-        doc.fileUrl = `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`;
-      }
+      const newUrl = await saveFile(req.file, req.companyId, `tenants/${doc.tenantId}`);
+      await dropFile(doc.fileUrl);
+      doc.fileUrl = newUrl;
 
       doc.originalFileName = req.file.originalname;
       doc.fileType = req.file.mimetype;
@@ -221,13 +169,7 @@ export const deleteTenantDocument = async (req, res) => {
       return apiError(res, 'Document not found in this company', 404);
     }
 
-    if (doc.publicId && isCloudinaryConfigured()) {
-      try {
-        await cloudinary.uploader.destroy(doc.publicId);
-      } catch (e) {
-        console.warn('[Cloudinary delete notice]', e.message);
-      }
-    }
+    await dropFile(doc.fileUrl);
 
     await TenantDocument.deleteOne({ _id: documentId });
 

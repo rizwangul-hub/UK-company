@@ -40,6 +40,7 @@ import { appliancesAPI, propertiesAPI, downloadCsvRows } from '../services/api.j
 import { ModalPortal } from '../components/ModalPortal.jsx';
 import ApplianceModal from '../components/ApplianceModal.jsx';
 import { APPLIANCE_ICONS, APPLIANCE_TYPE_TITLES } from '../components/PropertyAppliancesSection.jsx';
+import { FileLink } from '../components/FileLink.jsx';
 
 export function AppliancesPage({ selectedCompany }) {
   const [activeTab, setActiveTab] = useState('appliances'); // 'appliances' | 'receipts' | 'reminders' | 'calendar' | 'tasks' | 'access' | 'currys'
@@ -852,16 +853,15 @@ export function AppliancesPage({ selectedCompany }) {
                                 <span>{app.supplierReceiptId.supplier} #{app.supplierReceiptId.receiptNumber}</span>
                               </div>
                             ) : app.documents && app.documents.length > 0 ? (
-                              <a
-                                href={app.documents[0].url}
-                                target="_blank"
-                                rel="noopener noreferrer"
+                              <FileLink
+                                url={app.documents[0].url}
+                                name={app.documents[0].title}
                                 className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-400 hover:text-indigo-300"
                               >
                                 <FileText className="w-3 h-3" />
                                 <span>{app.documents.length} File{app.documents.length > 1 ? 's' : ''}</span>
                                 <ExternalLink className="w-2.5 h-2.5" />
-                              </a>
+                              </FileLink>
                             ) : (
                               <button
                                 onClick={() => setUploadModalAppliance(app)}

@@ -12,7 +12,7 @@ const keysFor = (email, ip) => [[`place|${email}|${ip}`, PER_PLACE], [`account|$
 
 /**
  * Count one try before the password is checked, so many tries sent at the same moment are all counted.
- * Returns the minutes to wait, or 0 when this try is allowed.
+ * Returns the minutes to wait (0 when this try is allowed), and whether the limit was passed just now.
  */
 export const countLoginTry = async (email, ip) => {
   const now = new Date();
@@ -27,9 +27,11 @@ export const countLoginTry = async (email, ip) => {
       { upsert: true, returnDocument: 'after' }
     );
     // Tries refused for this place are not counted against the account.
-    if (entry.count > limit) return Math.max(1, Math.ceil((entry.expiresAt - now) / 60000));
+    if (entry.count > limit) {
+      return { waitMinutes: Math.max(1, Math.ceil((entry.expiresAt - now) / 60000)), justReached: entry.count === limit + 1 };
+    }
   }
-  return 0;
+  return { waitMinutes: 0, justReached: false };
 };
 
 /** A correct password clears the count. */

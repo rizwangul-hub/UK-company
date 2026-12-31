@@ -36,7 +36,7 @@ import { escapeRegex, endOfDayUtc } from '../utils/queryHelpers.js';
 import { rentTransactionCondition, ledgerSides, unitTransactionCondition } from '../services/ledgerScopes.js';
 import { buildAllTenantsLedger, buildPropertyRentLedger, buildTenantLedger } from '../services/rentAccountService.js';
 import { apiSuccess, apiError } from '../utils/apiResponse.js';
-import cloudinary, { isCloudinaryConfigured, CLOUDINARY_FOLDER } from '../config/cloudinary.js';
+import { saveFile } from '../services/fileStore.js';
 
 const parseDateRange = (datePreset, startDate, endDate) => {
   const now = new Date();
@@ -1696,25 +1696,7 @@ export const uploadLedgerReceipt = async (req, res) => {
     }
 
     let fileUrl = '';
-    if (isCloudinaryConfigured()) {
-      const uploadResult = await new Promise((resolve, reject) => {
-        const stream = cloudinary.uploader.upload_stream(
-          {
-            folder: `${CLOUDINARY_FOLDER}/receipts`,
-            resource_type: 'auto',
-          },
-          (err, result) => {
-            if (err) return reject(err);
-            resolve(result);
-          }
-        );
-        stream.end(req.file.buffer);
-      });
-      fileUrl = uploadResult.secure_url;
-    } else {
-      const mime = req.file.mimetype || 'application/octet-stream';
-      fileUrl = `data:${mime};base64,${req.file.buffer.toString('base64')}`;
-    }
+    fileUrl = await saveFile(req.file, req.companyId, 'receipts');
 
     return apiSuccess(
       res,
@@ -1748,25 +1730,7 @@ export const attachTransactionReceipt = async (req, res) => {
 
     if (req.file) {
       filename = req.file.originalname;
-      if (isCloudinaryConfigured()) {
-        const uploadResult = await new Promise((resolve, reject) => {
-          const stream = cloudinary.uploader.upload_stream(
-            {
-              folder: `${CLOUDINARY_FOLDER}/receipts`,
-              resource_type: 'auto',
-            },
-            (err, result) => {
-              if (err) return reject(err);
-              resolve(result);
-            }
-          );
-          stream.end(req.file.buffer);
-        });
-        fileUrl = uploadResult.secure_url;
-      } else {
-        const mime = req.file.mimetype || 'application/octet-stream';
-        fileUrl = `data:${mime};base64,${req.file.buffer.toString('base64')}`;
-      }
+      fileUrl = await saveFile(req.file, req.companyId, 'receipts');
     }
 
     if (!fileUrl) {

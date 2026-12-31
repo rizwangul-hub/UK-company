@@ -19,7 +19,7 @@ import {
   TENANT_STANDARD_DOCUMENTS,
   calculateDocumentStatus,
 } from '../config/tenantDocumentsConfig.js';
-import { tenantsAPI } from '../services/api.js';
+import { openFile, tenantsAPI } from '../services/api.js';
 
 export function TenantDocumentSection({
   tenantId,
@@ -320,8 +320,8 @@ export function TenantDocumentSection({
                     <button
                       type="button"
                       onClick={() => {
-                        const url = uploadedDoc.fileUrl || URL.createObjectURL(uploadedDoc.file);
-                        window.open(url, '_blank');
+                        openFile(uploadedDoc.fileUrl || URL.createObjectURL(uploadedDoc.file), uploadedDoc.originalFileName)
+                          .catch(() => alert('Unable to open this file. Please try again.'));
                       }}
                       className="p-1.5 rounded-xl text-slate-600 dark:text-slate-300 hover:text-indigo-600 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 transition cursor-pointer"
                       title="View / Download Document"
@@ -407,8 +407,8 @@ export function TenantDocumentSection({
                       <button
                         type="button"
                         onClick={() => {
-                          const url = customDoc.fileUrl || URL.createObjectURL(customDoc.file);
-                          window.open(url, '_blank');
+                          openFile(customDoc.fileUrl || URL.createObjectURL(customDoc.file), customDoc.originalFileName)
+                            .catch(() => alert('Unable to open this file. Please try again.'));
                         }}
                         className="p-1.5 rounded-xl text-slate-600 dark:text-slate-300 hover:text-indigo-600 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 transition cursor-pointer"
                         title="View / Download"
