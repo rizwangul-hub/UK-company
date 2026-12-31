@@ -34,6 +34,7 @@ import { formatGBP, formatUKDate } from '../utils/formatters.js';
 import EmailReportButton from '../components/EmailReportButton.jsx';
 import SingleVoucherPrintModal from '../components/SingleVoucherPrintModal.jsx';
 import ReportExportModal from '../components/ReportExportModal.jsx';
+import EntryActions from '../components/EntryActions.jsx';
 import EditTransactionModal from '../components/EditTransactionModal.jsx';
 import DeleteConfirmModal from '../components/DeleteConfirmModal.jsx';
 import TransactionAuditModal from '../components/TransactionAuditModal.jsx';
@@ -84,7 +85,7 @@ export function formatPropertyType(p) {
 const formatOwed = (owed) => (owed > 0 ? `(${formatGBP(owed)})` : formatGBP(Math.abs(owed || 0)));
 
 /** Statement of account for a tenant or a property: the same layout as the PDF and Excel files. */
-function AccountStatement({ statement, summary, entries, onOpen, actions }) {
+function AccountStatement({ statement, summary, entries, onOpen, onChanged, actions }) {
   const from = formatUKDate(statement.from);
   const to = formatUKDate(statement.to);
   const startDay = formatUKDate(new Date(new Date(statement.from).getTime() - 86400000));
@@ -118,6 +119,7 @@ function AccountStatement({ statement, summary, entries, onOpen, actions }) {
             <tr>
               {['Date', 'Reference', 'Description', 'Payee'].map((h) => <th key={h} className={cell}>{h}</th>)}
               {['Debit', 'Credit', 'Balance'].map((h) => <th key={h} className={`${cell} text-right`}>{h}</th>)}
+              <th className={`${cell} text-center print:hidden`}>Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -125,6 +127,7 @@ function AccountStatement({ statement, summary, entries, onOpen, actions }) {
               <td className={cell} colSpan={2}>{startDay}</td>
               <td className={cell} colSpan={4}>Starting Balance</td>
               <td className={`${cell} text-right tabular-nums`}>{formatOwed(summary.openingBalance)}</td>
+              <td className={`${cell} print:hidden`} />
             </tr>
             {entries.map((row) => (
               <tr key={row._id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
@@ -137,6 +140,9 @@ function AccountStatement({ statement, summary, entries, onOpen, actions }) {
                 <td className={`${cell} text-right tabular-nums font-semibold`}>{row.debit > 0 ? formatGBP(row.debit) : ''}</td>
                 <td className={`${cell} text-right tabular-nums font-semibold`}>{row.credit > 0 ? formatGBP(row.credit) : ''}</td>
                 <td className={`${cell} text-right tabular-nums font-bold text-slate-900 dark:text-white`}>{formatOwed(row.runningBalance)}</td>
+                <td className={`${cell} text-center whitespace-nowrap print:hidden`}>
+                  <EntryActions transactionId={row.transactionId} voucherNo={row.voucherNo} onChanged={onChanged} />
+                </td>
               </tr>
             ))}
           </tbody>
@@ -1429,7 +1435,7 @@ export function LedgerPage({ selectedCompany, initialReport = '' }) {
                 Querying database transactions...
               </div>
             ) : ledgerData.statement ? (
-              <AccountStatement statement={ledgerData.statement} summary={summary} entries={entries} onOpen={setActiveVoucher} actions={(
+              <AccountStatement statement={ledgerData.statement} summary={summary} entries={entries} onOpen={setActiveVoucher} onChanged={() => { fetchLedger(); loadEntities(true); }} actions={(
                 <div className="flex flex-wrap gap-2 pt-2 print:hidden">
                   {[['Print', () => window.print()], ['Export to PDF', () => handleExportDirect('pdf')], ['Export to Excel', () => handleExportDirect('excel')]].map(([label, onClick]) => (
                     <button key={label} type="button" disabled={directExporting} onClick={onClick} className="rounded-lg border border-slate-300 dark:border-slate-600 px-3.5 py-2 font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer">{label}</button>

@@ -53,6 +53,8 @@ test('RENT ACCOUNT: months already billed and receipts already recorded are not 
   });
   const ledger = runRentAccounts(accounts);
   assert.deepEqual([ledger.entries.length, ledger.closingBalance, unlinked.length], [2, 0, 0]);
+  // Only the money received is a bank entry that can be edited or deleted; the rent due comes from the lease.
+  assert.deepEqual(ledger.entries.map((r) => r.transactionId || null), [null, tx._id]);
 });
 
 test('RENT ACCOUNT: a new lease on the unit stops the rent of the old one', () => {

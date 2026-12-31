@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, ChevronDown, FileSpreadsheet, FileText, Loader2, RefreshCw } from 'lucide-react';
+import EntryActions from './EntryActions.jsx';
 import EmailReportButton from './EmailReportButton.jsx';
 import { reportsAPI } from '../services/api.js';
 import { formatGBP, formatUKDate } from '../utils/formatters.js';
@@ -19,7 +20,7 @@ const QUICK = [
   ['Last year', () => calendarYear(1)],
 ];
 
-function LedgerTable({ ledger }) {
+function LedgerTable({ ledger, onChanged }) {
   const cell = '!px-3 !py-2';
   return (
     <div className="overflow-x-auto border-t border-slate-200 dark:border-slate-700" tabIndex={0} role="region" aria-label={ledger.name}>
@@ -29,6 +30,7 @@ function LedgerTable({ ledger }) {
             {['Date', 'Voucher', 'Details', 'Property', 'Paid from', 'Amount', 'Running total'].map((label, i) => (
               <th key={label} scope="col" className={`${cell} whitespace-nowrap ${i > 4 ? 'text-right' : 'text-left'}`}>{label}</th>
             ))}
+            <th scope="col" className={`${cell} text-center print:hidden`}>Action</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -41,6 +43,9 @@ function LedgerTable({ ledger }) {
               <td className={cell}>{row.account}</td>
               <td className={`${cell} text-right tabular-nums font-semibold`}>{formatGBP(row.amount)}</td>
               <td className={`${cell} text-right tabular-nums`}>{formatGBP(row.running)}</td>
+              <td className={`${cell} text-center whitespace-nowrap print:hidden`}>
+                <EntryActions transactionId={row.id} voucherNo={row.voucherNo} onChanged={onChanged} />
+              </td>
             </tr>
           ))}
         </tbody>
@@ -163,7 +168,7 @@ export default function ExpenseLedgers({ selectedCompany }) {
                         <span className="text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">{ledger.count} {ledger.count === 1 ? 'entry' : 'entries'}</span>
                         <span className="w-28 text-right font-semibold tabular-nums">{formatGBP(ledger.total)}</span>
                       </button>
-                      {isOpen && <LedgerTable ledger={ledger} />}
+                      {isOpen && <LedgerTable ledger={ledger} onChanged={() => load({ from: report.from, to: report.to }, true)} />}
                     </li>
                   );
                 })}

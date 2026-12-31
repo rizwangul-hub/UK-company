@@ -115,7 +115,7 @@ export function EditTransactionModal({
           propertiesAPI.getAll(),
         ];
         if (tx._id) {
-          promises.push(ledgerAPI.getTransactionById(tx._id).catch(() => null));
+          promises.push(ledgerAPI.getTransactionById(tx._id, { forceRefresh: true }).catch(() => null));
         }
 
         const [accRes, catRes, propRes, txRes] = await Promise.all(promises);
@@ -132,6 +132,11 @@ export function EditTransactionModal({
           }
           if (txRes?.success && txRes.data) {
             const fullTx = txRes.data;
+            // A ledger row can hold only part of the entry, or its own wording for it.
+            setAmount(String(fullTx.amount));
+            setTransactionDate(new Date(fullTx.transactionDate).toISOString().slice(0, 10));
+            setNarration(fullTx.narration || '');
+            setReference(fullTx.reference || '');
             if (fullTx.accountId) setAccountId(fullTx.accountId._id || fullTx.accountId);
             if (fullTx.counterAccountId) setCounterAccountId(fullTx.counterAccountId._id || fullTx.counterAccountId);
             if (fullTx.categoryId) setCategoryId(fullTx.categoryId._id || fullTx.categoryId);
@@ -335,7 +340,8 @@ export function EditTransactionModal({
         </div>
 
         {/* Content Form Body */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4 custom-scrollbar text-xs">
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 sm:p-6 custom-scrollbar text-xs">
+          <fieldset disabled={loadingAux} className="space-y-4">
           {error && (
             <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-300 text-xs font-semibold flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -635,7 +641,7 @@ export function EditTransactionModal({
             </button>
             <button
               type="submit"
-              disabled={submitting || (isMortgage && !isMortgageSplitValid)}
+              disabled={submitting || loadingAux || (isMortgage && !isMortgageSplitValid)}
               className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-lg shadow-indigo-600/25 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               {submitting ? (
@@ -651,6 +657,7 @@ export function EditTransactionModal({
               )}
             </button>
           </div>
+          </fieldset>
         </form>
       </div>
     </ModalPortal>

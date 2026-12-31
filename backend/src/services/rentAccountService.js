@@ -46,7 +46,8 @@ const placeName = (property, unit) => unit?.unitName || property?.name || 'Prope
 const byStart = (a, b) => new Date(a.startDate) - new Date(b.startDate);
 const hasEnded = (lease) => ['TERMINATED', 'EXPIRED'].includes(lease.status) && lease.endDate;
 
-const receiptRow = (date, billingMonth, voucherNo, detail, amount, accountName) => ({
+const receiptRow = (transactionId, date, billingMonth, voucherNo, detail, amount, accountName) => ({
+  transactionId: idOf(transactionId) || null, // the bank entry to open for an edit or a delete
   date, billingMonth, voucherNo, detail, transactionType: 'RENT_PAID', categoryName: 'Rent Receipt',
   charged: 0, received: round2(amount), accountName: accountName || 'Bank Account',
 });
@@ -132,7 +133,7 @@ export const composeRentAccounts = ({ leases: allLeases, schedules, payments, tr
     if (!p.tenantId) continue; // its bank entry is matched to a lease below
     if (p.transactionId) namedReceipts.add(idOf(p.transactionId));
     accountOf(p).rows.push({ ...receiptRow(
-      p.paymentDate, p.billingMonth, p.receiptRef || `REC-${idOf(p).slice(-4)}`,
+      p.transactionId, p.paymentDate, p.billingMonth, p.receiptRef || `REC-${idOf(p).slice(-4)}`,
       p.notes || `Rent Payment Receipt — ${p.billingMonth}`, p.amount, p.receivingAccountId?.name
     ), paidFor: p.billingMonth });
   }
@@ -142,7 +143,7 @@ export const composeRentAccounts = ({ leases: allLeases, schedules, payments, tr
     const lease = findLeaseForReceipt(tx, leases, unitCounts.get(idOf(tx.propertyId)) || 0);
     if (!lease) { unlinked.push(tx); continue; }
     accounts.get(idOf(lease)).rows.push(receiptRow(
-      tx.transactionDate, monthOf(tx.transactionDate), tx.voucherNo, tx.narration || 'Rent received', tx.amount, tx.accountId?.name
+      tx, tx.transactionDate, monthOf(tx.transactionDate), tx.voucherNo, tx.narration || 'Rent received', tx.amount, tx.accountId?.name
     ));
   }
 
@@ -332,7 +333,7 @@ export const buildPropertyRentLedger = async ({ companyId, entityId, periodStart
     own.push({
       tenantId: '', property, unit, openingBalance: 0,
       rows: loose.map((tx) => ({
-        ...receiptRow(tx.transactionDate, monthOf(tx.transactionDate), tx.voucherNo, tx.narration || 'Rent received', tx.amount, tx.accountId?.name),
+        ...receiptRow(tx, tx.transactionDate, monthOf(tx.transactionDate), tx.voucherNo, tx.narration || 'Rent received', tx.amount, tx.accountId?.name),
         description: 'Payment', propertyName: tx.propertyId?.name || '-', unitName: tx.unitId?.unitName || '-',
       })).sort((a, b) => new Date(a.date) - new Date(b.date)),
     });

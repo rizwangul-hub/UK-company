@@ -612,6 +612,7 @@ export const queryEntityLedger = async (req, res) => {
           : await buildTenantLedger({ ...period, tenant }));
         entries = tenantLedger.entries.map((row) => ({
           _id: row._id,
+          transactionId: row.transactionId || null,
           date: row.date,
           voucherNo: row.voucherNo,
           detail: row.detail,
