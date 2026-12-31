@@ -16,6 +16,7 @@ import RentSchedule from '../models/RentSchedule.js';
 import RentPayment from '../models/RentPayment.js';
 import { accountMovement, round2 } from './ledgerService.js';
 import { rentTransactionCondition, unitTransactionCondition } from './ledgerScopes.js';
+import { accountLabel, entriesOfType, gvSign } from './gvService.js';
 import { buildAllTenantsLedger, buildPropertyRentLedger, buildTenantLedger, rentPayers } from './rentAccountService.js';
 import { renderLedgerStatementPdf } from './ledgerStatementService.js';
 import { renderTenantStatementExcel, renderTenantStatementPdf } from './tenantStatementService.js';
@@ -244,11 +245,11 @@ export const buildLedgerReportData = async (filters = {}) => {
           throw notFound('The selected account head');
         }
       } else if (targetCatId === 'ALL_EXPENSES') {
-        query.transactionType = 'EXPENSE';
+        query.$and = [entriesOfType('EXPENSE')];
         reportTitle = 'All Expenses';
         scopeDescription = 'All Nominal Expense Categories Combined';
       } else if (targetCatId === 'ALL_INCOME') {
-        query.transactionType = 'INCOME';
+        query.$and = [entriesOfType('INCOME')];
         reportTitle = 'All Income';
         scopeDescription = 'All Rental & Sundry Revenue Heads Combined';
       }
@@ -365,15 +366,14 @@ export const buildLedgerReportData = async (filters = {}) => {
     }
 
     case 'RENT': {
-      query.transactionType = 'INCOME';
-      query.$and = [await rentTransactionCondition(companyId)];
+      query.$and = [await rentTransactionCondition(companyId), entriesOfType('INCOME')];
       reportTitle = 'Rent Received';
       scopeDescription = 'Dedicated Tenancy Rent Payments and Collections Log';
       break;
     }
 
     case 'OTHER_INCOME': {
-      query.transactionType = 'INCOME';
+      query.$and = [entriesOfType('INCOME')];
       if (entityId === 'ALL_INCOME') {
         reportTitle = 'All Income';
         scopeDescription = 'Rent and other income combined';
@@ -393,7 +393,7 @@ export const buildLedgerReportData = async (filters = {}) => {
 
     case 'TRANSACTION_TYPE': {
       if (transactionType) {
-        query.transactionType = transactionType;
+        query.$and = [entriesOfType(transactionType)];
         reportTitle = `${plainLabel(transactionType)} Transactions`;
         scopeDescription = 'All accounts and properties';
       }
@@ -481,7 +481,7 @@ export const buildLedgerReportData = async (filters = {}) => {
   const isMortgageDebt = scope === 'MORTGAGE' && Boolean(entityDetails);
 
   // 3. Apply Specific Subsidiary Filters
-  if (transactionType && scope !== 'TRANSACTION_TYPE') query.transactionType = transactionType;
+  if (transactionType && scope !== 'TRANSACTION_TYPE') query.$and = [...(query.$and || []), entriesOfType(transactionType)];
   if (propertyId && scope !== 'PROPERTY') query.propertyId = propertyId;
   if (unitId && scope !== 'UNIT') query.unitId = unitId;
   if (tenantId) query.tenantId = tenantId;
@@ -542,7 +542,7 @@ export const buildLedgerReportData = async (filters = {}) => {
     for (const s of splits) mortgageSplitByTx.set(String(s.transactionId), s);
   }
 
-  const payers = await rentPayers(companyId, rawTransactions.filter((tx) => tx.transactionType === 'INCOME').map((tx) => tx._id));
+  const payers = await rentPayers(companyId, rawTransactions.filter((tx) => tx.transactionType === 'INCOME' || tx.gvKind === 'INCOME').map((tx) => tx._id));
 
   // 5. Authoritatively Process Rows & Running Balances
   let runningBalance = openingBalance;
@@ -587,10 +587,11 @@ export const buildLedgerReportData = async (filters = {}) => {
     // Segregate internal transfers vs revenue & operating costs
     const isTransfer = tx.transactionType === 'TRANSFER';
     if (!isTransfer) {
-      if (tx.transactionType === 'INCOME') {
-        totalIncome += tx.amount;
-      } else if (tx.transactionType === 'EXPENSE') {
-        totalOperatingExpenses += tx.amount;
+      const isOn = (type) => (['INCOME', 'EXPENSE'].includes(tx.gvKind) ? tx.gvKind : tx.transactionType) === type;
+      if (isOn('INCOME')) {
+        totalIncome += gvSign(tx) * tx.amount;
+      } else if (isOn('EXPENSE')) {
+        totalOperatingExpenses += gvSign(tx) * tx.amount;
       }
     }
 
@@ -727,7 +728,7 @@ export const buildLedgerReportData = async (filters = {}) => {
       propertyPostcode: tx.propertyId?.postcode || '',
       unitName: tx.unitId?.unitName || '-',
       tenantName: payers.get(String(tx._id)) || '-',
-      accountName: tx.accountId?.name || '-',
+      accountName: accountLabel(tx, '-'),
       counterAccountName: tx.counterAccountId?.name || '-',
       direction: tx.direction,
       amount: round2(tx.amount),
@@ -834,7 +835,7 @@ const buildTenantReportData = async (base, requestedTenantId) => {
     tenantName: row.payee || tenant?.fullName || row.tenantName || '-',
     accountName: row.accountName,
     counterAccountName: '-',
-    direction: row.received > 0 ? 'IN' : 'OUT',
+    direction: row.received ? 'IN' : 'OUT',
     amount: row.received || row.charged,
     moneyIn: row.received,
     moneyOut: row.charged,
@@ -1661,7 +1662,7 @@ export const generateExcelReport = async (reportData) => {
       r.getCell(9).value = sanitizeCell(tx.unitName);
       r.getCell(10).value = sanitizeCell(tx.tenantName);
       r.getCell(11).value = sanitizeCell(tx.accountName);
-      r.getCell(12).value = tx.moneyIn > 0 ? tx.moneyIn : 0;
+      r.getCell(12).value = tx.moneyIn || 0;
       r.getCell(13).value = tx.moneyOut > 0 ? tx.moneyOut : 0;
       r.getCell(14).value = tx.runningBalance;
       r.getCell(15).value = sanitizeCell(tx.status);

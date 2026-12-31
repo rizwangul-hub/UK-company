@@ -138,7 +138,7 @@ function AccountStatement({ statement, summary, entries, onOpen, onChanged, acti
                 <td className={`${cell} min-w-32`}>{row.description}</td>
                 <td className={cell}>{row.payee}</td>
                 <td className={`${cell} text-right tabular-nums font-semibold`}>{row.debit > 0 ? formatGBP(row.debit) : ''}</td>
-                <td className={`${cell} text-right tabular-nums font-semibold`}>{row.credit > 0 ? formatGBP(row.credit) : ''}</td>
+                <td className={`${cell} text-right tabular-nums font-semibold`}>{row.credit ? formatGBP(row.credit) : ''}</td>
                 <td className={`${cell} text-right tabular-nums font-bold text-slate-900 dark:text-white`}>{formatOwed(row.runningBalance)}</td>
                 <td className={`${cell} text-center whitespace-nowrap print:hidden`}>
                   <EntryActions transactionId={row.transactionId} voucherNo={row.voucherNo} onChanged={onChanged} />
@@ -1611,7 +1611,7 @@ export function LedgerPage({ selectedCompany, initialReport = '' }) {
                           {tx.debit > 0 ? formatGBP(tx.debit) : '-'}
                         </td>
                         <td className="p-3 whitespace-nowrap text-right tabular-nums font-bold text-slate-900 dark:text-slate-100">
-                          {tx.credit > 0 ? formatGBP(tx.credit) : '-'}
+                          {tx.credit ? formatGBP(tx.credit) : '-'}
                         </td>
                         <td className="p-3 whitespace-nowrap text-right tabular-nums font-extrabold text-indigo-600 dark:text-indigo-400">
                           {formatGBP(tx.runningBalance)}

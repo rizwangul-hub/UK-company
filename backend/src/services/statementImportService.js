@@ -389,7 +389,7 @@ export const classifyAndMatchRows = async (companyId, accountId, parsedRows) => 
       .limit(2000)
       .lean(),
     // How this company filed its earlier entries, with every later correction included.
-    Transaction.find({ companyId, isDeleted: { $ne: true }, status: 'POSTED', headId: { $ne: null } })
+    Transaction.find({ companyId, isDeleted: { $ne: true }, status: 'POSTED', headId: { $ne: null }, gvKind: null })
       .select('narration direction amount headId subHeadId propertyId unitId')
       .sort({ transactionDate: -1, _id: -1 })
       .limit(5000)

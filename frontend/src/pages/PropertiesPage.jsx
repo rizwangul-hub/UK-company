@@ -1350,7 +1350,7 @@ export function PropertiesPage({ onSelectProperty, selectedCompany }) {
                             <td className="py-2.5 px-3 text-slate-400 whitespace-nowrap">{formatUKDate(tx.transactionDate)}</td>
                             <td className="py-2.5 px-3 font-medium text-white max-w-xs truncate">{tx.description || 'Property Transaction'}</td>
                             <td className="py-2.5 px-3 text-slate-400">{tx.categoryId?.name || tx.type}</td>
-                            <td className="py-2.5 px-3 text-slate-400">{tx.accountId?.name || 'Bank Account'}</td>
+                            <td className="py-2.5 px-3 text-slate-400">{tx.accountId?.name || (tx.gvKind ? 'GV' : 'Bank Account')}</td>
                             <td className={`py-2.5 px-3 text-right font-bold tabular-nums ${isIncome ? 'text-emerald-400' : 'text-rose-400'}`}>
                               {isIncome ? '+' : '-'} {formatGBP(tx.amount)}
                             </td>

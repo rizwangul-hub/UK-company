@@ -550,6 +550,10 @@ export const ledgerAPI = {
     const res = await api.post('/ledger/expenses', data);
     return res.data;
   },
+  recordGv: async (data) => {
+    const res = await api.post('/ledger/gv', data);
+    return res.data;
+  },
   recordIncome: async (data) => {
     const res = await api.post('/ledger/income', data);
     return res.data;

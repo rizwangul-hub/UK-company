@@ -4,6 +4,7 @@ import {
   getTransactions,
   recordExpense,
   recordIncome,
+  recordGv,
   getCategories,
   createCategory,
   updateCategory,
@@ -68,6 +69,7 @@ router.post('/transactions/:id/restore', restoreTransaction);
 
 router.post('/expenses', recordExpense);
 router.post('/income', recordIncome);
+router.post('/gv', recordGv);
 router.post('/upload-receipt', upload.single('file'), uploadLedgerReceipt);
 router.post('/transactions/:id/receipt', upload.single('file'), attachTransactionReceipt);
 router.delete('/transactions/:id/receipt', removeTransactionReceipt);

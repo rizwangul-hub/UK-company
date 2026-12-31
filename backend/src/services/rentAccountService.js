@@ -9,6 +9,7 @@ import Property from '../models/Property.js';
 import '../models/Account.js';
 import { round2 } from './ledgerService.js';
 import { rentTransactionCondition } from './ledgerScopes.js';
+import { accountLabel, entriesOfType, gvSign } from './gvService.js';
 
 /**
  * Rent accounts: one running account per lease, worked out from the records each time it is read.
@@ -45,6 +46,9 @@ const rentPeriodText = (lease, due) => {
 const placeName = (property, unit) => unit?.unitName || property?.name || 'Property';
 const byStart = (a, b) => new Date(a.startDate) - new Date(b.startDate);
 const hasEnded = (lease) => ['TERMINATED', 'EXPIRED'].includes(lease.status) && lease.endDate;
+
+/** A GV says what it was for, because no money reached the bank. */
+const receiptText = (tx) => (tx.gvKind ? `GV: ${tx.narration}` : tx.narration || 'Rent received');
 
 const receiptRow = (transactionId, date, billingMonth, voucherNo, detail, amount, accountName) => ({
   transactionId: idOf(transactionId) || null, // the bank entry to open for an edit or a delete
@@ -143,7 +147,7 @@ export const composeRentAccounts = ({ leases: allLeases, schedules, payments, tr
     const lease = findLeaseForReceipt(tx, leases, unitCounts.get(idOf(tx.propertyId)) || 0);
     if (!lease) { unlinked.push(tx); continue; }
     accounts.get(idOf(lease)).rows.push(receiptRow(
-      tx, tx.transactionDate, monthOf(tx.transactionDate), tx.voucherNo, tx.narration || 'Rent received', tx.amount, tx.accountId?.name
+      tx, tx.transactionDate, monthOf(tx.transactionDate), tx.voucherNo, receiptText(tx), tx.amount, accountLabel(tx)
     ));
   }
 
@@ -187,7 +191,7 @@ export const composeRentAccounts = ({ leases: allLeases, schedules, payments, tr
       }
     }
     account.rows = account.rows
-      .map((r) => ({ ...r, description: r.transactionType === 'RENT_PAID' ? 'Payment' : r.detail, propertyName: account.property?.name || '-', unitName: account.unit?.unitName || '-' }))
+      .map((r) => ({ ...r, description: r.transactionType === 'RENT_PAID' && r.accountName !== 'GV' ? 'Payment' : r.detail, propertyName: account.property?.name || '-', unitName: account.unit?.unitName || '-' }))
       .sort((a, b) => new Date(a.date) - new Date(b.date) || b.charged - a.charged);
   }
   return { accounts: [...accounts.values()], unlinked, accountOf };
@@ -196,16 +200,18 @@ export const composeRentAccounts = ({ leases: allLeases, schedules, payments, tr
 /** Read a company's records and work out every rent account. */
 export const loadRentAccounts = async (companyId, now = new Date()) => {
   const rentOnly = await rentTransactionCondition(companyId);
-  const [leases, schedules, payments, transactions, units] = await Promise.all([
+  const [leases, schedules, payments, found, units] = await Promise.all([
     TenancyAgreement.find({ companyId }).populate('propertyId', 'name addressLine1 city postcode').populate('unitId', 'unitName').lean(),
     RentSchedule.find({ companyId }).populate('propertyId', 'name').populate('unitId', 'unitName').lean(),
     RentPayment.find({ companyId, status: { $ne: 'VOID' }, isDeleted: { $ne: true } })
       .populate('propertyId', 'name').populate('unitId', 'unitName').populate('receivingAccountId', 'name').lean(),
-    Transaction.find({ companyId, status: 'POSTED', isDeleted: { $ne: true }, transactionType: 'INCOME', $and: [rentOnly] })
-      .select('transactionDate voucherNo narration amount propertyId unitId accountId')
+    Transaction.find({ companyId, status: 'POSTED', isDeleted: { $ne: true }, $and: [rentOnly, entriesOfType('INCOME')] })
+      .select('transactionDate voucherNo narration amount direction gvKind propertyId unitId accountId')
       .populate('propertyId', 'name').populate('unitId', 'unitName').populate('accountId', 'name').lean(),
     Unit.find({ companyId, isActive: true }).select('propertyId').lean(),
   ]);
+  // Rent taken away again by a GV counts as less rent received.
+  const transactions = found.map((tx) => (gvSign(tx) < 0 ? { ...tx, amount: -tx.amount } : tx));
   const unitCounts = new Map();
   for (const u of units) unitCounts.set(idOf(u.propertyId), (unitCounts.get(idOf(u.propertyId)) || 0) + 1);
   const withReceipt = new Set(payments.map((p) => idOf(p.transactionId)));
@@ -219,7 +225,7 @@ export const loadRentAccounts = async (companyId, now = new Date()) => {
 export const rentPayers = async (companyId, transactionIds) => {
   if (!transactionIds.length) return new Map();
   const [receipts, payments, leases, units, tenants] = await Promise.all([
-    Transaction.find({ companyId, _id: { $in: transactionIds }, transactionType: 'INCOME', $and: [await rentTransactionCondition(companyId)] })
+    Transaction.find({ companyId, _id: { $in: transactionIds }, $and: [await rentTransactionCondition(companyId), entriesOfType('INCOME')] })
       .select('transactionDate propertyId unitId').lean(),
     RentPayment.find({ companyId, transactionId: { $in: transactionIds }, status: { $ne: 'VOID' }, isDeleted: { $ne: true } }).select('transactionId tenantId').lean(),
     TenancyAgreement.find({ companyId }).select('tenantId propertyId unitId startDate endDate status').lean(),
@@ -333,8 +339,8 @@ export const buildPropertyRentLedger = async ({ companyId, entityId, periodStart
     own.push({
       tenantId: '', property, unit, openingBalance: 0,
       rows: loose.map((tx) => ({
-        ...receiptRow(tx, tx.transactionDate, monthOf(tx.transactionDate), tx.voucherNo, tx.narration || 'Rent received', tx.amount, tx.accountId?.name),
-        description: 'Payment', propertyName: tx.propertyId?.name || '-', unitName: tx.unitId?.unitName || '-',
+        ...receiptRow(tx, tx.transactionDate, monthOf(tx.transactionDate), tx.voucherNo, receiptText(tx), tx.amount, accountLabel(tx)),
+        description: tx.gvKind ? receiptText(tx) : 'Payment', propertyName: tx.propertyId?.name || '-', unitName: tx.unitId?.unitName || '-',
       })).sort((a, b) => new Date(a.date) - new Date(b.date)),
     });
   }

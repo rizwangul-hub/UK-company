@@ -417,6 +417,7 @@ export const composeMonthlyReport = ({
     withoutLease.length && `Not included because no lease is entered: ${withoutLease.join(', ')}.`,
   ].filter(Boolean).join(' ');
 
+  const bankNote = (name, list) => (list.some(({ tx }) => tx.gvKind) ? `${name} is the bank figure plus the GV entries.` : `${name} is the real bank figure.`);
   const tables = [
     {
       id: 'summary', sheet: 'Rent Summary', title: 'Rent Summary',
@@ -426,9 +427,9 @@ export const composeMonthlyReport = ({
       // Columns with a key can be left out of the screen, the PDF and the Excel file. The page starts without the extra ones.
       columns: [
         text('Property'), money('Gross rent (pm)', 'grossMonth'), money('Agent fee', 'agentFee'), money('Net rent (pm)', 'netMonth'),
-        { ...money('Rent received', 'received'), note: 'Rent received is the real bank figure.' }, { ...money('Total outstanding', 'outstanding'), note: outstandingNote },
+        { ...money('Rent received', 'received'), note: bankNote('Rent received', rentRows) }, { ...money('Total outstanding', 'outstanding'), note: outstandingNote },
         ...[{ ...money('Gross rent (year)', 'grossYear'), note: 'Gross rent (year) is the monthly rent x 12.' }, { ...money('Net rent (year)', 'netYear'), note: 'Net rent (year) is the monthly net rent x 12.' },
-          { ...money('Interest paid', 'interest'), note: 'Interest paid is the real bank figure.' }, money('Rent less interest', 'afterInterest'),
+          { ...money('Interest paid', 'interest'), note: bankNote('Interest paid', interestRows) }, money('Rent less interest', 'afterInterest'),
           ...(oneMonth ? [{ ...money('Unpaid this month', 'monthOwed'), note: 'Unpaid this month is what is left of this month\'s own rent.' }] : [])]
           .map((column) => ({ ...column, extra: true })),
       ],
@@ -571,7 +572,7 @@ export const buildMonthlyReport = async (companyId, { from, to } = {}) => {
   const periodEnd = new Date(Math.min(Date.UTC(year, month, 1) - 1, now));
   const [transactions, accounts, properties, units, leases, mortgages, mortgagePayments, receiptIds, rentOwed] = await Promise.all([
     Transaction.find({ ...posted, transactionDate: { $lt: new Date(Date.UTC(year, month, 1)) } })
-      .select('transactionDate transactionType accountId counterAccountId categoryId headId subHeadId head subHead amount direction propertyId unitId narration accountingClassification')
+      .select('transactionDate transactionType accountId counterAccountId categoryId headId subHeadId head subHead amount direction gvKind propertyId unitId narration accountingClassification')
       .populate('categoryId headId subHeadId', 'name type isRentalHead')
       .sort({ transactionDate: 1 })
       .lean(),

@@ -40,6 +40,7 @@ import { ModalPortal } from '../components/ModalPortal.jsx';
 import EditTransactionModal from '../components/EditTransactionModal.jsx';
 import DeleteConfirmModal from '../components/DeleteConfirmModal.jsx';
 import TransactionAuditModal from '../components/TransactionAuditModal.jsx';
+import { GvForm } from '../components/GvForm.jsx';
 import { FileLink } from '../components/FileLink.jsx';
 
 // Reusable Receipt / Document Attachment Field
@@ -117,7 +118,7 @@ function ReceiptUploadField({ file, setFile, label = "Upload Receipt / Document 
 }
 
 export function DataEntryPage({ selectedCompany }) {
-  const [activeTab, setActiveTab] = useState('recent'); // 'rent' | 'expense' | 'transfer' | 'other' | 'mortgage' | 'recent'
+  const [activeTab, setActiveTab] = useState('recent'); // 'rent' | 'expense' | 'transfer' | 'other' | 'mortgage' | 'gv' | 'recent'
   const [showRentModal, setShowRentModal] = useState(false);
   const [showExpenseModal, setShowExpenseModal] = useState(false);
   const [showTransferModal, setShowTransferModal] = useState(false);
@@ -1025,7 +1026,7 @@ export function DataEntryPage({ selectedCompany }) {
       )}
 
       {/* Primary Navigation Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-2 border-b border-slate-800">
+      <div className="flex flex-wrap items-center gap-2 pb-2 border-b border-slate-800">
         <button
           onClick={() => { setActiveTab('rent'); setShowRentModal(true); setFeedback({ text: '', type: '' }); }}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap cursor-pointer ${
@@ -1087,15 +1088,27 @@ export function DataEntryPage({ selectedCompany }) {
         </button>
 
         <button
+          onClick={() => { setActiveTab('gv'); setFeedback({ text: '', type: '' }); }}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap cursor-pointer ${
+            activeTab === 'gv'
+              ? 'bg-violet-600 !text-white shadow-md'
+              : 'bg-slate-900 text-slate-300 hover:bg-slate-800 border border-slate-800'
+          }`}
+        >
+          <ArrowLeftRight className="w-4 h-4" />
+          <span>6. GV</span>
+        </button>
+
+        <button
           onClick={() => { setActiveTab('recent'); setFeedback({ text: '', type: '' }); }}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap cursor-pointer ${
             activeTab === 'recent'
-              ? 'bg-slate-700 text-white shadow-md'
+              ? 'bg-slate-700 !text-white shadow-md'
               : 'bg-slate-900 text-slate-300 hover:bg-slate-800 border border-slate-800'
           }`}
         >
           <Clock className="w-4 h-4" />
-          <span>6. Recent Activity</span>
+          <span>7. Recent Activity</span>
         </button>
       </div>
 
@@ -2227,6 +2240,24 @@ export function DataEntryPage({ selectedCompany }) {
       )}
 
       {/* ------------------------------------------------------------------ */}
+      {/* TAB 6: GV (GENERAL VOUCHER) */}
+      {/* ------------------------------------------------------------------ */}
+      {activeTab === 'gv' && (
+        <GvForm
+          categories={categories}
+          properties={headPropertiesList}
+          uploadReceipt={uploadReceiptIfPresent}
+          renderReceipt={(file, setFile) => <ReceiptUploadField file={file} setFile={setFile} label="Invoice / Receipt for this GV (Optional)" />}
+          onSaved={async (text) => {
+            setFeedback({ text, type: 'success' });
+            setActiveTab('recent');
+            await loadData();
+          }}
+          onClose={() => setActiveTab('recent')}
+        />
+      )}
+
+      {/* ------------------------------------------------------------------ */}
       {/* RECENT ENTRIES JOURNAL (Permanent Workspace) */}
       {/* ------------------------------------------------------------------ */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 sm:p-7 shadow-sm space-y-4">
@@ -2258,7 +2289,7 @@ export function DataEntryPage({ selectedCompany }) {
                   <th className="py-2.5 px-3">Date</th>
                   <th className="py-2.5 px-3">Voucher #</th>
                   <th className="py-2.5 px-3">Type</th>
-                  <th className="py-2.5 px-3">Bank Account</th>
+                  <th className="py-2.5 px-3">Bank Account / GV Head</th>
                   <th className="py-2.5 px-3">Narration</th>
                   <th className="py-2.5 px-3 text-right">Amount</th>
                   <th className="py-2.5 px-3 text-center">Receipt</th>
@@ -2297,11 +2328,11 @@ export function DataEntryPage({ selectedCompany }) {
                                 : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
                             }`}
                           >
-                            {tx.transactionType}
+                            {tx.gvKind ? 'GV' : tx.transactionType}
                           </span>
                         </td>
                         <td className="py-2.5 px-3 text-slate-300">
-                          {tx.accountId?.name || 'Bank'}
+                          {tx.gvKind ? `${tx.head ? `${tx.head} · ` : ''}${tx.subHead || tx.categoryId?.name || ''}` : tx.accountId?.name || 'Bank'}
                           {tx.counterAccountId && (
                             <span className="text-slate-500 text-[10px]">
                               {' '}

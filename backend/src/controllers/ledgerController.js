@@ -35,6 +35,7 @@ import {
 import { escapeRegex, endOfDayUtc } from '../utils/queryHelpers.js';
 import { rentTransactionCondition, ledgerSides, unitTransactionCondition } from '../services/ledgerScopes.js';
 import { buildAllTenantsLedger, buildPropertyRentLedger, buildTenantLedger } from '../services/rentAccountService.js';
+import { accountLabel, createGv, entriesOfType, gvEntries, gvSign } from '../services/gvService.js';
 import { apiSuccess, apiError } from '../utils/apiResponse.js';
 import { saveFile } from '../services/fileStore.js';
 
@@ -560,8 +561,8 @@ export const queryEntityLedger = async (req, res) => {
             detail: tx.narration,
             transactionType: tx.transactionType,
             categoryName: tx.categoryId?.name || tx.transactionType,
-            drAccount: isIncome ? (tx.accountId?.name || 'Account') : (tx.categoryId?.name || 'Disbursement'),
-            crAccount: isIncome ? 'Rental Revenue' : (tx.accountId?.name || 'Account'),
+            drAccount: isIncome ? accountLabel(tx, 'Account') : (tx.categoryId?.name || 'Disbursement'),
+            crAccount: isIncome ? (tx.gvKind && tx.categoryId?.name) || 'Rental Revenue' : accountLabel(tx, 'Account'),
             propertyName: prop.name,
             unitName: tx.unitId?.unitName || (unit ? unit.unitName : ''),
             unitType: rowUnitType,
@@ -728,7 +729,7 @@ export const queryEntityLedger = async (req, res) => {
         companyId: req.companyId,
         status: 'POSTED',
         isDeleted: { $ne: true },
-        transactionType: 'EXPENSE',
+        $and: [entriesOfType('EXPENSE')],
       };
       if (cat) txQuery.categoryId = cat._id;
 
@@ -751,8 +752,10 @@ export const queryEntityLedger = async (req, res) => {
 
       let sumExpenses = 0;
       entries = txns.map((tx) => {
-        sumExpenses = round2(sumExpenses + tx.amount);
-        totalDebit += tx.amount;
+        const isBack = gvSign(tx) < 0; // a cost a GV moved to another head
+        sumExpenses = round2(sumExpenses + (isBack ? -tx.amount : tx.amount));
+        if (isBack) totalCredit += tx.amount;
+        else totalDebit += tx.amount;
 
         return {
           _id: tx._id,
@@ -762,15 +765,15 @@ export const queryEntityLedger = async (req, res) => {
           transactionType: tx.transactionType,
           categoryName: tx.categoryId?.name || 'Expense',
           drAccount: tx.categoryId?.name || 'Expense Head',
-          crAccount: tx.accountId?.name || 'Bank Account',
+          crAccount: accountLabel(tx),
           propertyName: tx.propertyId?.name || '',
           unitName: tx.unitId?.unitName || '',
           reference: tx.reference || '',
-          debit: round2(tx.amount),
-          credit: 0,
+          debit: isBack ? 0 : round2(tx.amount),
+          credit: isBack ? round2(tx.amount) : 0,
           amount: round2(tx.amount),
           runningBalance: round2(sumExpenses),
-          direction: 'OUT',
+          direction: isBack ? 'IN' : 'OUT',
         };
       });
 
@@ -837,8 +840,8 @@ export const queryEntityLedger = async (req, res) => {
           head: tx.head || '',
           subHead: tx.subHead || '',
           categoryName: tx.head && tx.subHead ? `${tx.head} · ${tx.subHead}` : (tx.subHead || tx.head || tx.categoryId?.name || tx.transactionType),
-          drAccount: isDebit ? (tx.subHead || tx.head || 'Expense') : (tx.accountId?.name || 'Bank Account'),
-          crAccount: !isDebit ? (tx.subHead || tx.head || 'Revenue') : (tx.accountId?.name || 'Bank Account'),
+          drAccount: isDebit ? (tx.subHead || tx.head || 'Expense') : accountLabel(tx),
+          crAccount: !isDebit ? (tx.subHead || tx.head || 'Revenue') : accountLabel(tx),
           propertyName: tx.propertyId?.title || tx.propertyId?.name || tx.propertyId?.addressLine1 || '',
           unitName: tx.unitId?.unitName || '',
           reference: tx.reference || '',
@@ -869,10 +872,9 @@ export const queryEntityLedger = async (req, res) => {
 
       const txQuery = { companyId: req.companyId, status: 'POSTED', isDeleted: { $ne: true } };
       if (type === 'RENT') {
-        txQuery.transactionType = 'INCOME';
-        txQuery.$and = [await rentTransactionCondition(req.companyId)];
+        txQuery.$and = [await rentTransactionCondition(req.companyId), entriesOfType('INCOME')];
       } else if (type === 'OTHER_INCOME') {
-        txQuery.transactionType = 'INCOME';
+        txQuery.$and = [entriesOfType('INCOME')];
         if (entityId && entityId !== 'ALL_INCOME' && mongoose.Types.ObjectId.isValid(entityId)) {
           const incCat = await Category.findOne({ _id: entityId, companyId: req.companyId }).lean();
           if (incCat) {
@@ -909,8 +911,8 @@ export const queryEntityLedger = async (req, res) => {
         // Money moved between the company's own accounts is neither received nor spent.
         const isTransfer = tx.transactionType === 'TRANSFER';
         const { debit, credit } = ledgerSides(isTransfer ? 0 : tx.amount, isReceived);
-        const ownAccount = tx.accountId?.name || 'Account';
-        const otherSide = tx.counterAccountId?.name || (isReceived ? 'Income Revenue' : (tx.categoryId?.name || 'Outflow'));
+        const ownAccount = accountLabel(tx, 'Account');
+        const otherSide = tx.counterAccountId?.name || (isReceived ? (tx.gvKind && tx.categoryId?.name) || 'Income Revenue' : (tx.categoryId?.name || 'Outflow'));
 
         masterRunning = round2(masterRunning + credit - debit);
         totalDebit += debit;
@@ -1110,7 +1112,7 @@ export const getTransactions = async (req, res) => {
     if (headId) query.headId = headId;
     if (subHeadId) query.subHeadId = subHeadId;
     if (accountId) query.$or = [{ accountId }, { counterAccountId: accountId }];
-    if (type) query.transactionType = type;
+    if (type) query.$and = [entriesOfType(type)];
 
     if (startDate || endDate) {
       query.transactionDate = {};
@@ -1121,7 +1123,7 @@ export const getTransactions = async (req, res) => {
     if (search) {
       const text = escapeRegex(search);
       // $and, so searching does not replace the account filter above.
-      query.$and = [{ $or: [
+      query.$and = [...(query.$and || []), { $or: [
         { narration: { $regex: text, $options: 'i' } },
         { voucherNo: { $regex: text, $options: 'i' } },
         { reference: { $regex: text, $options: 'i' } },
@@ -1294,6 +1296,21 @@ export const recordIncome = async (req, res) => {
     );
   } catch (error) {
     return apiError(res, error.message || 'Failed to record income', 500, error);
+  }
+};
+
+/** General voucher: moves an amount from one head to another. No bank balance changes. */
+export const recordGv = async (req, res) => {
+  try {
+    const { transactionDate, amount, fromCategoryId, toCategoryId, propertyId, unitId, narration, reference, receiptUrl, receiptFilename } = req.body || {};
+    const entries = await createGv({
+      companyId: req.companyId, transactionDate, amount, fromCategoryId, toCategoryId, propertyId, unitId, narration, reference,
+      receiptUrl: String(receiptUrl || '').trim(), receiptFilename: String(receiptFilename || '').trim(),
+      userId: req.user?._id, userName: req.user?.name,
+    });
+    return apiSuccess(res, { transactions: entries, voucherNo: entries[0].voucherNo }, `GV ${entries[0].voucherNo} (£${entries[0].amount.toFixed(2)}) saved.`, 201);
+  } catch (error) {
+    return apiError(res, error.message || 'Failed to save the GV', 400, error);
   }
 };
 
@@ -1569,6 +1586,13 @@ export const permanentlyDeleteTransactions = async (req, res) => {
       return apiError(res, 'One or more selected transactions are not in this company’s recycle bin.', 404);
     }
 
+    // Both sides of a GV go together.
+    const gvVouchers = await Transaction.distinct('voucherId', { ...recycleBinFilter, gvKind: { $ne: null } });
+    if (gvVouchers.length) {
+      const sides = await Transaction.distinct('_id', { companyId: req.companyId, voucherId: { $in: gvVouchers }, gvKind: { $ne: null }, isDeleted: true });
+      transactionIds.push(...sides.map(String).filter((id) => !transactionIds.includes(id)));
+    }
+
     const result = await Transaction.deleteMany(recycleBinFilter);
     if (result.deletedCount !== transactionIds.length) {
       return apiError(res, `Only ${result.deletedCount} of ${transactionIds.length} selected transactions were permanently deleted. Refresh the recycle bin and try again.`, 409);
@@ -1679,6 +1703,11 @@ export const getTransactionById = async (req, res) => {
         tx.principalAmount = split.principalAmount || 0;
         tx.feeAmount = split.feeAmount || 0;
       }
+    }
+
+    if (tx.gvKind) {
+      const other = (await gvEntries(tx)).find((side) => String(side._id) !== String(tx._id));
+      tx.gvOtherHead = [other.head, other.subHead].filter(Boolean).join(' · ');
     }
 
     return apiSuccess(res, tx);

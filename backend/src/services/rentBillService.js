@@ -45,7 +45,14 @@ export const allocateRent = ({ openingBalance = 0, rows }) => {
   }
   if (openingBalance < 0) payOldestFirst(-openingBalance);
 
-  const receipts = rows.filter((r) => r.transactionType === 'RENT_PAID').sort((a, b) => new Date(a.date) - new Date(b.date));
+  const paidRows = rows.filter((r) => r.transactionType === 'RENT_PAID').sort((a, b) => new Date(a.date) - new Date(b.date));
+  // Rent taken away again by a GV comes off the latest receipts.
+  let back = -paidRows.reduce((sum, r) => sum + Math.min(0, r.received), 0);
+  const receipts = paidRows.filter((r) => r.received > 0).reverse().map((r) => {
+    const off = Math.min(back, r.received);
+    back = round2(back - off);
+    return { ...r, received: round2(r.received - off) };
+  }).reverse();
   for (const receipt of receipts) {
     const date = new Date(receipt.date).getTime();
     let money = receipt.received;

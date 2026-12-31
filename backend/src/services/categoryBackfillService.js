@@ -110,7 +110,7 @@ export async function previewBackfill(companyIdOrOptions) {
   const othersHead = headByName.get('others');
   const propertyPurchaseHead = headByName.get('property purchase');
 
-  let query = Transaction.find({ companyId, isDeleted: { $ne: true } })
+  let query = Transaction.find({ companyId, isDeleted: { $ne: true }, gvKind: null })
     .populate('propertyId', 'name addressLine1')
     .sort({ transactionDate: -1 });
 

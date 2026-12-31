@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { ModalPortal } from './ModalPortal.jsx';
 import { ledgerAPI } from '../services/api.js';
-import { formatGBP, formatUKDate } from '../utils/formatters.js';
+import { formatGBP, formatUKDate, isGvNumber } from '../utils/formatters.js';
 
 export function DeleteConfirmModal({
   isOpen,
@@ -33,7 +33,8 @@ export function DeleteConfirmModal({
   const amount = Number(transaction.amount || transaction.debit || transaction.credit || 0);
   const date = transaction.transactionDate || transaction.date;
   const narration = transaction.narration || transaction.detail || 'Financial posting';
-  const accountName = transaction.accountId?.name || transaction.accountName || transaction.drAccount || transaction.crAccount || 'Bank / Cash Account';
+  const isGv = isGvNumber(voucherNo);
+  const accountName = isGv ? 'GV (no bank account)' : transaction.accountId?.name || transaction.accountName || transaction.drAccount || transaction.crAccount || 'Bank / Cash Account';
 
   const handleDelete = async (e) => {
     e.preventDefault();
@@ -97,7 +98,7 @@ export function DeleteConfirmModal({
                 {voucherNo}
               </span>
               <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-slate-800 text-slate-300 border border-slate-700">
-                {type}
+                {isGv ? 'GV' : type}
               </span>
             </div>
 
@@ -132,9 +133,14 @@ export function DeleteConfirmModal({
               <span>What happens when you delete:</span>
             </div>
             <ul className="list-disc list-inside space-y-1 text-[11px] text-amber-300/80 ml-1">
-              <li>
+              {isGv && (
+                <li>
+                  <strong>Both sides:</strong> This GV is taken off both of its heads. No bank balance changes.
+                </li>
+              )}
+              {!isGv && <li>
                 <strong>Liquidity Reversal:</strong> The balance of <strong>{accountName}</strong> will automatically be adjusted by {formatGBP(amount)}.
-              </li>
+              </li>}
               {type === 'RENT' && (
                 <li>
                   <strong>Rent Arrears:</strong> The linked tenant rent schedule will be restored and marked as overdue/pending for this amount.

@@ -42,8 +42,15 @@ const transactionSchema = new mongoose.Schema(
     accountId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Account',
-      required: [true, 'Bank or Cash Account is required'],
+      // A GV moves money between two heads only, so it has no bank or cash account.
+      required: [function needsAccount() { return !this.gvKind; }, 'Bank or Cash Account is required'],
       index: true,
+    },
+    // Set only on the two entries of a GV (see gvService.js): the sort of head this entry is on.
+    gvKind: {
+      type: String,
+      enum: ['INCOME', 'EXPENSE', 'OTHER', null],
+      default: null,
     },
     // Counter account for internal transfers (Bank <-> Bank or Bank <-> Cash)
     counterAccountId: {

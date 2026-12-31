@@ -689,7 +689,7 @@ export default function ReportExportModal({
                           {tx.accountName}
                         </td>
                         <td className="p-2.5 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
-                          {tx.moneyIn > 0 ? formatGBP(tx.moneyIn) : '-'}
+                          {tx.moneyIn ? formatGBP(tx.moneyIn) : '-'}
                         </td>
                         <td className="p-2.5 text-right font-mono font-bold text-rose-600 dark:text-rose-400 whitespace-nowrap">
                           {tx.moneyOut > 0 ? formatGBP(tx.moneyOut) : '-'}

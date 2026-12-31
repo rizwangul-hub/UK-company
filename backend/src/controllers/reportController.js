@@ -11,6 +11,7 @@ import { monthlyReportExcel, monthlyReportPdf } from '../services/monthlyReportE
 import { buildExpenseLedgers, expenseLedgersExcel, expenseLedgersPdf } from '../services/expenseLedgerService.js';
 import { emailReportFile } from '../services/reportEmailService.js';
 import { portfolioValue, propertyValue } from '../utils/valuation.js';
+import { accountLabel, gvSign } from '../services/gvService.js';
 import { calculateProfitAndLoss, classifyTransaction } from '../services/profitLossService.js';
 import { apiSuccess, apiError } from '../utils/apiResponse.js';
 import { getCompanyById, normalizeCompanyId } from '../config/companies.js';
@@ -87,7 +88,7 @@ export const getDashboardStats = async (req, res) => {
       })
         .sort({ transactionDate: -1, createdAt: -1 })
         .limit(6)
-        .select('transactionDate voucherNo narration amount direction transactionType accountId categoryId propertyId')
+        .select('transactionDate voucherNo narration amount direction gvKind transactionType accountId categoryId propertyId')
         .populate('accountId', 'name bankName accountType')
         .populate('categoryId', 'name type')
         .populate('propertyId', 'name postcode')
@@ -105,6 +106,7 @@ export const getDashboardStats = async (req, res) => {
         status: 'POSTED',
         isDeleted: { $ne: true },
         counterAccountId: null, // money moved between the company's own accounts is not in or out
+        gvKind: null, // a GV moves no money at all
         transactionDate: { $gte: sixMonthStart, $lt: nextMonth },
       })
         .select('transactionDate direction amount')
@@ -138,7 +140,7 @@ export const getDashboardStats = async (req, res) => {
       transactionType: tx.transactionType,
       categoryName: tx.categoryId?.name || tx.transactionType,
       propertyName: tx.propertyId?.name || '-',
-      accountName: tx.accountId?.name || '-',
+      accountName: accountLabel(tx, '-'),
     }));
 
     // 7. Monthly Trends (Past 6 Months aggregated in memory from single-range queries)
@@ -242,9 +244,9 @@ export const getPropertyProfitability = async (req, res) => {
           continue;
         }
         const { classification } = classifyTransaction(t);
-        if (classification === 'INCOME') rentalIncome += t.amount;
-        else if (classification === 'OPERATING_EXPENSE') operatingExpenses += t.amount;
-        else if (classification === 'FINANCE_COST') mortgagePayments += t.amount;
+        if (classification === 'INCOME') rentalIncome += gvSign(t) * t.amount;
+        else if (classification === 'OPERATING_EXPENSE') operatingExpenses += gvSign(t) * t.amount;
+        else if (classification === 'FINANCE_COST') mortgagePayments += gvSign(t) * t.amount;
       }
 
       const netOperatingIncome = round2(rentalIncome - operatingExpenses);
@@ -307,14 +309,14 @@ export const getFinancialYearReport = async (req, res) => {
           _id: { $in: expenseIds },
           categoryId: { $in: disallowedIds },
         })
-          .select('amount')
+          .select('amount direction gvKind')
           .lean()
       : [];
 
     const grossRentalIncome = pnl.summary.totalIncome;
     // Includes lender fees, which Profit & loss also counts as an operating cost.
     const allowableExpenses = round2(
-      pnl.summary.operatingExpenses - disallowed.reduce((sum, t) => sum + (t.amount || 0), 0)
+      pnl.summary.operatingExpenses - disallowed.reduce((sum, t) => sum + gvSign(t) * (t.amount || 0), 0)
     );
     const mortgageInterestFinanceCosts = pnl.summary.financeCosts;
     const mortgagePrincipalRepaid =

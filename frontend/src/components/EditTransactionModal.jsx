@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { ModalPortal } from './ModalPortal.jsx';
 import { ledgerAPI, accountsAPI, propertiesAPI } from '../services/api.js';
-import { formatGBP } from '../utils/formatters.js';
+import { formatGBP, isGvNumber } from '../utils/formatters.js';
 
 export function EditTransactionModal({
   isOpen,
@@ -49,6 +49,7 @@ export function EditTransactionModal({
   const [unitId, setUnitId] = useState('');
   const [placeChosen, setPlaceChosen] = useState(false); // the unit is sent only when the place was changed here
   const [payeePayer, setPayeePayer] = useState('');
+  const [gvOtherHead, setGvOtherHead] = useState('');
 
   // Mortgage specific splits
   const [interestAmount, setInterestAmount] = useState('0');
@@ -90,6 +91,7 @@ export function EditTransactionModal({
     setPropertyId(propId);
     setUnitId(tx.unitId?._id || tx.unitId || '');
     setPlaceChosen(false);
+    setGvOtherHead('');
 
     // Payee / Payer
     setPayeePayer(tx.payee || tx.receivedFrom || tx.tenantName || '');
@@ -137,6 +139,7 @@ export function EditTransactionModal({
             setTransactionDate(new Date(fullTx.transactionDate).toISOString().slice(0, 10));
             setNarration(fullTx.narration || '');
             setReference(fullTx.reference || '');
+            setGvOtherHead(fullTx.gvOtherHead || '');
             if (fullTx.accountId) setAccountId(fullTx.accountId._id || fullTx.accountId);
             if (fullTx.counterAccountId) setCounterAccountId(fullTx.counterAccountId._id || fullTx.counterAccountId);
             if (fullTx.categoryId) setCategoryId(fullTx.categoryId._id || fullTx.categoryId);
@@ -184,6 +187,7 @@ export function EditTransactionModal({
 
   const type = transaction.transactionType || transaction.type || 'EXPENSE';
   const isTransfer = type === 'TRANSFER';
+  const isGv = isGvNumber(transaction.voucherNo);
   const isMortgage = type === 'MORTGAGE_PAYMENT';
   const isRent = type === 'RENT';
   const isIncome = type === 'INCOME' || type === 'RENT';
@@ -232,7 +236,7 @@ export function EditTransactionModal({
       return;
     }
 
-    if (!accountId) {
+    if (!isGv && !accountId) {
       setError('Please select a bank or cash account.');
       return;
     }
@@ -260,7 +264,7 @@ export function EditTransactionModal({
       transactionDate,
       narration: narration.trim(),
       reference: reference.trim(),
-      accountId,
+      ...(!isGv && { accountId }),
       headId: headId || null,
       subHeadId: subHeadId || null,
       categoryId: subHeadId || categoryId || headId || null,
@@ -322,11 +326,11 @@ export function EditTransactionModal({
                   {transaction.voucherNo || 'VOUCHER'}
                 </span>
                 <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
-                  {type}
+                  {isGv ? 'GV' : type}
                 </span>
               </h2>
               <p className="text-[11px] text-slate-400">
-                Updating will automatically synchronize bank accounts, schedules, and ledgers
+                {isGv ? 'The date, amount, property and details change on both sides of the GV' : 'Updating will automatically synchronize bank accounts, schedules, and ledgers'}
               </p>
             </div>
           </div>
@@ -383,8 +387,14 @@ export function EditTransactionModal({
           </div>
 
           {/* Accounts Section */}
+          {isGv && (
+            <p className="rounded-xl bg-indigo-500/10 border border-indigo-500/30 p-3 text-slate-200">
+              This is the <strong>{transaction.direction === 'OUT' ? 'Put To' : 'Taken From'}</strong> side.
+              {gvOtherHead && <> The other side is <strong>{gvOtherHead}</strong>. To change that head, edit the other row of this GV.</>}
+            </p>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <div>
+            {!isGv && <div>
               <label className="block text-slate-300 font-bold mb-1 flex items-center gap-1.5">
                 <CreditCard className="w-3.5 h-3.5 text-indigo-400" />
                 <span>
@@ -405,7 +415,7 @@ export function EditTransactionModal({
                   </option>
                 ))}
               </select>
-            </div>
+            </div>}
 
             {isTransfer ? (
               <div>
@@ -583,7 +593,7 @@ export function EditTransactionModal({
                 </select>
               </div>
 
-              <div>
+              {!isGv && <div>
                 <label className="block text-slate-300 font-bold mb-1 flex items-center gap-1.5">
                   <Users className="w-3.5 h-3.5 text-indigo-400" />
                   <span>{isIncome ? 'Payer / Received From' : 'Payee / Supplier'}</span>
@@ -595,7 +605,7 @@ export function EditTransactionModal({
                   placeholder={isIncome ? 'e.g. Tenant, Parking Lessee' : 'e.g. Contractor, British Gas'}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-slate-100 font-medium focus:outline-none focus:border-indigo-500"
                 />
-              </div>
+              </div>}
             </div>
           )}
 

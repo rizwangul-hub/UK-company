@@ -147,7 +147,7 @@ export const renderLedgerStatementPdf = (report, logoPath) => {
     empty: 'No transactions match the selected period and filters.',
     notes: [
       filtered && 'Only the chosen rows are listed, so the totals are for these rows. The balances are the real account balances.',
-      isProperty && 'Credit is money received and Debit is money paid. This shows real bank money only. For rent that is due, use the Statement of Account.',
+      isProperty && `Credit is money received and Debit is money paid. ${entries.some((tx) => tx.accountName === 'GV') ? 'GV lines move an amount between two heads; no bank money moved.' : 'This shows real bank money only.'} For rent that is due, use the Statement of Account.`,
       !isProperty && !isAccount && !isMortgage && !isRent && 'Credit is money received and Debit is money paid.',
       isRent ? 'Each line is one tenant with their own balance. Amounts in brackets are owed by the tenants.' : !isMortgage && 'Amounts in brackets are below zero.',
     ].filter(Boolean),

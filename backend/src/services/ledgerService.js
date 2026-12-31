@@ -14,6 +14,7 @@ import Category from '../models/Category.js';
 import Unit from '../models/Unit.js';
 import Property from '../models/Property.js';
 import { resolveAndValidateCategoryHierarchy } from './categoryService.js';
+import { deleteGv, restoreGv, updateGv } from './gvService.js';
 
 export const round2 = (num) => Math.round((Number(num) + Number.EPSILON) * 100) / 100;
 
@@ -119,6 +120,33 @@ const applyAccountMovements = async (tx, companyId, sign) => {
     if (delta) {
       await Account.findOneAndUpdate({ _id: accountId, companyId }, { $inc: { currentBalance: delta } });
     }
+  }
+};
+
+/** Run the work as one database transaction, or without one where the database has no support for it. */
+export const inSession = async (work) => {
+  let session = null;
+  try {
+    session = await mongoose.startSession();
+    session.startTransaction();
+    const result = await work(session);
+    await session.commitTransaction();
+    return result;
+  } catch (err) {
+    if (session) {
+      try {
+        await session.abortTransaction();
+      } catch (abortErr) {
+        // standalone cluster fallback
+      }
+    }
+    // If sessions not supported on standalone dev mongo, fallback to non-session run
+    if (/replica set member|support retryable writes/.test(err.message || '')) {
+      return await work(null);
+    }
+    throw err;
+  } finally {
+    if (session) session.endSession();
   }
 };
 
@@ -344,30 +372,7 @@ export const postLedgerTransaction = async (data, externalSession = null) => {
     return await runOperation(externalSession);
   }
 
-  // Use managed transaction session if supported; fallback gracefully if standalone
-  let session = null;
-  try {
-    session = await mongoose.startSession();
-    session.startTransaction();
-    const result = await runOperation(session);
-    await session.commitTransaction();
-    return result;
-  } catch (err) {
-    if (session) {
-      try {
-        await session.abortTransaction();
-      } catch (abortErr) {
-        // standalone cluster fallback
-      }
-    }
-    // If sessions not supported on standalone dev mongo, fallback to non-session run
-    if (err.message && err.message.includes('replica set member')) {
-      return await runOperation(null);
-    }
-    throw err;
-  } finally {
-    if (session) session.endSession();
-  }
+  return inSession(runOperation);
 };
 
 /**
@@ -426,6 +431,7 @@ export const deleteLedgerTransaction = async ({
     }
     throw new Error('Transaction has already been deleted / voided.');
   }
+  if (transaction.gvKind) return deleteGv(transaction, { userId, userName, reason });
 
   const previousSnapshot = transaction.toObject();
 
@@ -576,6 +582,7 @@ export const restoreLedgerTransaction = async ({
   if (!transaction.isDeleted && transaction.status === 'POSTED') {
     throw new Error('Transaction is already active and posted.');
   }
+  if (transaction.gvKind) return restoreGv(transaction, { userId, userName, reason });
 
   const previousSnapshot = transaction.toObject();
   const numericAmount = round2(transaction.amount);
@@ -723,6 +730,7 @@ export const updateComprehensiveTransaction = async ({
   if (transaction.isDeleted || transaction.status === 'VOID') {
     throw new Error('Cannot edit a deleted/void transaction. Please restore it first.');
   }
+  if (transaction.gvKind) return updateGv(transaction, updateData, { userId, userName, reason });
 
   const previousSnapshot = transaction.toObject();
   const changes = {};

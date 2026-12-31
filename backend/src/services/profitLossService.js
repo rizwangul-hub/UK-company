@@ -4,6 +4,7 @@ import MortgagePayment from '../models/MortgagePayment.js';
 import RentSchedule from '../models/RentSchedule.js';
 import PropertyDemand from '../models/PropertyDemand.js';
 import { round2 } from './ledgerService.js';
+import { accountLabel, gvSign } from './gvService.js';
 
 /**
  * Known Balance Sheet / Liability / Loan entity names to prevent
@@ -55,6 +56,13 @@ const monthBefore = (start, end) => {
  * - 'NEEDS_REVIEW': Unclassified or ambiguous transactions flagged for manual review
  */
 export function classifyTransaction(tx, mortgagePaymentMap = new Map()) {
+  if (!['INCOME', 'EXPENSE'].includes(tx.gvKind)) return classifyEntry(tx, mortgagePaymentMap);
+  // A GV entry belongs to its head. It can also take money off it, for example a cost moved from Repairs to Insurance.
+  const result = classifyEntry({ ...tx, transactionType: tx.gvKind, direction: tx.gvKind === 'INCOME' ? 'IN' : 'OUT' }, mortgagePaymentMap);
+  return { ...result, pnlAmount: gvSign(tx) * result.pnlAmount };
+}
+
+function classifyEntry(tx, mortgagePaymentMap) {
   // 1. Explicit Operator Override
   if (tx.accountingClassification) {
     const override = tx.accountingClassification.toUpperCase();
@@ -528,7 +536,7 @@ export async function calculateProfitAndLoss({
       .lean(),
     prevTxQuery
       ? Transaction.find(prevTxQuery)
-          .select('amount direction transactionType voucherNo mortgageId head subHead narration accountingClassification transactionDate propertyId categoryId counterAccountId periodMonth')
+          .select('amount direction gvKind transactionType voucherNo mortgageId head subHead narration accountingClassification transactionDate propertyId categoryId counterAccountId periodMonth')
           .populate('categoryId', 'name type isRentalHead')
           .lean()
       : Promise.resolve(null),
@@ -658,7 +666,7 @@ export async function calculateProfitAndLoss({
       head: tx.head || '',
       subHead: tx.subHead || '',
       categoryName: tx.categoryId?.name || tx.subHead || tx.head || tx.transactionType,
-      accountName: tx.accountId?.name || 'Bank Account',
+      accountName: accountLabel(tx),
       amount: round2(tx.amount),
       pnlAmount: amount, // the part counted in the profit and loss, for example only the interest of a mortgage payment
       direction: tx.direction,
