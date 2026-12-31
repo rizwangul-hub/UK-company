@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowRight, X } from 'lucide-react';
+import { LedgerPicker } from './LedgerPicker.jsx';
 import { ModalPortal } from './ModalPortal.jsx';
 import { ledgerAPI } from '../services/api.js';
 import { formatGBP } from '../utils/formatters.js';
@@ -26,45 +27,44 @@ const groupHeads = (categories) => {
   return alone.length ? [...groups, { label: 'Other heads', options: alone }] : groups;
 };
 
-function HeadSelect({ label, hint, groups, value, exclude, onChange }) {
-  return (
-    <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-      <label className="block">
-        <span className={LABEL}>{label} <span className="text-rose-400">*</span></span>
-        <select value={value} onChange={(e) => onChange(e.target.value)} required className={FIELD}>
-          <option value="">-- Choose the head --</option>
-          {groups.map((g) => (
-            <optgroup key={g.label} label={g.label}>
-              {g.options.map((c) => (
-                <option key={c._id} value={c._id} disabled={c._id === exclude}>
-                  {c.name}{c.propertyId?.name ? ` (${c.propertyId.name})` : ''}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
-      </label>
-      <p className="mt-1.5 text-[11px] text-slate-400">{hint}</p>
-    </div>
-  );
-}
+/** The heads as search list lines, each with its main head after it. */
+const headOptions = (categories) => groupHeads(categories).flatMap((group) => group.options.map((c) => ({
+  key: c._id,
+  name: c.name,
+  detail: [group.label !== 'Other heads' && group.label, c.propertyId?.name].filter(Boolean).join(' · '),
+})));
+
+/** The properties as search list lines, with the units under a building that has several. */
+const placeOptions = (properties, isRent) => [
+  ...(isRent ? [] : [{ key: '', name: 'No property', detail: 'general' }]),
+  ...properties.flatMap((p) => (p.units?.length > 1 ? [
+    ...(isRent ? [] : [{ key: `${p._id}:`, name: p.name, detail: 'whole building' }]),
+    ...p.units.map((u) => ({ key: `${p._id}:${u._id}`, name: u.unitName, detail: isRent ? p.name : '', parent: p.name })),
+  ] : [{ key: `${p._id}:${p.units?.[0]?._id || ''}`, name: p.name, detail: '' }])),
+];
+
+const Required = () => <span className="text-rose-400">*</span>;
 
 const today = () => new Date().toISOString().slice(0, 10);
 
-/** General voucher: takes an amount from one head and puts it to another. No bank balance changes. */
+/** Journal voucher: takes an amount from one head and puts it to another. No bank balance changes. */
 export function GvForm({ categories, properties, uploadReceipt, renderReceipt, onSaved, onClose }) {
   const [form, setForm] = useState({ transactionDate: today(), amount: '', from: '', to: '', place: '', narration: '', reference: '' });
   const [file, setFile] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const set = (key) => (value) => setForm((f) => ({ ...f, [key]: value?.target ? value.target.value : value }));
+  const set = (key) => (value) => {
+    setError('');
+    setForm((f) => ({ ...f, [key]: value?.target ? value.target.value : value }));
+  };
 
-  const groups = useMemo(() => groupHeads(categories), [categories]);
+  const heads = useMemo(() => headOptions(categories), [categories]);
   const headOf = (id) => categories.find((c) => c._id === id);
   const from = headOf(form.from);
   const to = headOf(form.to);
   const amount = Number(form.amount) || 0;
   const isRent = [from, to].some((c) => c && (c.isRentalHead || /^\s*rent\s*$/i.test(c.name)));
+  const places = placeOptions(properties, isRent);
   const effect = (head, isFrom) => {
     const kind = kindOf(head);
     if (!kind) return `${formatGBP(amount)} is ${isFrom ? 'taken from' : 'put to'} ${head.name}`;
@@ -75,6 +75,13 @@ export function GvForm({ categories, properties, uploadReceipt, renderReceipt, o
   const save = async (e) => {
     e.preventDefault();
     if (saving) return;
+    const missing = !from ? 'Choose the Credit head.'
+      : !to ? 'Choose the Debit head.'
+        : !places.some((p) => p.key === form.place) ? 'Choose the property or unit, so the rent goes into the right tenant\'s ledger.' : '';
+    if (missing) {
+      setError(missing);
+      return;
+    }
     setSaving(true);
     setError('');
     try {
@@ -86,7 +93,7 @@ export function GvForm({ categories, properties, uploadReceipt, renderReceipt, o
       });
       await onSaved(res.message);
     } catch (err) {
-      setError(err.response?.data?.message || err.message || 'The GV could not be saved.');
+      setError(err.response?.data?.message || err.message || 'The JV could not be saved.');
       setSaving(false);
     }
   };
@@ -96,12 +103,12 @@ export function GvForm({ categories, properties, uploadReceipt, renderReceipt, o
       <div className="w-full max-w-5xl max-h-[92vh] overflow-y-auto custom-scrollbar bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-7 shadow-sm">
         <div className="flex items-start justify-between gap-3 pb-4 mb-5 border-b border-slate-800">
           <div>
-            <h2 className="text-base sm:text-lg font-bold text-white">GV (General Voucher)</h2>
+            <h2 className="text-base sm:text-lg font-bold text-white">JV (Journal Voucher)</h2>
             <p className="text-xs text-slate-400">
               Take an amount from one head and put it to another. The bank balance does not change.
             </p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close GV form" className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer">
+          <button type="button" onClick={onClose} aria-label="Close JV form" className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -111,33 +118,50 @@ export function GvForm({ categories, properties, uploadReceipt, renderReceipt, o
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <label className="block">
-              <span className={LABEL}>GV Date <span className="text-rose-400">*</span></span>
+              <span className={LABEL}>JV Date <span className="text-rose-400">*</span></span>
               <input type="date" value={form.transactionDate} onChange={set('transactionDate')} required className={FIELD} />
             </label>
             <label className="block">
               <span className={LABEL}>Amount (£) <span className="text-rose-400">*</span></span>
               <input type="number" step="0.01" min="0.01" placeholder="e.g. 30.00" value={form.amount} onChange={set('amount')} required className={`${FIELD} font-bold font-mono`} />
             </label>
-            <label className="block">
-              <span className={LABEL}>Property / Unit {isRent && <span className="text-rose-400">*</span>}</span>
-              <select value={form.place} onChange={set('place')} required={isRent} className={FIELD}>
-                <option value="">{isRent ? '-- Choose the property --' : '-- No property (general) --'}</option>
-                {properties.map((p) => (p.units?.length > 1 ? (
-                  <optgroup key={p._id} label={p.name}>
-                    {!isRent && <option value={`${p._id}:`}>{p.name} (whole building)</option>}
-                    {p.units.map((u) => <option key={u._id} value={`${p._id}:${u._id}`}>{u.unitName}</option>)}
-                  </optgroup>
-                ) : (
-                  <option key={p._id} value={`${p._id}:${p.units?.[0]?._id || ''}`}>{p.name}</option>
-                )))}
-              </select>
-            </label>
+            <LedgerPicker
+              label={<>Property / Unit {isRent && <Required />}</>}
+              labelClass={LABEL}
+              buttonClass={FIELD}
+              noun="property"
+              options={places}
+              selectedKey={form.place}
+              onPick={(option) => set('place')(option.key)}
+            />
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-[1fr_auto_1fr] gap-3 items-center">
-            <HeadSelect label="Taken From" hint="For example Rent, when the agent kept part of the rent." groups={groups} value={form.from} exclude={form.to} onChange={set('from')} />
+            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+              <LedgerPicker
+                label={<>Credit <Required /></>}
+                labelClass={LABEL}
+                buttonClass={FIELD}
+                noun="head"
+                options={heads.filter((h) => h.key !== form.to)}
+                selectedKey={form.from}
+                onPick={(option) => set('from')(option.key)}
+              />
+              <p className="mt-1.5 text-[11px] text-slate-400">For example Rent, when the agent kept part of the rent.</p>
+            </div>
             <ArrowRight className="w-5 h-5 text-slate-400 mx-auto rotate-90 lg:rotate-0" aria-hidden="true" />
-            <HeadSelect label="Put To" hint="For example Repairs, when the agent spent it on a repair." groups={groups} value={form.to} exclude={form.from} onChange={set('to')} />
+            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+              <LedgerPicker
+                label={<>Debit <Required /></>}
+                labelClass={LABEL}
+                buttonClass={FIELD}
+                noun="head"
+                options={heads.filter((h) => h.key !== form.from)}
+                selectedKey={form.to}
+                onPick={(option) => set('to')(option.key)}
+              />
+              <p className="mt-1.5 text-[11px] text-slate-400">For example Repairs, when the agent spent it on a repair.</p>
+            </div>
           </div>
 
           {from && to && amount > 0 && (
@@ -160,7 +184,7 @@ export function GvForm({ categories, properties, uploadReceipt, renderReceipt, o
 
           <div className="flex justify-end pt-3 border-t border-slate-800">
             <button type="submit" disabled={saving} className="px-6 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 !text-white font-bold text-sm shadow-md transition disabled:opacity-50 cursor-pointer">
-              {saving ? 'Saving...' : 'Save GV'}
+              {saving ? 'Saving...' : 'Save JV'}
             </button>
           </div>
         </form>

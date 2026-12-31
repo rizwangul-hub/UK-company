@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
 import { MENU_COLUMNS, searchOptions } from '../utils/ledgerOptions.js';
 
@@ -46,14 +46,19 @@ export function LedgerMenu({ value, onChange, notes = {} }) {
   );
 }
 
+const PICKER_LABEL = 'block font-bold text-slate-700 dark:text-slate-300 mb-1.5';
+const PICKER_BUTTON = 'w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-slate-900 dark:text-white';
+
 /** A dropdown with a search box at the top of its list. */
-export function LedgerPicker({ label, noun, options, selectedKey, loading, onPick }) {
+export function LedgerPicker({ label, noun, options, selectedKey, loading, onPick, labelClass = PICKER_LABEL, buttonClass = PICKER_BUTTON }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const [active, setActive] = useState(0); // the line the arrow keys are on
   const boxRef = useRef(null);
   const buttonRef = useRef(null);
   const listRef = useRef(null);
+  const panelRef = useRef(null);
+  const labelId = useId();
   const shown = searchOptions(options, text);
   const chosen = options.find((option) => option.key === selectedKey);
 
@@ -75,12 +80,18 @@ export function LedgerPicker({ label, noun, options, selectedKey, loading, onPic
     return () => document.removeEventListener('pointerdown', closeOutside);
   }, [open]);
 
+  // Inside a scrolling window the whole list should come into view.
+  useEffect(() => {
+    if (open) panelRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [open]);
+
   useEffect(() => {
     if (open) listRef.current?.children[active]?.scrollIntoView({ block: 'nearest' });
   }, [open, active]);
 
   const onKeyDown = (e) => {
     if (e.key === 'Escape') {
+      e.stopPropagation(); // closes the list, not the window it is in
       setOpen(false);
       buttonRef.current?.focus();
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -94,17 +105,17 @@ export function LedgerPicker({ label, noun, options, selectedKey, loading, onPic
 
   return (
     <div ref={boxRef} className="relative">
-      <span className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">{label}</span>
+      <span id={labelId} className={labelClass}>{label}</span>
       <button
         ref={buttonRef}
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label={`${label}: ${chosen?.name || 'not chosen'}`}
+        aria-labelledby={`${labelId} ${labelId}-value`}
         onClick={() => (open ? setOpen(false) : show())}
-        className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-left text-slate-900 dark:text-white cursor-pointer"
+        className={`${buttonClass} flex items-center justify-between gap-2 text-left cursor-pointer`}
       >
-        <span className="truncate">
+        <span id={`${labelId}-value`} className="truncate">
           <strong>{chosen?.name || (loading ? 'Loading...' : `Choose a ${noun}`)}</strong>
           {chosen?.detail && <span className="text-slate-600 dark:text-slate-400"> ({chosen.detail})</span>}
         </span>
@@ -112,7 +123,7 @@ export function LedgerPicker({ label, noun, options, selectedKey, loading, onPic
       </button>
 
       {open && (
-        <div className="absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-xl">
+        <div ref={panelRef} className="absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-xl">
           <div className="relative border-b border-slate-200 dark:border-slate-700 p-2">
             <Search size={14} className="pointer-events-none absolute left-4.5 top-1/2 -translate-y-1/2 text-slate-500" />
             <input
@@ -130,7 +141,7 @@ export function LedgerPicker({ label, noun, options, selectedKey, loading, onPic
               className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 !pl-8 pr-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:border-teal-700 dark:focus:border-teal-400"
             />
           </div>
-          <ul ref={listRef} id="ledger-options" role="listbox" aria-label={label} className="max-h-72 overflow-y-auto py-1 text-[13px]">
+          <ul ref={listRef} id="ledger-options" role="listbox" aria-labelledby={labelId} className="max-h-72 overflow-y-auto py-1 text-[13px]">
             {shown.map((option, i) => (
               <li
                 key={option.key}

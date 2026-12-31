@@ -1096,7 +1096,7 @@ export function DataEntryPage({ selectedCompany }) {
           }`}
         >
           <ArrowLeftRight className="w-4 h-4" />
-          <span>6. GV</span>
+          <span>6. JV</span>
         </button>
 
         <button
@@ -2240,14 +2240,14 @@ export function DataEntryPage({ selectedCompany }) {
       )}
 
       {/* ------------------------------------------------------------------ */}
-      {/* TAB 6: GV (GENERAL VOUCHER) */}
+      {/* TAB 6: JV (JOURNAL VOUCHER) */}
       {/* ------------------------------------------------------------------ */}
       {activeTab === 'gv' && (
         <GvForm
           categories={categories}
           properties={headPropertiesList}
           uploadReceipt={uploadReceiptIfPresent}
-          renderReceipt={(file, setFile) => <ReceiptUploadField file={file} setFile={setFile} label="Invoice / Receipt for this GV (Optional)" />}
+          renderReceipt={(file, setFile) => <ReceiptUploadField file={file} setFile={setFile} label="Invoice / Receipt for this JV (Optional)" />}
           onSaved={async (text) => {
             setFeedback({ text, type: 'success' });
             setActiveTab('recent');
@@ -2289,7 +2289,7 @@ export function DataEntryPage({ selectedCompany }) {
                   <th className="py-2.5 px-3">Date</th>
                   <th className="py-2.5 px-3">Voucher #</th>
                   <th className="py-2.5 px-3">Type</th>
-                  <th className="py-2.5 px-3">Bank Account / GV Head</th>
+                  <th className="py-2.5 px-3">Bank Account / JV Head</th>
                   <th className="py-2.5 px-3">Narration</th>
                   <th className="py-2.5 px-3 text-right">Amount</th>
                   <th className="py-2.5 px-3 text-center">Receipt</th>
@@ -2328,7 +2328,7 @@ export function DataEntryPage({ selectedCompany }) {
                                 : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
                             }`}
                           >
-                            {tx.gvKind ? 'GV' : tx.transactionType}
+                            {tx.gvKind ? 'JV' : tx.transactionType}
                           </span>
                         </td>
                         <td className="py-2.5 px-3 text-slate-300">

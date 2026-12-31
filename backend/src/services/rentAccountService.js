@@ -47,8 +47,8 @@ const placeName = (property, unit) => unit?.unitName || property?.name || 'Prope
 const byStart = (a, b) => new Date(a.startDate) - new Date(b.startDate);
 const hasEnded = (lease) => ['TERMINATED', 'EXPIRED'].includes(lease.status) && lease.endDate;
 
-/** A GV says what it was for, because no money reached the bank. */
-const receiptText = (tx) => (tx.gvKind ? `GV: ${tx.narration}` : tx.narration || 'Rent received');
+/** A JV says what it was for, because no money reached the bank. */
+const receiptText = (tx) => (tx.gvKind ? `JV: ${tx.narration}` : tx.narration || 'Rent received');
 
 const receiptRow = (transactionId, date, billingMonth, voucherNo, detail, amount, accountName) => ({
   transactionId: idOf(transactionId) || null, // the bank entry to open for an edit or a delete
@@ -191,7 +191,7 @@ export const composeRentAccounts = ({ leases: allLeases, schedules, payments, tr
       }
     }
     account.rows = account.rows
-      .map((r) => ({ ...r, description: r.transactionType === 'RENT_PAID' && r.accountName !== 'GV' ? 'Payment' : r.detail, propertyName: account.property?.name || '-', unitName: account.unit?.unitName || '-' }))
+      .map((r) => ({ ...r, description: r.transactionType === 'RENT_PAID' && r.accountName !== 'JV' ? 'Payment' : r.detail, propertyName: account.property?.name || '-', unitName: account.unit?.unitName || '-' }))
       .sort((a, b) => new Date(a.date) - new Date(b.date) || b.charged - a.charged);
   }
   return { accounts: [...accounts.values()], unlinked, accountOf };
@@ -210,7 +210,7 @@ export const loadRentAccounts = async (companyId, now = new Date()) => {
       .populate('propertyId', 'name').populate('unitId', 'unitName').populate('accountId', 'name').lean(),
     Unit.find({ companyId, isActive: true }).select('propertyId').lean(),
   ]);
-  // Rent taken away again by a GV counts as less rent received.
+  // Rent taken away again by a JV counts as less rent received.
   const transactions = found.map((tx) => (gvSign(tx) < 0 ? { ...tx, amount: -tx.amount } : tx));
   const unitCounts = new Map();
   for (const u of units) unitCounts.set(idOf(u.propertyId), (unitCounts.get(idOf(u.propertyId)) || 0) + 1);

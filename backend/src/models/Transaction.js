@@ -42,11 +42,11 @@ const transactionSchema = new mongoose.Schema(
     accountId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Account',
-      // A GV moves money between two heads only, so it has no bank or cash account.
+      // A JV moves money between two heads only, so it has no bank or cash account.
       required: [function needsAccount() { return !this.gvKind; }, 'Bank or Cash Account is required'],
       index: true,
     },
-    // Set only on the two entries of a GV (see gvService.js): the sort of head this entry is on.
+    // Set only on the two entries of a JV (see gvService.js): the sort of head this entry is on.
     gvKind: {
       type: String,
       enum: ['INCOME', 'EXPENSE', 'OTHER', null],

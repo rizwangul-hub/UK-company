@@ -57,7 +57,7 @@ const monthBefore = (start, end) => {
  */
 export function classifyTransaction(tx, mortgagePaymentMap = new Map()) {
   if (!['INCOME', 'EXPENSE'].includes(tx.gvKind)) return classifyEntry(tx, mortgagePaymentMap);
-  // A GV entry belongs to its head. It can also take money off it, for example a cost moved from Repairs to Insurance.
+  // A JV entry belongs to its head. It can also take money off it, for example a cost moved from Repairs to Insurance.
   const result = classifyEntry({ ...tx, transactionType: tx.gvKind, direction: tx.gvKind === 'INCOME' ? 'IN' : 'OUT' }, mortgagePaymentMap);
   return { ...result, pnlAmount: gvSign(tx) * result.pnlAmount };
 }

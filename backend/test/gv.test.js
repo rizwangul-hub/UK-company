@@ -77,11 +77,11 @@ after(async () => {
   await mongoose.disconnect();
 });
 
-test('GV: rent 100, agent sends 70 and spends 30, so the rent is 100, the repair 30 and the bank still 70', async () => {
+test('JV: rent 100, agent sends 70 and spends 30, so the rent is 100, the repair 30 and the bank still 70', async () => {
   assert.equal(await owed(), 30);
   const before = { profit: await profit(), dashboard: (await call(getDashboardStats, { query: { month: '2026-11' } })).data.monthly };
   const [from, to] = await gv();
-  assert.match(from.voucherNo, /^UK-GV-\d{6}-\d{4}$/);
+  assert.match(from.voucherNo, /^UK-JV-\d{6}-\d{4}$/);
   assert.equal(from.voucherNo, to.voucherNo);
 
   assert.equal(await owed(), 0);
@@ -100,10 +100,10 @@ test('GV: rent 100, agent sends 70 and spends 30, so the rent is 100, the repair
   const tenant = await ledger({ type: 'TENANT', entityId: String(s.tenant._id) });
   assert.equal(tenant.summary.closingBalance, 0);
   const row = tenant.entries.find((e) => e.voucherNo === from.voucherNo);
-  assert.deepEqual([row.credit, row.description, row.transactionId], [30, 'GV: Boiler repair paid by the agent', String(from._id)]);
+  assert.deepEqual([row.credit, row.description, row.transactionId], [30, 'JV: Boiler repair paid by the agent', String(from._id)]);
 
   const property = await ledger({ type: 'PROPERTY', entityId: String(s.property._id) });
-  assert.deepEqual(property.entries.filter((e) => e.voucherNo === from.voucherNo).map((e) => [e.credit, e.debit, e.drAccount, e.crAccount]), [[30, 0, 'GV', 'Rent'], [0, 30, 'GVT Repairs', 'GV']]);
+  assert.deepEqual(property.entries.filter((e) => e.voucherNo === from.voucherNo).map((e) => [e.credit, e.debit, e.drAccount, e.crAccount]), [[30, 0, 'JV', 'Rent'], [0, 30, 'GVT Repairs', 'JV']]);
   assert.equal(property.summary.closingBalance, 70);
   assert.equal((await ledger({ type: 'BANK', entityId: String(s.account._id) })).entries.length, 1);
   assert.equal((await ledger({ type: 'ACCOUNT_HEAD', entityId: String(s.repairs._id) })).summary.closingBalance, 30);
@@ -115,7 +115,7 @@ test('GV: rent 100, agent sends 70 and spends 30, so the rent is 100, the repair
   assert.equal(opened.gvOtherHead, 'GVT Admin Expenses · GVT Repairs');
 });
 
-test('GV: opened from either side, an edit changes both sides', async () => {
+test('JV: opened from either side, an edit changes both sides', async () => {
   const [from, to] = await Transaction.find({ companyId, gvKind: { $ne: null } }).sort({ direction: 1 });
   const saved = await updateComprehensiveTransaction({ transactionId: to._id, companyId, updateData: { amount: 25, narration: 'New tap', subHeadId: String(s.insurance._id), accountId: String(s.account._id) } });
   assert.deepEqual([saved.amount, saved.subHead, saved.accountId ?? null], [25, 'GVT Insurance', null]); // it can never be put on a bank account
@@ -130,7 +130,7 @@ test('GV: opened from either side, an edit changes both sides', async () => {
   assert.deepEqual((await Transaction.find({ voucherId: from.voucherId })).map((t) => t.amount), [30, 30]);
 });
 
-test('GV: delete, restore and permanent delete take both sides', async () => {
+test('JV: delete, restore and permanent delete take both sides', async () => {
   const pair = await Transaction.find({ companyId, gvKind: { $ne: null } });
   const states = async () => (await Transaction.find({ voucherId: pair[0].voucherId })).map((t) => t.isDeleted);
   await deleteLedgerTransaction({ transactionId: pair[1]._id, companyId });
@@ -144,7 +144,7 @@ test('GV: delete, restore and permanent delete take both sides', async () => {
   assert.deepEqual(await states(), []);
 });
 
-test('GV: a cost moved between two expense heads leaves the profit as it was', async () => {
+test('JV: a cost moved between two expense heads leaves the profit as it was', async () => {
   const before = await profit();
   const [from] = await gv({ fromCategoryId: s.repairs._id, toCategoryId: s.insurance._id });
   assert.equal((await profit()).operatingExpenses, before.operatingExpenses);
@@ -154,11 +154,11 @@ test('GV: a cost moved between two expense heads leaves the profit as it was', a
   assert.equal((await ledger({ type: 'OTHER_INCOME', entityId: 'ALL_INCOME' })).entries.filter((e) => e.voucherNo === from.voucherNo).length, 0);
   assert.equal((await call(getTransactions, { query: { type: 'EXPENSE', search: 'boiler' } })).data.transactions.length, 2);
   const report = await buildLedgerReportData({ companyId, scope: 'ACCOUNT_HEAD', entityId: 'ALL_EXPENSES', ...month });
-  assert.deepEqual([report.summary.totalOperatingExpenses, report.entries.filter((e) => e.accountName === 'GV').length], [0, 2]);
+  assert.deepEqual([report.summary.totalOperatingExpenses, report.entries.filter((e) => e.accountName === 'JV').length], [0, 2]);
   await deleteLedgerTransaction({ transactionId: from._id, companyId });
 });
 
-test('GV: rent taken away again is owed by the tenant again, on screen and in the files', async () => {
+test('JV: rent taken away again is owed by the tenant again, on screen and in the files', async () => {
   const [, to] = await gv({ fromCategoryId: s.repairs._id, toCategoryId: s.rent._id, amount: 20 });
   assert.equal(await owed(), 50);
   const period = { periodStart: new Date('2026-11-01'), periodEnd: new Date('2026-11-30') };
@@ -174,11 +174,11 @@ test('GV: rent taken away again is owed by the tenant again, on screen and in th
   await deleteLedgerTransaction({ transactionId: to._id, companyId });
 });
 
-test('GV: what is missing or wrong is said, and nothing is saved', async () => {
+test('JV: what is missing or wrong is said, and nothing is saved', async () => {
   const count = () => Transaction.countDocuments({ companyId });
   const before = await count();
   await assert.rejects(gv({ toCategoryId: s.rent._id }), /different heads/);
-  await assert.rejects(gv({ toCategoryId: '' }), /"Put to" side/);
+  await assert.rejects(gv({ toCategoryId: '' }), /"Debit" side/);
   await assert.rejects(gv({ amount: 'abc' }), /more than zero/);
   await assert.rejects(gv({ amount: 0 }), /more than zero/);
   await assert.rejects(gv({ transactionDate: '' }), /date is not valid/);

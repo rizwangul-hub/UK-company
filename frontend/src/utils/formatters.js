@@ -23,8 +23,8 @@ export const formatGBP = (val, showZeroAsDash = false) => {
 /** A property value. The server sends null when no real value has been entered. */
 export const formatValue = (value) => (value === null || value === undefined ? 'Not valued' : formatGBP(value));
 
-/** The two entries of a GV (general voucher) share this number and have no bank account. */
-export const isGvNumber = (voucherNo) => /^UK-GV-/.test(voucherNo || '');
+/** The two entries of a JV (journal voucher; the first ones were numbered UK-GV) share this number and have no bank account. */
+export const isGvNumber = (voucherNo) => /^UK-(JV|GV)-/.test(voucherNo || '');
 
 export const formatUKDate = (dateVal) => {
   if (!dateVal) return '-';

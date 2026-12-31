@@ -752,7 +752,7 @@ export const queryEntityLedger = async (req, res) => {
 
       let sumExpenses = 0;
       entries = txns.map((tx) => {
-        const isBack = gvSign(tx) < 0; // a cost a GV moved to another head
+        const isBack = gvSign(tx) < 0; // a cost a JV moved to another head
         sumExpenses = round2(sumExpenses + (isBack ? -tx.amount : tx.amount));
         if (isBack) totalCredit += tx.amount;
         else totalDebit += tx.amount;
@@ -1308,9 +1308,9 @@ export const recordGv = async (req, res) => {
       receiptUrl: String(receiptUrl || '').trim(), receiptFilename: String(receiptFilename || '').trim(),
       userId: req.user?._id, userName: req.user?.name,
     });
-    return apiSuccess(res, { transactions: entries, voucherNo: entries[0].voucherNo }, `GV ${entries[0].voucherNo} (£${entries[0].amount.toFixed(2)}) saved.`, 201);
+    return apiSuccess(res, { transactions: entries, voucherNo: entries[0].voucherNo }, `JV ${entries[0].voucherNo} (£${entries[0].amount.toFixed(2)}) saved.`, 201);
   } catch (error) {
-    return apiError(res, error.message || 'Failed to save the GV', 400, error);
+    return apiError(res, error.message || 'Failed to save the JV', 400, error);
   }
 };
 
@@ -1586,7 +1586,7 @@ export const permanentlyDeleteTransactions = async (req, res) => {
       return apiError(res, 'One or more selected transactions are not in this company’s recycle bin.', 404);
     }
 
-    // Both sides of a GV go together.
+    // Both sides of a JV go together.
     const gvVouchers = await Transaction.distinct('voucherId', { ...recycleBinFilter, gvKind: { $ne: null } });
     if (gvVouchers.length) {
       const sides = await Transaction.distinct('_id', { companyId: req.companyId, voucherId: { $in: gvVouchers }, gvKind: { $ne: null }, isDeleted: true });

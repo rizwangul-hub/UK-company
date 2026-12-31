@@ -509,7 +509,7 @@ export function RecycleBinPage({ selectedCompany }) {
 
                       {/* Bank Account */}
                       <td className="p-3 whitespace-nowrap text-slate-600 dark:text-slate-400">
-                        {tx.accountId?.name || (tx.gvKind ? 'GV' : 'Bank Account')}
+                        {tx.accountId?.name || (tx.gvKind ? 'JV' : 'Bank Account')}
                       </td>
 
                       {/* Amount */}
@@ -568,7 +568,7 @@ export function RecycleBinPage({ selectedCompany }) {
             </div>
             <div className="p-5 space-y-4 text-xs text-slate-300">
               <p>
-                This permanently removes the selected transaction record(s) from the database, and both sides of any GV. This cannot be undone,
+                This permanently removes the selected transaction record(s) from the database, and both sides of any JV. This cannot be undone,
                 and they cannot be restored from the recycle bin.
               </p>
               <p className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-slate-400">
@@ -646,7 +646,7 @@ export function RecycleBinPage({ selectedCompany }) {
                   {restoringTx.narration || restoringTx.detail}
                 </div>
                 <div className="text-[10px] text-slate-500 font-mono">
-                  Tx Date: {formatUKDate(restoringTx.transactionDate)} &bull; Account: {restoringTx.accountId?.name || (restoringTx.gvKind ? 'GV' : 'Bank')}
+                  Tx Date: {formatUKDate(restoringTx.transactionDate)} &bull; Account: {restoringTx.accountId?.name || (restoringTx.gvKind ? 'JV' : 'Bank')}
                 </div>
               </div>
 
@@ -658,7 +658,7 @@ export function RecycleBinPage({ selectedCompany }) {
                 <ul className="list-disc list-inside text-[11px] text-emerald-300/80 space-y-0.5 ml-1">
                   <li>Transaction will return to the active ledger with status <strong>POSTED</strong>.</li>
                   {restoringTx.gvKind
-                    ? <li>Both sides of this GV come back together. No bank balance changes.</li>
+                    ? <li>Both sides of this JV come back together. No bank balance changes.</li>
                     : <li>Account balance for <strong>{restoringTx.accountId?.name || 'Bank'}</strong> will be recalculated.</li>}
                   {restoringTx.transactionType === 'RENT' && (
                     <li>Tenant rent arrears will be marked as paid again.</li>

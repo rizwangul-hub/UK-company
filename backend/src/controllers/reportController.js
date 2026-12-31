@@ -106,7 +106,7 @@ export const getDashboardStats = async (req, res) => {
         status: 'POSTED',
         isDeleted: { $ne: true },
         counterAccountId: null, // money moved between the company's own accounts is not in or out
-        gvKind: null, // a GV moves no money at all
+        gvKind: null, // a JV moves no money at all
         transactionDate: { $gte: sixMonthStart, $lt: nextMonth },
       })
         .select('transactionDate direction amount')

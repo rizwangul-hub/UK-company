@@ -900,7 +900,7 @@ export const createToolExecutor = ({ user, activeCompanyId, conversationId }) =>
         const scope = resolveScope(args.companyId);
         const period = parsePeriodRange(args);
         const query = { companyId: { $in: scope.companyIds }, isDeleted: false };
-        query.gvKind = null; // a GV moves no cash
+        query.gvKind = null; // a JV moves no cash
         if (period.start && period.end) query.transactionDate = { $gte: period.start, $lte: period.end };
         const txs = await Transaction.find(query).select('transactionType amount').lean();
         const inflowPence = txs.filter((t) => t.transactionType === 'INCOME').reduce((s, t) => s + toPence(t.amount), 0);

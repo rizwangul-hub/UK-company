@@ -417,7 +417,7 @@ export const composeMonthlyReport = ({
     withoutLease.length && `Not included because no lease is entered: ${withoutLease.join(', ')}.`,
   ].filter(Boolean).join(' ');
 
-  const bankNote = (name, list) => (list.some(({ tx }) => tx.gvKind) ? `${name} is the bank figure plus the GV entries.` : `${name} is the real bank figure.`);
+  const bankNote = (name, list) => (list.some(({ tx }) => tx.gvKind) ? `${name} is the bank figure plus the JV entries.` : `${name} is the real bank figure.`);
   const tables = [
     {
       id: 'summary', sheet: 'Rent Summary', title: 'Rent Summary',

@@ -326,11 +326,11 @@ export function EditTransactionModal({
                   {transaction.voucherNo || 'VOUCHER'}
                 </span>
                 <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
-                  {isGv ? 'GV' : type}
+                  {isGv ? 'JV' : type}
                 </span>
               </h2>
               <p className="text-[11px] text-slate-400">
-                {isGv ? 'The date, amount, property and details change on both sides of the GV' : 'Updating will automatically synchronize bank accounts, schedules, and ledgers'}
+                {isGv ? 'The date, amount, property and details change on both sides of the JV' : 'Updating will automatically synchronize bank accounts, schedules, and ledgers'}
               </p>
             </div>
           </div>
@@ -389,8 +389,8 @@ export function EditTransactionModal({
           {/* Accounts Section */}
           {isGv && (
             <p className="rounded-xl bg-indigo-500/10 border border-indigo-500/30 p-3 text-slate-200">
-              This is the <strong>{transaction.direction === 'OUT' ? 'Put To' : 'Taken From'}</strong> side.
-              {gvOtherHead && <> The other side is <strong>{gvOtherHead}</strong>. To change that head, edit the other row of this GV.</>}
+              This is the <strong>{transaction.direction === 'OUT' ? 'Debit' : 'Credit'}</strong> side.
+              {gvOtherHead && <> The other side is <strong>{gvOtherHead}</strong>. To change that head, edit the other row of this JV.</>}
             </p>
           )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

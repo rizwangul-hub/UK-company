@@ -8,14 +8,14 @@ import { resolveAndValidateCategoryHierarchy } from './categoryService.js';
 import { generateVoucherNo, inSession, recordAuditLog, round2 } from './ledgerService.js';
 
 /**
- * General voucher (GV): moves an amount from one head to another without touching any bank or cash account.
+ * Journal voucher (JV; first called GV, so the code still says gv): moves an amount from one head to another without touching any bank or cash account.
  *
- * Example: the rent is £100, the agent sends £70 and spends £30 on a repair. A GV of £30 taken from Rent and
+ * Example: the rent is £100, the agent sends £70 and spends £30 on a repair. A JV of £30 taken from Rent and
  * put to Repairs makes the rent £100 and the repair £30, while the bank still shows the £70 that arrived.
  *
  * It is saved as two entries that share one voucher: an IN entry on the first head and an OUT entry on the
  * second. They have no accountId, and gvKind says what sort of head each one is on. The two are always
- * changed, deleted and restored together, so a GV can never be out of balance.
+ * changed, deleted and restored together, so a JV can never be out of balance.
  */
 
 const EXPENSE_TYPES = ['OPERATING_EXPENSE', 'EXPENSE', 'FINANCE_COST'];
@@ -23,17 +23,17 @@ const kindOf = (category) => (category.type === 'INCOME' || category.isRentalHea
 const isRent = (category) => category.isRentalHead || /^\s*rent\s*$/i.test(category.name);
 
 /** What a ledger shows where the bank account's name would be. */
-export const accountLabel = (tx, otherwise = 'Bank Account') => tx.accountId?.name || (tx.gvKind ? 'GV' : otherwise);
+export const accountLabel = (tx, otherwise = 'Bank Account') => tx.accountId?.name || (tx.gvKind ? 'JV' : otherwise);
 
 /**
- * Entries of one type. A GV entry is counted by its head and not by its direction, so £30 taken off Repairs
+ * Entries of one type. A JV entry is counted by its head and not by its direction, so £30 taken off Repairs
  * is in the expense ledger (as a credit) and never in the income ledger.
  */
 export const entriesOfType = (type) => (['INCOME', 'EXPENSE'].includes(type)
   ? { $or: [{ transactionType: type, gvKind: { $nin: ['INCOME', 'EXPENSE'].filter((kind) => kind !== type) } }, { gvKind: type }] }
   : { transactionType: type });
 
-/** -1 when a GV entry takes money off its own head (income going out, or a cost coming back), otherwise 1. */
+/** -1 when a JV entry takes money off its own head (income going out, or a cost coming back), otherwise 1. */
 export const gvSign = (tx) => ((tx.gvKind === 'INCOME' && tx.direction === 'OUT') || (tx.gvKind === 'EXPENSE' && tx.direction === 'IN') ? -1 : 1);
 
 const findHead = async (companyId, id, side) => {
@@ -42,18 +42,18 @@ const findHead = async (companyId, id, side) => {
   return category;
 };
 
-/** Checks every detail of a GV and returns the fields both entries share and those of each side. */
+/** Checks every detail of a JV and returns the fields both entries share and those of each side. */
 const prepare = async (companyId, { transactionDate, amount, fromCategoryId, toCategoryId, propertyId, unitId, narration, reference }) => {
   const date = new Date(transactionDate);
-  if (!transactionDate || Number.isNaN(date.getTime())) throw new Error('GV date is not valid.');
+  if (!transactionDate || Number.isNaN(date.getTime())) throw new Error('JV date is not valid.');
   const total = round2(amount);
-  if (!(total > 0) || !Number.isFinite(total)) throw new Error('GV amount must be more than zero.');
+  if (!(total > 0) || !Number.isFinite(total)) throw new Error('JV amount must be more than zero.');
   const text = String(narration || '').trim();
-  if (!text) throw new Error('Write the details of the GV.');
+  if (!text) throw new Error('Write the details of the JV.');
 
-  const from = await findHead(companyId, fromCategoryId, 'Taken from');
-  const to = await findHead(companyId, toCategoryId, 'Put to');
-  if (String(from._id) === String(to._id)) throw new Error('The two sides of a GV must be different heads.');
+  const from = await findHead(companyId, fromCategoryId, 'Credit');
+  const to = await findHead(companyId, toCategoryId, 'Debit');
+  if (String(from._id) === String(to._id)) throw new Error('The two sides of a JV must be different heads.');
 
   if (propertyId && !(mongoose.Types.ObjectId.isValid(propertyId) && await Property.exists({ _id: propertyId, companyId }))) {
     throw new Error('Property not found in active company.');
@@ -92,7 +92,7 @@ export const createGv = async ({ companyId, userId = null, userName = 'System Op
   const { shared, sides } = await prepare(companyId, details);
   const documents = receiptUrl ? [{ title: receiptFilename || 'Receipt', url: receiptUrl, docType: 'RECEIPT', uploadedAt: new Date() }] : [];
   const receipt = { receiptUrl, receiptFilename, documents };
-  const voucherNo = await generateVoucherNo('GV', companyId);
+  const voucherNo = await generateVoucherNo('JV', companyId);
 
   const entries = await inSession(async (session) => {
     const options = { session, ordered: true };
@@ -102,22 +102,22 @@ export const createGv = async ({ companyId, userId = null, userName = 'System Op
     }], options);
     return Transaction.insertMany(sides.map((side) => ({
       companyId, voucherNo, voucherId: voucher._id, ...shared, ...side, ...receipt, createdBy: userId,
-      auditHistory: [auditEntry('CREATED', userId, userName, 'GV posted', { amount: shared.amount, direction: side.direction })],
+      auditHistory: [auditEntry('CREATED', userId, userName, 'JV posted', { amount: shared.amount, direction: side.direction })],
     })), options);
   });
   for (const entry of entries) {
     await recordAuditLog({
       companyId, entityId: entry._id, voucherNo, action: 'CREATED', performedBy: userId, performedByName: userName,
-      reason: 'GV posted', changes: { amount: entry.amount, direction: entry.direction },
+      reason: 'JV posted', changes: { amount: entry.amount, direction: entry.direction },
     });
   }
   return entries;
 };
 
-/** Both entries of a GV, the "taken from" side first. */
+/** Both entries of a JV, the credit side ("from") first. */
 export const gvEntries = async (entry) => {
   const pair = await Transaction.find({ companyId: entry.companyId, voucherId: entry.voucherId, gvKind: { $ne: null } }).lean();
-  if (pair.length !== 2) throw new Error('One side of this GV is missing, so it cannot be changed.');
+  if (pair.length !== 2) throw new Error('One side of this JV is missing, so it cannot be changed.');
   return pair.sort((a) => (a.direction === 'IN' ? -1 : 1));
 };
 
@@ -164,7 +164,7 @@ export const updateGv = async (entry, data, { userId, userName, reason }) => {
     fromCategoryId: headOf(pair[0]), toCategoryId: headOf(pair[1]),
   });
   return savePair(entry, pair, {
-    action: 'EDITED', userId, userName, reason: reason || 'GV edited',
+    action: 'EDITED', userId, userName, reason: reason || 'JV edited',
     fields: (leg, i) => ({ ...shared, ...sides[i] }),
     voucher: { voucherDate: shared.transactionDate, description: shared.narration, totalAmount: shared.amount, reference: shared.reference },
   });

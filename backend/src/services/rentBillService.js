@@ -46,7 +46,7 @@ export const allocateRent = ({ openingBalance = 0, rows }) => {
   if (openingBalance < 0) payOldestFirst(-openingBalance);
 
   const paidRows = rows.filter((r) => r.transactionType === 'RENT_PAID').sort((a, b) => new Date(a.date) - new Date(b.date));
-  // Rent taken away again by a GV comes off the latest receipts.
+  // Rent taken away again by a JV comes off the latest receipts.
   let back = -paidRows.reduce((sum, r) => sum + Math.min(0, r.received), 0);
   const receipts = paidRows.filter((r) => r.received > 0).reverse().map((r) => {
     const off = Math.min(back, r.received);

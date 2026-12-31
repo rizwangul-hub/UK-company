@@ -34,7 +34,7 @@ export function DeleteConfirmModal({
   const date = transaction.transactionDate || transaction.date;
   const narration = transaction.narration || transaction.detail || 'Financial posting';
   const isGv = isGvNumber(voucherNo);
-  const accountName = isGv ? 'GV (no bank account)' : transaction.accountId?.name || transaction.accountName || transaction.drAccount || transaction.crAccount || 'Bank / Cash Account';
+  const accountName = isGv ? 'JV (no bank account)' : transaction.accountId?.name || transaction.accountName || transaction.drAccount || transaction.crAccount || 'Bank / Cash Account';
 
   const handleDelete = async (e) => {
     e.preventDefault();
@@ -98,7 +98,7 @@ export function DeleteConfirmModal({
                 {voucherNo}
               </span>
               <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-slate-800 text-slate-300 border border-slate-700">
-                {isGv ? 'GV' : type}
+                {isGv ? 'JV' : type}
               </span>
             </div>
 
@@ -135,7 +135,7 @@ export function DeleteConfirmModal({
             <ul className="list-disc list-inside space-y-1 text-[11px] text-amber-300/80 ml-1">
               {isGv && (
                 <li>
-                  <strong>Both sides:</strong> This GV is taken off both of its heads. No bank balance changes.
+                  <strong>Both sides:</strong> This JV is taken off both of its heads. No bank balance changes.
                 </li>
               )}
               {!isGv && <li>
