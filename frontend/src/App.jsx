@@ -25,6 +25,7 @@ import { isRequestCanceled } from './utils/requestErrors.js';
 import { clearSession } from './utils/session.js';
 import { ThemeProvider } from './context/ThemeContext.jsx';
 import { PWAInstallBanner } from './components/PWAInstallBanner.jsx';
+import { ClickTakbeer } from './components/ClickTakbeer.jsx';
 import { COMPANIES, getCompanyBySlug } from './config/companies.js';
 
 // Synchronous initial state helpers for 0ms initial render
@@ -418,6 +419,7 @@ export function App() {
 
       {/* Progressive Web App (PWA) Native Installation Prompt Banner */}
       <PWAInstallBanner />
+      <ClickTakbeer />
     </ThemeProvider>
   );
 }
