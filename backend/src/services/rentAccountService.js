@@ -302,6 +302,12 @@ export const buildTenantLedger = async ({ companyId, tenant, periodStart, period
   return { ...ledger, statement: statementDetails({ ...ledger, tenantName: tenant.fullName }, address) };
 };
 
+/** Statement of account for one lease only, from its first rent until now. */
+export const buildLeaseLedger = (account, tenantName, now) => {
+  const ledger = buildStatement([account], { periodEnd: now }, now, new Map([[account.tenantId, tenantName]]));
+  return { ...ledger, statement: statementDetails(ledger) };
+};
+
 /** The statement of every tenant from one read, and the rent of the period that has no lease. */
 export const buildEveryTenantLedger = async ({ companyId, periodStart, periodEnd }) => {
   const now = new Date();

@@ -7,12 +7,14 @@ import { MANAGER, landlordName, senderName } from '../config/emailSignature.js';
 import { sendEmail } from './emailService.js';
 import { round2 } from './ledgerService.js';
 import { billsUntil } from './monthlyReportService.js';
-import { loadRentAccounts, runRentAccounts } from './rentAccountService.js';
+import { buildLeaseLedger, loadRentAccounts, runRentAccounts } from './rentAccountService.js';
+import { getCompanyLogoPath } from './reportExportService.js';
 import { reminderRecipient } from './rentReminderRecipient.js';
+import { rentLedgerPdf } from './tenantStatementService.js';
 
 /**
  * The reminder sent by hand from the Rent Summary: it asks the tenant, or the agent who manages the
- * letting, for everything still owed today, and tells the office that it was sent.
+ * letting, for everything still owed today, with the statement of that lease attached, and tells the office.
  * A person presses the button, so it does not depend on the automatic alert system.
  */
 
@@ -49,6 +51,7 @@ export const composeReminder = (item, { companyId, replyTo, now }) => {
     : `This is a reminder that rent is outstanding for your tenancy at <strong>${escapeHtml(place)}</strong>. Please pay it as soon as possible.`}</p>
     <p style="border:1px solid #bbf7d0;background:#f0fdf4;border-radius:8px;padding:14px 18px;">Total outstanding on ${ukDate(now)}<br><strong style="font-size:26px;color:#047857;">${money(item.amount)}</strong></p>
     ${item.lines.length ? table(item.lines.map((line) => [line.label, money(line.amount)])) : ''}
+    <p>The attached statement of account (PDF) shows the rent due, every payment received and the balance.</p>
     <p>If you have already paid, or have a question, please reply to this email or write to <strong>${escapeHtml(replyTo)}</strong>.</p>
     <p>Kind regards,<br><strong>${MANAGER.name}</strong><br>${MANAGER.title}, ${landlord}<br>Contact Number: ${MANAGER.phone}<br>Mobile: ${MANAGER.mobile}</p>`),
   };
@@ -64,12 +67,24 @@ export const composeOfficeNote = (item, { companyId, replyTo, now }) => ({
     ...item.lines.map((line) => [line.label, money(line.amount)]),
     [item.recipient.type === 'AGENT' ? 'Sent to the agent' : 'Sent to the tenant', `${item.recipient.name} (${item.recipient.email})`], ['Date', ukDate(now)],
   ])}
-    <p>If they reply, the answer will come to ${escapeHtml(replyTo)}.</p>`),
+    <p>The statement of account they received is attached. If they reply, the answer will come to ${escapeHtml(replyTo)}.</p>`),
 });
 
 const loadConfig = async () => {
   const config = (await EmailNotificationConfig.findOne({ companyId: 'GLOBAL' }).lean()) || {};
   return { config, replyTo: config.rentDueReplyTo || process.env.RENT_DUE_REPLY_TO || 'ftaccountants@hotmail.com' };
+};
+
+/** The statement of this one lease as a PDF. It ends on the amount the email asks for. */
+const statementFile = async ({ account, tenantName, propertyName, unitName, amount }, companyId, now) => {
+  const ledger = buildLeaseLedger(account, tenantName, now);
+  if (ledger.closingBalance !== amount) throw refuse('The statement does not agree with the outstanding amount, so no email was sent.', 409);
+  const name = [propertyName, unitName !== propertyName && unitName].filter(Boolean).join(' ').replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60);
+  return {
+    filename: `Statement_${name || 'rent'}_${now.toISOString().slice(0, 10)}.pdf`,
+    content: await rentLedgerPdf(ledger, { companyLegalName: landlordName(companyId), logoPath: getCompanyLogoPath(companyId) }),
+    contentType: 'application/pdf',
+  };
 };
 
 /** Every lease that `keep` accepts and that owes rent now: how much, for what, and who would be written to. */
@@ -84,6 +99,7 @@ const owingLeases = async (companyId, keep, now, history = []) => {
     const tenant = tenants.find((t) => idOf(t) === account.tenantId);
     const last = history.find((sent) => sent.status === 'SENT' && idOf(sent.agreementId) === idOf(account.lease));
     return {
+      account,
       leaseId: idOf(account.lease),
       tenantName: tenant?.fullName || 'Tenant',
       propertyName: account.property?.name || 'Property',
@@ -101,22 +117,33 @@ export const previewOutstanding = async ({ companyId, propertyId, unitId, now = 
   if (!mongoose.isValidObjectId(propertyId) || !propertyId) throw refuse('Choose a property.');
   const [{ config, replyTo }, unitCount] = await Promise.all([loadConfig(), Unit.countDocuments({ companyId, propertyId, isActive: { $ne: false } })]);
   const here = (account) => idOf(account.property) === String(propertyId) && (unitCount <= 1 || idOf(account.unit) === String(unitId || ''));
-  return { replyTo, items: await owingLeases(companyId, here, now, config.rentDueSentHistory) };
+  const items = await owingLeases(companyId, here, now, config.rentDueSentHistory);
+  return { replyTo, items: items.map(({ account, ...item }) => item) };
 };
 
-/** Send one lease's reminder, then tell the office. `amount` is what the person saw, so a changed balance is never sent unseen. */
-export const sendOutstanding = async ({ companyId, leaseId, amount, now = new Date(), send = sendEmail }) => {
+/**
+ * Send one lease's reminder, then tell the office. `amount` is what the person saw, so a changed balance is never sent unseen.
+ * With `sample` the same email goes to the office only: the tenant and the agent get nothing and no reminder is recorded.
+ */
+export const sendOutstanding = async ({ companyId, leaseId, amount, sample = false, now = new Date(), send = sendEmail }) => {
   const [item] = await owingLeases(companyId, (account) => idOf(account.lease) === String(leaseId), now);
   if (!item) throw refuse('Nothing is outstanding on this lease now, so no email was sent.');
   if (item.amount !== Number(amount)) throw refuse(`The outstanding amount is now ${money(item.amount)}, so no email was sent. Please open this window again.`, 409);
   const { type, email, problem } = item.recipient;
-  if (!email) throw refuse(`${problem}. Please add it first, then send the reminder.`);
+  if (!email && !sample) throw refuse(`${problem}. Please add it first, then send the reminder.`);
 
   const { config, replyTo } = await loadConfig();
   const { smtpHost, smtpPort, smtpSecure, smtpUser, smtpPass, fromEmail } = config;
   const login = { smtpHost, smtpPort, smtpSecure, smtpUser, smtpPass, fromEmail, replyTo, bcc: '' };
   const details = { companyId, replyTo, now };
-  const sent = await send({ to: email, ...composeReminder(item, details), config: { ...login, fromName: senderName(companyId) } });
+  const attachments = [await statementFile(item, companyId, now)];
+  const reminder = { ...composeReminder(item, details), attachments, config: { ...login, fromName: senderName(companyId) } };
+  if (sample) {
+    const sent = await send({ ...reminder, to: replyTo, subject: `SAMPLE: ${reminder.subject}` });
+    if (!sent.success) throw refuse(`The sample could not be sent. ${sent.error}`, 502);
+    return { sample: true, sentTo: replyTo };
+  }
+  const sent = await send({ ...reminder, to: email });
   if (!sent.success) throw refuse(`The email could not be sent. ${sent.error}`, 502);
 
   const record = {
@@ -124,7 +151,7 @@ export const sendOutstanding = async ({ companyId, leaseId, amount, now = new Da
     billingMonth: now.toISOString().slice(0, 7), sentTo: email, replyTo, sentAt: now, status: 'SENT',
   };
   const [office] = await Promise.all([
-    send({ to: replyTo, ...composeOfficeNote(item, details), config: { ...login, fromName: 'Property System Alerts' } }),
+    send({ to: replyTo, ...composeOfficeNote(item, details), attachments, config: { ...login, fromName: 'Property System Alerts' } }),
     // The email has gone, so a record that cannot be saved must not look like a failed email.
     EmailNotificationConfig.updateOne({ companyId: 'GLOBAL' }, { $push: { rentDueSentHistory: { $each: [record], $position: 0, $slice: 100 } } }, { upsert: true })
       .catch((error) => console.error('[OutstandingRentEmail] History not saved:', error.message)),

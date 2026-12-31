@@ -515,9 +515,9 @@ const outstandingHandler = (work, message) => async (req, res) => {
 /** GET /api/rent/outstanding-reminder?propertyId&unitId: who would be written to, and for how much. */
 export const getOutstandingReminder = outstandingHandler(
   (req) => previewOutstanding({ companyId: req.companyId, propertyId: req.query.propertyId, unitId: req.query.unitId }), 'Reminder ready');
-/** POST /api/rent/outstanding-reminder { leaseId, amount } */
+/** POST /api/rent/outstanding-reminder { leaseId, amount, sample }: a sample goes to the office only */
 export const sendOutstandingReminder = outstandingHandler(
-  (req) => sendOutstanding({ companyId: req.companyId, leaseId: req.body.leaseId, amount: req.body.amount }), 'Reminder sent');
+  (req) => sendOutstanding({ companyId: req.companyId, leaseId: req.body.leaseId, amount: req.body.amount, sample: req.body.sample === true }), 'Reminder sent');
 
 /**
  * Triggers automatic rent due-date email evaluation for the active company.

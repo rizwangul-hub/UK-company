@@ -55,6 +55,7 @@ test('the preview shows only this unit, with the months owed, and sends nothing'
   assert.deepEqual([items[0].amount, items[0].recipient.type, items[0].recipient.email, items[0].lastSent], [2200, 'TENANT', 'a@example.com', null]);
   assert.deepEqual(items[0].lines, [{ label: 'Balance from before', amount: 200 }, { label: 'Rent for November 2026', amount: 1000 }, { label: 'Rent for December 2026', amount: 1000 }]);
   assert.match(replyTo, /@/);
+  assert.equal(items[0].account, undefined, 'the rent account itself stays on the server');
   assert.equal(outbox.length, 0);
 });
 
@@ -65,6 +66,10 @@ test('the tenant is emailed, replies go to the office, and the office is told', 
   assert.deepEqual([mail.to, mail.config.replyTo, mail.config.bcc, mail.subject], ['a@example.com', result.replyTo, '', 'Outstanding rent: £2,200.00 for ORE House (Flat 1)']);
   assert.ok(mail.html.includes('ORE &lt;A&gt;') && !mail.html.includes('ORE <A>'));
   assert.equal(alert.to, result.replyTo);
+  for (const { attachments } of [mail, alert]) {
+    assert.deepEqual([attachments.length, attachments[0].filename, attachments[0].contentType], [1, 'Statement_ORE_House_Flat_1_2026-12-20.pdf', 'application/pdf']);
+    assert.equal(attachments[0].content.subarray(0, 5).toString(), '%PDF-');
+  }
   assert.match(alert.html, /£2,200\.00.*a@example\.com/s);
   assert.equal((await preview(units[0])).items[0].lastSent.to, 'a@example.com');
 });
@@ -75,6 +80,21 @@ test('an agent-managed letting writes to the agent only, for the rent after the 
   assert.equal(mails[0].to, 'agent@example.com');
   assert.match(mails[0].html, /Dear ORE Lettings.*let to.*after your agreed fee/s);
   assert.ok(!mails.some((mail) => mail.to === 'b@example.com'));
+});
+
+test('a sample is the same email, to the office only, and is not recorded as a reminder', async () => {
+  const before = (await preview(units[1])).items[0].lastSent;
+  const result = await sendOutstanding({ companyId, leaseId: String(leases[1]._id), amount: 1900, sample: true, now, send });
+  const mails = outbox.splice(0);
+  assert.deepEqual(mails.map((mail) => mail.to), [result.sentTo]);
+  assert.ok(!/example\.com/.test(result.sentTo));
+  assert.match(mails[0].subject, /^SAMPLE: Outstanding rent/);
+  assert.match(mails[0].html, /Dear ORE Lettings/);
+  assert.equal(mails[0].attachments.length, 1);
+  assert.deepEqual((await preview(units[1])).items[0].lastSent, before);
+  // Works before the tenant has an address, so it can be looked at first.
+  await sendOutstanding({ companyId, leaseId: String(leases[2]._id), amount: 2000, sample: true, now, send });
+  assert.equal(outbox.splice(0).length, 1);
 });
 
 test('nothing is sent when the amount changed, there is no address, the company is another one or the mail server refuses', async () => {

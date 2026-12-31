@@ -10,6 +10,7 @@ export default function RentReminderModal({ place, onClose }) {
   const [error, setError] = useState('');
   const [sending, setSending] = useState('');
   const [sent, setSent] = useState({}); // lease id -> what happened
+  const [sampled, setSampled] = useState({}); // lease id -> where its sample went
 
   useEffect(() => {
     let open = true;
@@ -19,12 +20,12 @@ export default function RentReminderModal({ place, onClose }) {
     return () => { open = false; };
   }, [place]);
 
-  const send = async (item) => {
-    setSending(item.leaseId);
+  const send = async (item, sample = false) => {
+    setSending(item.leaseId + (sample ? ':sample' : ''));
     setError('');
     try {
-      const res = await rentAPI.sendOutstandingReminder({ leaseId: item.leaseId, amount: item.amount });
-      setSent((all) => ({ ...all, [item.leaseId]: res.data }));
+      const res = await rentAPI.sendOutstandingReminder({ leaseId: item.leaseId, amount: item.amount, sample });
+      (sample ? setSampled : setSent)((all) => ({ ...all, [item.leaseId]: res.data }));
     } catch (err) {
       setError(err.response?.data?.message || err.message || 'The email could not be sent.');
     } finally {
@@ -57,6 +58,7 @@ export default function RentReminderModal({ place, onClose }) {
                 {item.lines.map((line) => <React.Fragment key={line.label}><dt className="pl-3 text-xs">{line.label}</dt><dd className="text-xs">{formatGBP(line.amount)}</dd></React.Fragment>)}
                 {item.lastSent && !done && <><dt>Last reminder</dt><dd>{formatUKDate(item.lastSent.at)}, {item.lastSent.to}</dd></>}
               </dl>
+              <p className="text-xs">The statement of account of this tenancy goes with the email as a PDF.</p>
               {done ? (
                 <p role="status" className="flex items-start gap-2 font-semibold text-emerald-800 dark:text-emerald-300">
                   <CheckCircle2 size={17} className="mt-0.5 shrink-0" />
@@ -67,6 +69,12 @@ export default function RentReminderModal({ place, onClose }) {
                   {sending === item.leaseId ? <Loader2 size={15} className="animate-spin" /> : <Mail size={15} />} {sending === item.leaseId ? 'Sending...' : 'Send email'}
                 </button>
               ) : <p className="text-rose-800 dark:text-rose-300">Add the email address first, then send the reminder.</p>}
+              {!done && (
+                <button type="button" onClick={() => send(item, true)} disabled={Boolean(sending)} className="ml-2 inline-flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 font-semibold cursor-pointer disabled:opacity-50">
+                  {sending === `${item.leaseId}:sample` && <Loader2 size={15} className="animate-spin" />} Send a sample to the office
+                </button>
+              )}
+              {sampled[item.leaseId] && <p role="status" className="text-xs font-semibold text-emerald-800 dark:text-emerald-300 break-words">Sample sent to {sampled[item.leaseId].sentTo} only. {type === 'AGENT' ? 'The agent' : 'The tenant'} was not emailed.</p>}
             </section>
           );
         })}

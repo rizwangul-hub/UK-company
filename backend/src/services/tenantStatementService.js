@@ -74,6 +74,14 @@ export const renderTenantStatementPdf = (reportData, logoPath) => {
   });
 };
 
+/** The same PDF for a ledger that comes straight from rentAccountService. */
+export const rentLedgerPdf = (ledger, { companyLegalName, logoPath }) => renderTenantStatementPdf({
+  statement: ledger.statement,
+  companyLegalName,
+  summary: { openingBalance: ledger.openingBalance, closingBalance: ledger.closingBalance, totalMoneyIn: ledger.totalReceived, totalMoneyOut: ledger.totalCharged },
+  entries: ledger.entries.map((row) => ({ ...row, moneyIn: row.received, moneyOut: row.charged })),
+}, logoPath);
+
 export const renderTenantStatementExcel = async (reportData, logoPath) => {
   const { statement, summary, entries } = reportData;
   const content = statementContent(reportData);
