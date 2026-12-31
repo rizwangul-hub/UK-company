@@ -4,6 +4,7 @@ import EmailNotificationConfig from '../models/EmailNotificationConfig.js';
 import Tenant from '../models/Tenant.js';
 import Unit from '../models/Unit.js';
 import { MANAGER, landlordName, senderName } from '../config/emailSignature.js';
+import { attachmentNote, detailCard, emailPage, escapeHtml, logoImage, paragraph, replyButton, signature } from './emailLayout.js';
 import { sendEmail } from './emailService.js';
 import { round2 } from './ledgerService.js';
 import { billsUntil } from './monthlyReportService.js';
@@ -20,7 +21,6 @@ import { rentLedgerPdf } from './tenantStatementService.js';
 
 const idOf = (ref) => (ref ? String(ref._id ?? ref) : '');
 const refuse = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
-const escapeHtml = (text) => String(text ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const money = (value) => Number(value).toLocaleString('en-GB', { style: 'currency', currency: 'GBP' });
 const ukDate = (value) => new Date(value).toLocaleDateString('en-GB', { timeZone: 'UTC' });
 const monthName = (month) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -34,41 +34,64 @@ export const owedLines = (account, amount, now) => {
   return earlier > 0 ? [{ label: 'Balance from before', amount: earlier }, ...months] : months;
 };
 
-const table = (rows) => `<table style="border-collapse:collapse;font-size:14px;margin:12px 0;">${rows
-  .map(([label, value]) => `<tr><td style="padding:5px 24px 5px 0;color:#475569;">${escapeHtml(label)}</td><td style="padding:5px 0;"><strong>${escapeHtml(value)}</strong></td></tr>`).join('')}</table>`;
-const frame = (content) => `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;line-height:1.5;color:#0f172a;max-width:640px;">${content}</div>`;
+/** The months that make up the amount, with the total under them. */
+const owedCard = (item) => (item.lines.length
+  ? detailCard('What is outstanding', item.lines.map((line) => [line.label, money(line.amount)]), ['Total to pay', money(item.amount)]) : '');
 
 export const composeReminder = (item, { companyId, replyTo, now }) => {
   const place = placeOf(item);
   const agent = item.recipient.type === 'AGENT';
-  const landlord = escapeHtml(landlordName(companyId));
+  const subject = `Outstanding rent: ${money(item.amount)} for ${place}`;
   return {
-    subject: `Outstanding rent: ${money(item.amount)} for ${place}`,
-    html: frame(`
-    <p>Dear ${escapeHtml(agent ? item.recipient.name : item.tenantName)},</p>
-    <p>${agent
+    subject,
+    html: emailPage({
+      companyId,
+      badge: 'Rent reminder',
+      title: place,
+      amountLabel: `Total outstanding on ${ukDate(now)}`,
+      amount: money(item.amount),
+      summary: `${money(item.amount)} is outstanding for ${place}. The statement of account is attached.`,
+      footer: agent ? `You receive this email because you manage ${place} for us.` : `You receive this email because you rent ${place} from us.`,
+      body: `
+    ${paragraph(`Dear <strong style="color:#0f172a;">${escapeHtml(agent ? item.recipient.name : item.tenantName)}</strong>,`)}
+    ${paragraph(agent
     ? `This is a reminder that rent is outstanding for <strong>${escapeHtml(place)}</strong>, let to <strong>${escapeHtml(item.tenantName)}</strong>. Please collect it and send it to us. The amount is after your agreed fee.`
-    : `This is a reminder that rent is outstanding for your tenancy at <strong>${escapeHtml(place)}</strong>. Please pay it as soon as possible.`}</p>
-    <p style="border:1px solid #bbf7d0;background:#f0fdf4;border-radius:8px;padding:14px 18px;">Total outstanding on ${ukDate(now)}<br><strong style="font-size:26px;color:#047857;">${money(item.amount)}</strong></p>
-    ${item.lines.length ? table(item.lines.map((line) => [line.label, money(line.amount)])) : ''}
-    <p>The attached statement of account (PDF) shows the rent due, every payment received and the balance.</p>
-    <p>If you have already paid, or have a question, please reply to this email or write to <strong>${escapeHtml(replyTo)}</strong>.</p>
-    <p>Kind regards,<br><strong>${MANAGER.name}</strong><br>${MANAGER.title}, ${landlord}<br>Contact Number: ${MANAGER.phone}<br>Mobile: ${MANAGER.mobile}</p>`),
+    : `This is a reminder that rent is outstanding for your tenancy at <strong>${escapeHtml(place)}</strong>. Please pay it as soon as possible.`)}
+    ${owedCard(item)}
+    ${detailCard('Tenancy', [['Property', place], ['Tenant', item.tenantName], ['Date of this reminder', ukDate(now)]])}
+    ${attachmentNote(agent ? 'The statement of account is attached' : 'Your statement of account is attached', 'It shows the rent due, every payment received and the balance.')}
+    ${paragraph(`Already paid, or have a question? Reply to this email or write to <strong>${escapeHtml(replyTo)}</strong>.`)}
+    ${replyButton('Reply to us', replyTo, `Re: ${subject}`)}
+    ${signature(companyId)}`,
+    }),
   };
 };
 
-export const composeOfficeNote = (item, { companyId, replyTo, now }) => ({
-  subject: `Rent reminder sent: ${placeOf(item)}, ${item.tenantName}, ${money(item.amount)}`,
-  html: frame(`
-    <p>Dear ${MANAGER.name},</p>
-    <p>A reminder for outstanding rent was sent from the property system.</p>
-    ${table([
-    ['Company', landlordName(companyId)], ['Property', placeOf(item)], ['Tenant', item.tenantName], ['Total outstanding', money(item.amount)],
-    ...item.lines.map((line) => [line.label, money(line.amount)]),
-    [item.recipient.type === 'AGENT' ? 'Sent to the agent' : 'Sent to the tenant', `${item.recipient.name} (${item.recipient.email})`], ['Date', ukDate(now)],
-  ])}
-    <p>The statement of account they received is attached. If they reply, the answer will come to ${escapeHtml(replyTo)}.</p>`),
-});
+export const composeOfficeNote = (item, { companyId, replyTo, now }) => {
+  const who = item.recipient.type === 'AGENT' ? 'agent' : 'tenant';
+  const place = placeOf(item);
+  return {
+    subject: `Rent reminder sent: ${place}, ${item.tenantName}, ${money(item.amount)}`,
+    html: emailPage({
+      companyId,
+      tone: 'sent',
+      badge: `Reminder sent to the ${who}`,
+      title: place,
+      amountLabel: `Total outstanding on ${ukDate(now)}`,
+      amount: money(item.amount),
+      summary: `The ${who} ${item.recipient.name} was asked for ${money(item.amount)}.`,
+      footer: 'Sent by the property system when a person pressed Send email.',
+      body: `
+    ${paragraph(`Dear <strong style="color:#0f172a;">${MANAGER.name}</strong>,`)}
+    ${paragraph('A reminder for outstanding rent was sent from the property system.')}
+    ${detailCard('Who was emailed', [[who === 'agent' ? 'Agent' : 'Tenant', item.recipient.name], ['Email address', item.recipient.email], ['Date', ukDate(now)]])}
+    ${detailCard('Tenancy', [['Company', landlordName(companyId)], ['Property', place], ['Tenant', item.tenantName]])}
+    ${owedCard(item)}
+    ${attachmentNote('The statement they received is attached', 'It shows the rent due, every payment received and the balance.')}
+    ${paragraph(`If they reply, the answer will come to <strong>${escapeHtml(replyTo)}</strong>.`)}`,
+    }),
+  };
+};
 
 const loadConfig = async () => {
   const config = (await EmailNotificationConfig.findOne({ companyId: 'GLOBAL' }).lean()) || {};
@@ -136,7 +159,7 @@ export const sendOutstanding = async ({ companyId, leaseId, amount, sample = fal
   const { smtpHost, smtpPort, smtpSecure, smtpUser, smtpPass, fromEmail } = config;
   const login = { smtpHost, smtpPort, smtpSecure, smtpUser, smtpPass, fromEmail, replyTo, bcc: '' };
   const details = { companyId, replyTo, now };
-  const attachments = [await statementFile(item, companyId, now)];
+  const attachments = [await statementFile(item, companyId, now), logoImage(companyId)];
   const reminder = { ...composeReminder(item, details), attachments, config: { ...login, fromName: senderName(companyId) } };
   if (sample) {
     const sent = await send({ ...reminder, to: replyTo, subject: `SAMPLE: ${reminder.subject}` });
