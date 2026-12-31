@@ -46,6 +46,8 @@ export function EditTransactionModal({
   const [headId, setHeadId] = useState('');
   const [subHeadId, setSubHeadId] = useState('');
   const [propertyId, setPropertyId] = useState('');
+  const [unitId, setUnitId] = useState('');
+  const [placeChosen, setPlaceChosen] = useState(false); // the unit is sent only when the place was changed here
   const [payeePayer, setPayeePayer] = useState('');
 
   // Mortgage specific splits
@@ -86,6 +88,8 @@ export function EditTransactionModal({
     // Property ID
     const propId = tx.propertyId?._id || tx.propertyId || '';
     setPropertyId(propId);
+    setUnitId(tx.unitId?._id || tx.unitId || '');
+    setPlaceChosen(false);
 
     // Payee / Payer
     setPayeePayer(tx.payee || tx.receivedFrom || tx.tenantName || '');
@@ -124,7 +128,7 @@ export function EditTransactionModal({
             setCategories(catRes.data.categories || catRes.data || []);
           }
           if (propRes?.success && propRes.data) {
-            setProperties(propRes.data.properties || propRes.data || []);
+            setProperties(propRes.data.buildings || []); // with their units; 'properties' lists each unit as if it were a property
           }
           if (txRes?.success && txRes.data) {
             const fullTx = txRes.data;
@@ -134,6 +138,7 @@ export function EditTransactionModal({
             if (fullTx.headId) setHeadId(fullTx.headId._id || fullTx.headId);
             if (fullTx.subHeadId) setSubHeadId(fullTx.subHeadId._id || fullTx.subHeadId);
             if (fullTx.propertyId) setPropertyId(fullTx.propertyId._id || fullTx.propertyId);
+            if (fullTx.unitId) setUnitId(fullTx.unitId._id || fullTx.unitId);
             if (fullTx.interestAmount !== undefined) setInterestAmount(String(fullTx.interestAmount));
             if (fullTx.principalAmount !== undefined) setPrincipalAmount(String(fullTx.principalAmount));
             if (fullTx.feeAmount !== undefined) setFeeAmount(String(fullTx.feeAmount));
@@ -169,6 +174,8 @@ export function EditTransactionModal({
   }, [categories, headId]);
 
   if (!isOpen || !transaction) return null;
+
+  const place = properties.find((p) => p._id === propertyId);
 
   const type = transaction.transactionType || transaction.type || 'EXPENSE';
   const isTransfer = type === 'TRANSFER';
@@ -260,6 +267,9 @@ export function EditTransactionModal({
 
     if (propertyId) {
       payload.propertyId = propertyId;
+      if (placeChosen && place?.units?.length > 1) payload.unitId = unitId || null;
+    } else if (placeChosen) {
+      payload.propertyId = null; // the link was taken off
     }
 
     if (payeePayer) {
@@ -544,15 +554,25 @@ export function EditTransactionModal({
                   <span>Linked Property (Optional)</span>
                 </label>
                 <select
-                  value={propertyId}
-                  onChange={(e) => setPropertyId(e.target.value)}
+                  value={propertyId ? `${propertyId}:${place?.units?.length > 1 && place.units.some((u) => u._id === unitId) ? unitId : ''}` : ''}
+                  onChange={(e) => {
+                    const [chosenProperty, chosenUnit = ''] = e.target.value.split(':');
+                    setPropertyId(chosenProperty);
+                    setUnitId(chosenUnit);
+                    setPlaceChosen(true);
+                  }}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-slate-100 font-medium focus:outline-none focus:border-indigo-500 cursor-pointer"
                 >
                   <option value="">-- No Property Link (General / Head Office) --</option>
                   {properties.map((prop) => (
-                    <option key={prop._id} value={prop._id}>
-                      {prop.name} ({prop.postcode})
-                    </option>
+                    <React.Fragment key={prop._id}>
+                      <option value={`${prop._id}:`}>
+                        {prop.name} ({prop.units?.length > 1 ? 'whole building' : prop.postcode})
+                      </option>
+                      {prop.units?.length > 1 && prop.units.map((u) => (
+                        <option key={u._id} value={`${prop._id}:${u._id}`}>{'\u00a0\u00a0\u00a0'}{u.unitName}</option>
+                      ))}
+                    </React.Fragment>
                   ))}
                 </select>
               </div>

@@ -12,6 +12,7 @@ import PropertyDemand from '../models/PropertyDemand.js';
 import PropertyChargePayment from '../models/PropertyChargePayment.js';
 import Category from '../models/Category.js';
 import Unit from '../models/Unit.js';
+import Property from '../models/Property.js';
 import { resolveAndValidateCategoryHierarchy } from './categoryService.js';
 
 export const round2 = (num) => Math.round((Number(num) + Number.EPSILON) * 100) / 100;
@@ -797,6 +798,30 @@ export const updateComprehensiveTransaction = async ({
     );
   }
 
+  if (linkedRentPayment && updateData.unitId !== undefined && String(updateData.unitId || '') !== String(transaction.unitId || '')) {
+    throw new Error(
+      'This rent receipt belongs to another unit\'s rent record. To move it, delete it and record the rent again for the right unit.'
+    );
+  }
+
+  // The unit must be in the property, or the entry is left out of that property's ledger
+  const newPropertyId = updateData.propertyId !== undefined ? updateData.propertyId || null : transaction.propertyId;
+  if (newPropertyId && String(newPropertyId) !== String(transaction.propertyId || '')
+    && !await Property.exists({ _id: newPropertyId, companyId })) {
+    throw new Error('Property not found in active company.');
+  }
+  let newUnitId = updateData.unitId !== undefined ? updateData.unitId || null : transaction.unitId;
+  if (newUnitId && !linkedRentPayment && (newPropertyId || updateData.propertyId !== undefined)) {
+    const belongs = newPropertyId && await Unit.exists({ _id: newUnitId, companyId, propertyId: newPropertyId });
+    if (!belongs) {
+      if (updateData.unitId) throw new Error('This unit is not in the chosen property.');
+      const units = newPropertyId
+        ? await Unit.find({ companyId, propertyId: newPropertyId, isActive: true }).select('_id').limit(2).lean()
+        : [];
+      newUnitId = units.length === 1 ? units[0]._id : null;
+    }
+  }
+
   let mortgageSplit = null;
   let linkedMortgage = null;
   let principalDelta = 0;
@@ -871,8 +896,8 @@ export const updateComprehensiveTransaction = async ({
     transaction.propertyId = updateData.propertyId || null;
     changes.propertyId = { from: previousSnapshot.propertyId, to: transaction.propertyId };
   }
-  if (updateData.unitId !== undefined) {
-    transaction.unitId = updateData.unitId || null;
+  if (String(newUnitId || '') !== String(transaction.unitId || '')) {
+    transaction.unitId = newUnitId;
     changes.unitId = { from: previousSnapshot.unitId, to: transaction.unitId };
   }
   if (updateData.narration !== undefined) {

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
-import { LEDGER_GROUPS, searchOptions } from '../utils/ledgerOptions.js';
+import { MENU_COLUMNS, searchOptions } from '../utils/ledgerOptions.js';
 
 const Dot = ({ on }) => (
   <span
@@ -13,29 +13,33 @@ const Dot = ({ on }) => (
 export function LedgerMenu({ value, onChange, notes = {} }) {
   return (
     <nav aria-label="Choose a ledger" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-8 gap-y-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
-      {LEDGER_GROUPS.map((group) => (
-        <div key={group.title} className={group.wide ? 'sm:col-span-2' : ''}>
-          <h2 className="pb-2.5 mb-1.5 border-b border-dashed border-slate-300 dark:border-slate-700 text-lg font-semibold text-slate-900 dark:text-white">{group.title}</h2>
-          <ul className={group.wide ? 'sm:columns-2 sm:gap-x-8' : ''}>
-            {group.items.map((item) => {
-              const on = item.id === value;
-              return (
-                <li key={item.id} className="break-inside-avoid">
-                  <button
-                    type="button"
-                    aria-current={on ? 'true' : undefined}
-                    onClick={() => onChange(item.id)}
-                    className={`flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-sm font-semibold cursor-pointer ${on
-                      ? 'bg-indigo-50 text-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-200'
-                      : 'text-sky-700 hover:bg-slate-100 dark:text-sky-300 dark:hover:bg-slate-800'}`}
-                  >
-                    <Dot on={on} />
-                    <span>{item.label}{notes[item.id] ? ` (${notes[item.id]})` : ''}</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+      {MENU_COLUMNS.map((column) => (
+        <div key={column[0].title} className="space-y-6">
+          {column.map((group) => (
+            <div key={group.title}>
+              <h2 className="pb-2.5 mb-1.5 border-b border-dashed border-slate-300 dark:border-slate-700 text-lg font-semibold text-slate-900 dark:text-white">{group.title}</h2>
+              <ul>
+                {group.items.map((item) => {
+                  const on = item.id === value;
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        aria-current={on ? 'true' : undefined}
+                        onClick={() => onChange(item.id)}
+                        className={`flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-sm font-semibold cursor-pointer ${on
+                          ? 'bg-indigo-50 text-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-200'
+                          : 'text-sky-700 hover:bg-slate-100 dark:text-sky-300 dark:hover:bg-slate-800'}`}
+                      >
+                        <Dot on={on} />
+                        <span>{item.label}{notes[item.id] ? ` (${notes[item.id]})` : ''}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
         </div>
       ))}
     </nav>

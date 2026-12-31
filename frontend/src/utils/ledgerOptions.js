@@ -1,4 +1,4 @@
-/** The ledger menu, in columns by subject. An item with a page opens that report page on the given view; a wide group takes two columns. */
+/** The ledger menu, in columns by subject. An item with a page opens that report page on the given view. */
 export const LEDGER_GROUPS = [
   {
     title: 'Property Ledgers',
@@ -33,7 +33,6 @@ export const LEDGER_GROUPS = [
   },
   {
     title: 'Financial & Tax Reporting',
-    wide: true,
     items: [
       { id: 'REPORT_SUMMARY', label: 'Summary', page: 'reports', view: 'Summary' },
       { id: 'REPORT_PROFIT_LOSS', label: 'Profit and Loss', page: 'reports', view: 'Profit and Loss' },
@@ -48,7 +47,6 @@ export const LEDGER_GROUPS = [
   },
   {
     title: 'Profit and Loss Report',
-    wide: true,
     items: [
       { id: 'PNL_STATEMENT', label: 'Profit & Loss Statement', page: 'profit-loss', view: 'STATEMENT' },
       { id: 'PNL_PROPERTIES', label: 'Property Profitability', page: 'profit-loss', view: 'PROPERTIES' },
@@ -57,6 +55,9 @@ export const LEDGER_GROUPS = [
     ],
   },
 ];
+
+/** The groups as they stand in the menu: short ones share a column, so every list stays under its own heading. */
+export const MENU_COLUMNS = [LEDGER_GROUPS.slice(0, 2), LEDGER_GROUPS.slice(2, 4), LEDGER_GROUPS.slice(4, 5), LEDGER_GROUPS.slice(5)];
 
 export const ledgerTypeOf = (id) => LEDGER_GROUPS.flatMap((group) => group.items).find((item) => item.id === id);
 
