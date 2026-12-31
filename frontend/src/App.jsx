@@ -75,13 +75,14 @@ const getInitialMasterDashboardState = () => {
   return path === '/master-dashboard' || path === '/group-portfolio';
 };
 
-// The reports are part of the transaction ledger page; their old addresses open it on that report.
-const LEDGER_VIEWS = { ledger: '', reports: 'REPORT_SUMMARY', 'profit-loss': 'PNL_STATEMENT' };
+// The Reports page, and what each of its addresses opens first.
+const LEDGER_VIEWS = { ledger: 'REPORT_SUMMARY', transactions: 'CONSOLIDATED', reports: 'REPORT_SUMMARY', 'profit-loss': 'PNL_STATEMENT' };
 
 export function App() {
   const [user, setUser] = useState(getInitialAuthState);
   const [selectedCompany, setSelectedCompany] = useState(getInitialCompanyState);
   const [currentView, setCurrentView] = useState(getInitialViewState);
+  const [ledgerVisit, setLedgerVisit] = useState(0); // counts clicks on Reports, so each one starts on Rent Summary
   const [isMasterDashboard, setIsMasterDashboard] = useState(getInitialMasterDashboardState);
   // Logged-in users load directly without artificial splash delay
   const [showSplash, setShowSplash] = useState(() => !getInitialAuthState());
@@ -254,6 +255,11 @@ export function App() {
   // Action: Switch view within active company
   const handleViewChange = (newView) => {
     setCurrentView(newView);
+    if (newView in LEDGER_VIEWS) {
+      setLedgerVisit((count) => count + 1);
+      // A ledger named in the address (?type=) was for the page that is being left.
+      if (window.location.search) window.history.replaceState({}, '', window.location.pathname);
+    }
     if (selectedCompany) {
       const targetPath = newView === 'dashboard' ? `/company/${selectedCompany.slug}` : `/company/${selectedCompany.slug}/${newView}`;
       navigate(targetPath);
@@ -385,7 +391,7 @@ export function App() {
           {currentView === 'accounts' && <AccountsPage selectedCompany={selectedCompany} />}
           {currentView === 'statement-import' && <StatementImportPage selectedCompany={selectedCompany} />}
           {currentView === 'chart-of-accounts' && <ChartOfAccountsPage selectedCompany={selectedCompany} />}
-          {currentView in LEDGER_VIEWS && <LedgerPage key={currentView} selectedCompany={selectedCompany} initialReport={LEDGER_VIEWS[currentView]} />}
+          {currentView in LEDGER_VIEWS && <LedgerPage key={`${currentView}-${ledgerVisit}`} selectedCompany={selectedCompany} opensWith={LEDGER_VIEWS[currentView]} />}
           {currentView === 'recycle-bin' && <RecycleBinPage selectedCompany={selectedCompany} />}
           {currentView === 'settings' && <SettingsPage user={user} selectedCompany={selectedCompany} />}
           {currentView === 'ai-assistant' && <PixxAIAssistantPage selectedCompany={selectedCompany} />}
@@ -405,6 +411,7 @@ export function App() {
             'statement-import',
             'chart-of-accounts',
             'ledger',
+            'transactions',
             'reports',
             'recycle-bin',
             'settings',

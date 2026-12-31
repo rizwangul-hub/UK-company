@@ -868,7 +868,7 @@ export function DashboardPage({
                   </h3>
                 </div>
                 <button
-                  onClick={() => onNavigate && onNavigate('ledger')}
+                  onClick={() => onNavigate && onNavigate('transactions')}
                   className="text-xs font-semibold text-indigo-400 hover:text-indigo-300 flex items-center gap-1 transition cursor-pointer"
                 >
                   <span>View All Ledger</span>
@@ -999,7 +999,7 @@ export function DashboardPage({
             </button>
 
             <button
-              onClick={() => onNavigate('ledger')}
+              onClick={() => onNavigate('data-entry')}
               className={`${isSidebarCollapsed ? 'p-2.5 sm:p-3' : 'p-3.5'} rounded-xl bg-slate-900 hover:bg-slate-800/80 border border-slate-800 text-left transition flex items-center justify-between group cursor-pointer`}
             >
               <div>

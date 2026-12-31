@@ -261,7 +261,7 @@ export function MainLayout({ user, selectedCompany, onSwitchCompany, onOpenMaste
             </div>
             <button
               className="workspace-primary-action"
-              onClick={() => navigate(currentView === 'data-entry' ? 'ledger' : 'data-entry')}
+              onClick={() => navigate(currentView === 'data-entry' ? 'transactions' : 'data-entry')}
             >
               {currentView === 'data-entry' ? 'View transactions' : 'Record transaction'}
               <ArrowUpRight size={16} />

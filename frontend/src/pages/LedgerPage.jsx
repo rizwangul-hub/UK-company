@@ -162,15 +162,16 @@ function AccountStatement({ statement, summary, entries, onOpen, onChanged, acti
   );
 }
 
-/** The ledgers, and the reports that are listed with them. initialReport: the report to open first. */
-export function LedgerPage({ selectedCompany, initialReport = '' }) {
-  const [reportId, setReportId] = useState(initialReport); // '' while a ledger is on screen
+/** The ledgers, and the reports that are listed with them. opensWith: the menu item to open first, unless the address names a ledger (?type=). */
+export function LedgerPage({ selectedCompany, opensWith = 'REPORT_SUMMARY' }) {
+  const opensReport = Boolean(ledgerTypeOf(opensWith)?.page);
+  const [reportId, setReportId] = useState(() => (opensReport && !new URLSearchParams(window.location.search).get('type') ? opensWith : '')); // '' while a ledger is on screen
   const report = ledgerTypeOf(reportId);
   const [pnl, setPnl] = useState(null);
   const reportRef = useRef(null);
   const accountRef = useRef(null); // the ledger opened from a report
   const [fromReport, setFromReport] = useState(''); // the report that a ledger was opened from
-  const reportPicked = useRef(Boolean(initialReport));
+  const reportPicked = useRef(false);
 
   // The menu is tall, so bring a chosen report into view.
   useEffect(() => {
@@ -182,7 +183,7 @@ export function LedgerPage({ selectedCompany, initialReport = '' }) {
     return () => clearTimeout(timer);
   }, [reportId]);
   const cachedEntities = getApiCache('/ledger/entities');
-  const [ledgerType, setLedgerType] = useState('HEAD');
+  const [ledgerType, setLedgerType] = useState(opensReport ? 'HEAD' : opensWith);
   const [entitiesMap, setEntitiesMap] = useState(cachedEntities?.data || {
     bankAccounts: [],
     cashAccounts: [],
