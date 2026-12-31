@@ -125,6 +125,8 @@ export const linesFor = (tx, { mortgageSplits = new Map(), rentReceiptIds = new 
     return interest ? [{ section: 'finance', line: 'Mortgage interest', cash: interest }, ...parts] : parts;
   }
 
+  // A tenant's deposit is owed back to the tenant, so it is never income or a cost.
+  if (/\bdeposits? held\b/i.test(subHead)) return one('liability', subHead);
   const isRentalHead = (tx.subHeadId || tx.categoryId)?.isRentalHead && (!subHead || !tx.subHeadId || /rent/i.test(subHead));
   if (/^rent$/i.test(subHead) || rentReceiptIds.has(idOf(tx)) || (isRentalHead && !/refund|energy/i.test(subHead))) return one('income', RENT);
   if (/^income$/i.test(head) || type === 'INCOME') {

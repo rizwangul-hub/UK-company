@@ -118,6 +118,18 @@ function classifyEntry(tx, mortgagePaymentMap) {
     }
   }
 
+  // A tenant's deposit is owed back to the tenant, so it is never income or a cost.
+  if (/\bdeposits? held\b/i.test(tx.subHeadId?.name || tx.subHead || tx.categoryId?.name || '')) {
+    return {
+      classification: 'EXCLUDED_FROM_PNL',
+      subType: 'TENANT_DEPOSIT',
+      isExcluded: true,
+      isProfitLoss: false,
+      reason: 'Tenant deposit held (owed back to the tenant)',
+      pnlAmount: 0,
+    };
+  }
+
   // 2. Internal Transfers between Bank/Cash Accounts
   if (
     tx.transactionType === 'TRANSFER' ||

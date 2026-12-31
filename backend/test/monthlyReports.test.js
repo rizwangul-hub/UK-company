@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
 import { composeMonthlyReport, hasMissedMonth, hideColumns, onlyTable, linesFor, noteOf, owedForMonth, reportYear, resolveMonths } from '../src/services/monthlyReportService.js';
+import { classifyTransaction } from '../src/services/profitLossService.js';
 import { monthlyReportExcel, monthlyReportPdf } from '../src/services/monthlyReportExport.js';
 
 let serial = 0;
@@ -238,4 +239,15 @@ test('SUMMARY: each unit of a building has its own line, and the totals do not c
   const usual = hideColumns(report, ['grossYear', 'netYear', 'interest', 'afterInterest']).tables[0].rows;
   assert.deepEqual(usual.map((r) => r.cells[0]), ['10A', '10B', '10 Block: no unit chosen', '20 House', 'TOTAL']);
   assert.deepEqual(usual.at(-1).sumRows, [0, 3]);
+});
+
+test('DEPOSIT: a tenant deposit is a liability and not income, and leaves the balance sheet again when paid back', () => {
+  const taken = tx('2026-02-17', 2700, 'Others', 'Tenant Deposits Held');
+  const report = compose([taken]);
+  assert.deepEqual([report.totals.income, report.totals.rent, report.totals.profitAfterTax], [0, 0, 0]);
+  assert.equal(rowOf(report, 'balance-sheet', 'Tenant Deposits Held')[3], 2700);
+  assert.deepEqual(report.checks.map((check) => check.value).filter(Boolean), []);
+  assert.deepEqual(linesFor(tx('2026-03-17', -2700, 'Others', 'Tenant Deposits Held')).map((l) => [l.section, l.cash]), [['liability', -2700]]);
+  const { isExcluded, pnlAmount } = classifyTransaction({ ...taken, transactionType: 'INCOME' });
+  assert.deepEqual([isExcluded, pnlAmount], [true, 0]);
 });
