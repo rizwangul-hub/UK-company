@@ -48,6 +48,9 @@ const DATE_PRESETS = [
   { id: 'ALL', label: 'All Recorded Time' },
 ];
 
+// One list for every render: a new one each time would reset the form and load the preview again without end.
+const NONE_SELECTED = [];
+
 export default function ReportExportModal({
   isOpen,
   onClose,
@@ -57,7 +60,7 @@ export default function ReportExportModal({
   initialDatePreset = 'THIS_MONTH',
   initialStartDate = '',
   initialEndDate = '',
-  selectedTxIds = [],
+  selectedTxIds = NONE_SELECTED,
   entitiesMap = {},
 }) {
   const [scope, setScope] = useState(initialScope);
@@ -248,7 +251,6 @@ export default function ReportExportModal({
 
   return (
     <ModalPortal isOpen={true} onClose={onClose} zIndex="z-[9999]">
-    <div className="fixed inset-0 z-[9999] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-5xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in fade-in duration-200">
         {/* Top Header */}
         <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/70 dark:bg-slate-900/70 shrink-0">
@@ -306,7 +308,7 @@ export default function ReportExportModal({
                     }}
                     className={`flex flex-col items-center justify-center p-2.5 rounded-2xl border text-center transition-all cursor-pointer ${
                       isSelected
-                        ? 'bg-indigo-600 border-indigo-600 text-white shadow-lg shadow-indigo-600/25 scale-[1.02]'
+                        ? 'bg-indigo-600 border-indigo-600 !text-white shadow-lg shadow-indigo-600/25 scale-[1.02]'
                         : isDisabled
                         ? 'opacity-40 border-slate-200 dark:border-slate-800 text-slate-400 cursor-not-allowed'
                         : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/40 text-slate-700 dark:text-slate-300 hover:border-indigo-300 dark:hover:border-indigo-700 hover:bg-slate-50 dark:hover:bg-slate-800'
@@ -645,7 +647,7 @@ export default function ReportExportModal({
             </div>
 
             <div className="overflow-x-auto max-h-60 overflow-y-auto">
-              {loadingPreview ? (
+              {loadingPreview && !previewRows.length ? (
                 <div className="py-12 text-center text-xs text-slate-500 font-bold flex items-center justify-center gap-2">
                   <RefreshCw size={16} className="animate-spin text-indigo-600" />
                   Generating authoritative live ledger preview...
@@ -726,7 +728,7 @@ export default function ReportExportModal({
               type="button"
               disabled={loadingPreview || exportingType !== null}
               onClick={handleExportExcel}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-black text-xs shadow-lg shadow-emerald-600/20 transition cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 !text-white font-black text-xs shadow-lg shadow-emerald-600/20 transition cursor-pointer"
             >
               {exportingType === 'excel' ? (
                 <RefreshCw size={15} className="animate-spin" />
@@ -741,7 +743,7 @@ export default function ReportExportModal({
               type="button"
               disabled={loadingPreview || exportingType !== null}
               onClick={handleExportPdf}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-black text-xs shadow-lg shadow-indigo-600/20 transition cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 !text-white font-black text-xs shadow-lg shadow-indigo-600/20 transition cursor-pointer"
             >
               {exportingType === 'pdf' ? (
                 <RefreshCw size={15} className="animate-spin" />
@@ -753,7 +755,6 @@ export default function ReportExportModal({
           </div>
         </div>
       </div>
-    </div>
     </ModalPortal>
   );
 }

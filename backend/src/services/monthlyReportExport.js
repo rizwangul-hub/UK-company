@@ -118,13 +118,18 @@ export function monthlyReportPdf(report) {
     tables: ids.map(table).filter(Boolean).map(drawn),
     ...extra,
   });
-  const balance = section('Balance Sheet', ['balance-sheet', 'balance-movements'], { subtitle: `As at ${formatUKDate(report.asAt)}` });
-  balance.tables.push({
+  const checks = {
     heading: 'Checks (should be 0)',
     dense: true,
     columns: [{ label: 'Check', width: 400 }, { label: 'Difference', width: 100, align: 'right' }],
     rows: report.checks.map((check) => [check.label, check.type === 'money' ? formatGBP(check.value) : check.value]),
-  });
+  };
+  const balance = section('Balance Sheet', ['balance-sheet', 'balance-movements'], { subtitle: `As at ${formatUKDate(report.asAt)}` });
+  balance.tables.push(checks);
+  if (report.single) {
+    const [{ id, title }] = report.tables;
+    return renderReportPdf({ title, sections: [id === 'balance-sheet' ? balance : section(title, [id])] });
+  }
   return renderReportPdf({
     title: 'Monthly Reports',
     sections: [

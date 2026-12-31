@@ -6,7 +6,7 @@ import Category from '../models/Category.js';
 import Transaction from '../models/Transaction.js';
 import MortgagePayment from '../models/MortgagePayment.js';
 import { round2 } from '../services/ledgerService.js';
-import { buildMonthlyReport, hideColumns } from '../services/monthlyReportService.js';
+import { buildMonthlyReport, hideColumns, onlyTable } from '../services/monthlyReportService.js';
 import { monthlyReportExcel, monthlyReportPdf } from '../services/monthlyReportExport.js';
 import { buildExpenseLedgers, expenseLedgersExcel, expenseLedgersPdf } from '../services/expenseLedgerService.js';
 import { emailReportFile } from '../services/reportEmailService.js';
@@ -465,7 +465,7 @@ export const exportLandlordRentStatementExcel = async (req, res) => {
 
 /**
  * GET /api/reports/monthly, /monthly/excel and /monthly/pdf?from=YYYY-MM&to=YYYY-MM
- * The files also take hide=key,key: summary columns to leave out.
+ * The files also take hide=key,key (summary columns to leave out) and table=id (only that report).
  * The owner's monthly reports: summary, profit and loss, balance sheet, rent and interest.
  */
 const monthlyReportHandler = (send) => async (req, res) => {
@@ -478,9 +478,11 @@ const monthlyReportHandler = (send) => async (req, res) => {
   }
 };
 const sendMonthlyFile = (render, contentType, extension) => monthlyReportHandler(async (res, report) => {
-  const buffer = await render(hideColumns(report, String(res.req.query.hide || '').split(',')));
+  const chosen = onlyTable(report, String(res.req.query.table || ''));
+  const buffer = await render(hideColumns(chosen, String(res.req.query.hide || '').split(',')));
+  const name = chosen.single ? chosen.tables[0].title.replace(/ /g, '_') : 'Monthly_Reports';
   res.setHeader('Content-Type', contentType);
-  res.setHeader('Content-Disposition', `attachment; filename="${report.companyId}_Monthly_Reports_${report.from}${report.to === report.from ? '' : `_to_${report.to}`}.${extension}"`);
+  res.setHeader('Content-Disposition', `attachment; filename="${report.companyId}_${name}_${report.from}${report.to === report.from ? '' : `_to_${report.to}`}.${extension}"`);
   res.setHeader('Content-Length', buffer.length);
   return res.end(buffer);
 });

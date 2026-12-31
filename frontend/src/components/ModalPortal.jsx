@@ -54,7 +54,7 @@ export function ModalPortal({
     <div
       role="dialog"
       aria-modal="true"
-      className={`fixed inset-0 ${zIndex} w-screen h-screen flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm overflow-hidden animate-in fade-in duration-150 ${className}`}
+      className={`fixed inset-0 ${zIndex} w-screen h-screen flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm overflow-hidden animate-in fade-in duration-150 ${className}`}
       onClick={(e) => {
         if (closeOnBackdrop && e.target === e.currentTarget && onClose) {
           onClose();

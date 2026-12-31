@@ -515,6 +515,14 @@ const withoutTotals = (table) => keepColumns(table, table.columns.flatMap(({ lab
 /** A table's note, with what its own columns add to it. */
 export const noteOf = ({ note, columns }) => [note, ...columns.map((column) => column.note)].filter(Boolean).join(' ');
 
+/** The report with one of its tables only, for a file of just that report. Without an id it is left whole. */
+export const onlyTable = (report, id) => {
+  if (!id) return report;
+  const tables = report.tables.filter((table) => table.id === id);
+  if (!tables.length) throw Object.assign(new Error('This report is not available for the chosen period.'), { statusCode: 400 });
+  return { ...report, tables, single: true };
+};
+
 /** The report without the columns whose keys are given. */
 export const hideColumns = (report, keys) => ({
   ...report,

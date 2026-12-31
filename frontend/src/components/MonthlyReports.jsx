@@ -107,6 +107,8 @@ function ReportTable({ table, hidden, onOpenLedger, onRemind }) {
   );
 }
 
+const FILES = [['pdf', 'PDF', FileText, 'bg-teal-700 hover:bg-teal-800'], ['excel', 'Excel', FileSpreadsheet, 'bg-emerald-700 hover:bg-emerald-800']];
+
 const thisMonth = () => {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -153,12 +155,13 @@ export default function MonthlyReports({ selectedCompany, view = 'Summary', onOp
   };
 
   // Always the period on screen, even if the month boxes were changed since.
-  const file = (format) => reportsAPI.downloadMonthlyReport(format, { from: report.from, to: report.to, hide: hidden.join(',') || undefined }, selectedCompany?.slug);
-  const download = async (format) => {
-    setDownloading(format);
+  // With a table, the file holds only that one report.
+  const file = (format, table) => reportsAPI.downloadMonthlyReport(format, { from: report.from, to: report.to, hide: hidden.join(',') || undefined, table: table?.id }, selectedCompany?.slug, table?.title);
+  const download = async (format, table) => {
+    setDownloading(`${format}${table?.id || ''}`);
     setError('');
     try {
-      await file(format);
+      await file(format, table);
     } catch (err) {
       setError(err.message || 'The file could not be downloaded.');
     } finally {
@@ -171,6 +174,12 @@ export default function MonthlyReports({ selectedCompany, view = 'Summary', onOp
   const failed = report?.checks.filter((check) => check.value !== 0) || [];
   const month = 'rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-sm text-slate-900 dark:text-white';
   const button = 'inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold transition cursor-pointer disabled:opacity-50';
+
+  const fileButtons = (table) => FILES.map(([format, label, Icon, color]) => (
+    <button key={format} type="button" onClick={() => download(format, table)} disabled={!report || Boolean(downloading)} className={`${button} ${color} !text-white`}>
+      {downloading === `${format}${table?.id || ''}` ? <Loader2 size={15} className="animate-spin" /> : <Icon size={15} />} {label}
+    </button>
+  ));
 
   return (
     <div className="space-y-5">
@@ -203,12 +212,9 @@ export default function MonthlyReports({ selectedCompany, view = 'Summary', onOp
         <button type="submit" disabled={loading} className={`${button} border border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100`}>
           <RefreshCw size={15} className={loading ? 'animate-spin' : ''} /> Show
         </button>
-        <div className="flex gap-2 sm:ml-auto">
-          {[['pdf', 'PDF', FileText, 'bg-teal-700 hover:bg-teal-800'], ['excel', 'Excel', FileSpreadsheet, 'bg-emerald-700 hover:bg-emerald-800']].map(([format, label, Icon, color]) => (
-            <button key={format} type="button" onClick={() => download(format)} disabled={!report || Boolean(downloading)} className={`${button} ${color} !text-white`}>
-              {downloading === format ? <Loader2 size={15} className="animate-spin" /> : <Icon size={15} />} {label}
-            </button>
-          ))}
+        <div role="group" aria-label="All reports in one file" className="flex flex-wrap items-center gap-2 sm:ml-auto">
+          <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">All reports in one file:</span>
+          {fileButtons()}
           <div className="text-sm"><EmailReportButton disabled={!report} formats={[['PDF', () => file('pdf')], ['Excel', () => file('excel')]]} /></div>
         </div>
       </form>
@@ -255,6 +261,10 @@ export default function MonthlyReports({ selectedCompany, view = 'Summary', onOp
               <React.Fragment key={table.id}>
                 {table.columns.some((column) => column.key) && <ColumnPicker columns={table.columns} hidden={hidden} onChange={setPicked} />}
                 <ReportTable table={table} hidden={hidden} onOpenLedger={onOpenLedger} onRemind={setRemind} />
+                <div role="group" aria-label={`Download only ${table.title}`} className="flex flex-wrap items-center gap-2 print:hidden">
+                  <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">Only {table.title}:</span>
+                  {fileButtons(table)}
+                </div>
               </React.Fragment>
             ))}
           </div>

@@ -763,11 +763,12 @@ export const reportsAPI = {
     return cachedGet('/reports/financial-year', { params, ...config });
   },
   getMonthlyReport: (params, config = {}) => cachedGet('/reports/monthly', { params, ...config }),
-  downloadMonthlyReport: (format, params, company = 'company') => {
+  /** params.table: the id of one report, for a file with only that one. name: how the file is called. */
+  downloadMonthlyReport: (format, params, company = 'company', name = 'Monthly Reports') => {
     const extension = format === 'pdf' ? 'pdf' : 'xlsx';
     return downloadReportFile(
       api.get(`/reports/monthly/${format}`, { params, responseType: 'blob' }),
-      `${company}_Monthly_Reports_${params.from}${params.to === params.from ? '' : `_to_${params.to}`}.${extension}`,
+      `${company}_${name.replace(/ /g, '_')}_${params.from}${params.to === params.from ? '' : `_to_${params.to}`}.${extension}`,
       extension
     );
   },

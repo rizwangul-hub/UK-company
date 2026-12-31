@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
-import { composeMonthlyReport, hasMissedMonth, hideColumns, linesFor, noteOf, owedForMonth, reportYear, resolveMonths } from '../src/services/monthlyReportService.js';
+import { composeMonthlyReport, hasMissedMonth, hideColumns, onlyTable, linesFor, noteOf, owedForMonth, reportYear, resolveMonths } from '../src/services/monthlyReportService.js';
 import { monthlyReportExcel, monthlyReportPdf } from '../src/services/monthlyReportExport.js';
 
 let serial = 0;
@@ -104,6 +104,19 @@ test('FILES: Excel and PDF open, also for a company with no entries', async () =
     assert.equal(last.getCell(4).value.result ?? 0, report.totals.profitAfterTax);
     assert.equal((await monthlyReportPdf(report)).subarray(0, 4).toString(), '%PDF');
   }
+});
+
+test('FILES: one report on its own holds only that report', async () => {
+  const report = compose([tx('2026-02-10', 1200, 'Income', 'Rent')]);
+  for (const { id, sheet } of report.tables) {
+    const single = onlyTable(report, id);
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(await monthlyReportExcel(single));
+    assert.deepEqual(book.worksheets.map((s) => s.name), [sheet]);
+    assert.equal((await monthlyReportPdf(single)).subarray(0, 4).toString(), '%PDF');
+  }
+  assert.equal(onlyTable(report, ''), report);
+  assert.throws(() => onlyTable(report, 'nothing'), { statusCode: 400 });
 });
 
 test('SUMMARY: outstanding rent is shown per property, and blank where there is no lease', () => {
