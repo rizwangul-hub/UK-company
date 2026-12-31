@@ -52,6 +52,7 @@ export const LEDGER_GROUPS = [
       { id: 'PNL_PROPERTIES', label: 'Property Profitability', page: 'profit-loss', view: 'PROPERTIES' },
       { id: 'PNL_TRENDS', label: 'Monthly Trend & Charts', page: 'profit-loss', view: 'TRENDS' },
       { id: 'PNL_EXCLUSIONS', label: 'Balance Sheet Exclusions', page: 'profit-loss', view: 'EXCLUSIONS' },
+      { id: 'ALL_LEDGERS', label: 'All Ledger', page: 'reports', view: 'all-ledgers' },
     ],
   },
 ];

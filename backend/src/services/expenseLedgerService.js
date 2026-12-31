@@ -19,6 +19,14 @@ const readDay = (value) => {
   return value;
 };
 
+/** The From and To days of a request, refused when they are missing, wrong or the wrong way round. */
+export const readPeriod = (query) => {
+  const from = readDay(query.from);
+  const to = readDay(query.to);
+  if (from > to) throw Object.assign(new Error('The To date must not be before the From date.'), { statusCode: 400 });
+  return { from, to };
+};
+
 /** One ledger for each expense in the profit and loss, so the total here is the same as the total there. */
 export const composeExpenseLedgers = (pnl, { companyId, from, to }) => {
   const ledgers = GROUPS.flatMap(({ key, name, prefix }) => (pnl.breakdown[key] || []).map((item) => {
@@ -49,9 +57,7 @@ export const composeExpenseLedgers = (pnl, { companyId, from, to }) => {
 };
 
 export async function buildExpenseLedgers(companyId, query = {}) {
-  const from = readDay(query.from);
-  const to = readDay(query.to);
-  if (from > to) throw Object.assign(new Error('The To date must not be before the From date.'), { statusCode: 400 });
+  const { from, to } = readPeriod(query);
   const pnl = await calculateProfitAndLoss({ companyId, datePreset: 'CUSTOM', startDate: from, endDate: to, includeComparison: false });
   return composeExpenseLedgers(pnl, { companyId, from, to });
 }
@@ -75,8 +81,8 @@ export const tabNames = (names, taken = ['Summary', 'History']) => {
 };
 
 // A formula, because Excel opens it as a place in the same file. A stored link is saved like a web address.
-const link = (text, tab) => ({ formula: `HYPERLINK("#'${tab.replace(/"/g, '""')}'!A1","${text.replace(/"/g, '""')}")`, result: text });
-const linkFont = { name: 'Calibri', size: 11, underline: true, color: { argb: 'FF0563C1' } };
+export const linkTo = (text, tab, cell = 'A1') => ({ formula: `HYPERLINK("#'${tab.replace(/"/g, '""')}'!${cell}","${text.replace(/"/g, '""')}")`, result: text });
+export const linkFont = { name: 'Calibri', size: 11, underline: true, color: { argb: 'FF0563C1' } };
 
 export async function expenseLedgersExcel(report) {
   const wb = new ExcelJS.Workbook();
@@ -104,7 +110,7 @@ export async function expenseLedgersExcel(report) {
     const first = at;
     report.ledgers.forEach((ledger, i) => {
       if (ledger.group !== group.name) return;
-      summary.getRow(at).values = [link(ledger.name, tabs[i]), ledger.group, ledger.count, { formula: `'${tabs[i]}'!F${6 + ledger.rows.length}`, result: ledger.total }];
+      summary.getRow(at).values = [linkTo(ledger.name, tabs[i]), ledger.group, ledger.count, { formula: `'${tabs[i]}'!F${6 + ledger.rows.length}`, result: ledger.total }];
       at += 1;
     });
     styleReportRows(summary, first, at - 1, { currencyColumns: [4] });
@@ -123,7 +129,7 @@ export async function expenseLedgersExcel(report) {
   configureReportSheet(summary, { freezeRows: 5, headerRow: 5 });
 
   report.ledgers.forEach((ledger, i) => {
-    const sheet = start(tabs[i], ledger.name, [13, 22, 52, 34, 24, 16, 17], link('Back to Summary', 'Summary'));
+    const sheet = start(tabs[i], ledger.name, [13, 22, 52, 34, 24, 16, 17], linkTo('Back to Summary', 'Summary'));
     sheet.getCell('A3').font = linkFont;
     sheet.getRow(5).values = ['Date', 'Voucher', 'Details', 'Property', 'Paid from', 'Amount', 'Running total'];
     styleReportBand(sheet, 5, 'header', 7);

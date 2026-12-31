@@ -302,6 +302,25 @@ export const buildTenantLedger = async ({ companyId, tenant, periodStart, period
   return { ...ledger, statement: statementDetails({ ...ledger, tenantName: tenant.fullName }, address) };
 };
 
+/** The statement of every tenant from one read, and the rent of the period that has no lease. */
+export const buildEveryTenantLedger = async ({ companyId, periodStart, periodEnd }) => {
+  const now = new Date();
+  const [{ accounts, unlinked }, tenants] = await Promise.all([
+    loadRentAccounts(companyId, now),
+    Tenant.find({ companyId }).select('fullName').lean(),
+  ]);
+  const names = new Map(tenants.map((t) => [String(t._id), t.fullName]));
+  const loose = unlinked.filter((tx) => new Date(tx.transactionDate) >= periodStart && new Date(tx.transactionDate) <= periodEnd);
+  return {
+    ledgers: [...new Set(accounts.map((a) => a.tenantId))].map((tenantId) => ({
+      ...buildStatement(accounts.filter((a) => a.tenantId === tenantId), { periodStart, periodEnd }, now, names),
+      tenantId,
+      name: names.get(tenantId) || 'Removed tenant',
+    })),
+    unlinked: { count: loose.length, total: round2(loose.reduce((sum, tx) => sum + tx.amount, 0)) },
+  };
+};
+
 const statementDetails = (ledger, tenantAddress = '', note = '', leaseMissing = false) => ({
   tenantName: ledger.tenantName,
   tenantAddress,

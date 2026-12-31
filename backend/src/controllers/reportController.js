@@ -9,6 +9,8 @@ import { round2 } from '../services/ledgerService.js';
 import { buildMonthlyReport, hideColumns, onlyTable } from '../services/monthlyReportService.js';
 import { monthlyReportExcel, monthlyReportPdf } from '../services/monthlyReportExport.js';
 import { buildExpenseLedgers, expenseLedgersExcel, expenseLedgersPdf } from '../services/expenseLedgerService.js';
+import { buildAllLedgers } from '../services/allLedgerService.js';
+import { allLedgersExcel, allLedgersPdf } from '../services/allLedgerExport.js';
 import { emailReportFile } from '../services/reportEmailService.js';
 import { portfolioValue, propertyValue } from '../utils/valuation.js';
 import { accountLabel, gvSign } from '../services/gvService.js';
@@ -490,25 +492,34 @@ export const getMonthlyReport = monthlyReportHandler((res, report) => apiSuccess
 export const exportMonthlyReportExcel = sendMonthlyFile(monthlyReportExcel, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx');
 export const exportMonthlyReportPdf = sendMonthlyFile(monthlyReportPdf, 'application/pdf', 'pdf');
 
-/** GET /api/reports/expense-ledgers, /expense-ledgers/excel and /expense-ledgers/pdf?from=YYYY-MM-DD&to=YYYY-MM-DD */
-const expenseLedgerHandler = (send) => async (req, res) => {
-  try {
-    return await send(res, await buildExpenseLedgers(req.companyId, { from: req.query.from, to: req.query.to }));
-  } catch (error) {
-    if (error.statusCode === 400) return apiError(res, error.message, 400);
-    return apiError(res, 'Failed to build the expense ledgers', 500, error);
-  }
+/**
+ * GET /api/reports/expense-ledgers and /api/reports/all-ledgers, each also with /excel and /pdf
+ * All of them take ?from=YYYY-MM-DD&to=YYYY-MM-DD.
+ */
+const ledgerSet = (name, build, toExcel, toPdf) => {
+  const handler = (send) => async (req, res) => {
+    try {
+      return await send(res, await build(req.companyId, { from: req.query.from, to: req.query.to }));
+    } catch (error) {
+      if (error.statusCode === 400) return apiError(res, error.message, 400);
+      return apiError(res, `Failed to build the ${name.toLowerCase()}`, 500, error);
+    }
+  };
+  const sendFile = (render, contentType, extension) => handler(async (res, report) => {
+    const buffer = await render(report);
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${report.companyId}_${name.replace(/ /g, '_')}_${report.from}_to_${report.to}.${extension}"`);
+    res.setHeader('Content-Length', buffer.length);
+    return res.end(buffer);
+  });
+  return [
+    handler((res, report) => apiSuccess(res, report, `${name} ready`)),
+    sendFile(toExcel, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx'),
+    sendFile(toPdf, 'application/pdf', 'pdf'),
+  ];
 };
-const sendExpenseFile = (render, contentType, extension) => expenseLedgerHandler(async (res, report) => {
-  const buffer = await render(report);
-  res.setHeader('Content-Type', contentType);
-  res.setHeader('Content-Disposition', `attachment; filename="${report.companyId}_Expense_Ledgers_${report.from}_to_${report.to}.${extension}"`);
-  res.setHeader('Content-Length', buffer.length);
-  return res.end(buffer);
-});
-export const getExpenseLedgers = expenseLedgerHandler((res, report) => apiSuccess(res, report, 'Expense ledgers ready'));
-export const exportExpenseLedgersExcel = sendExpenseFile(expenseLedgersExcel, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx');
-export const exportExpenseLedgersPdf = sendExpenseFile(expenseLedgersPdf, 'application/pdf', 'pdf');
+export const [getExpenseLedgers, exportExpenseLedgersExcel, exportExpenseLedgersPdf] = ledgerSet('Expense Ledgers', buildExpenseLedgers, expenseLedgersExcel, expenseLedgersPdf);
+export const [getAllLedgers, exportAllLedgersExcel, exportAllLedgersPdf] = ledgerSet('All Ledgers', buildAllLedgers, allLedgersExcel, allLedgersPdf);
 
 /**
  * Companies the signed-in user may see in group reports.

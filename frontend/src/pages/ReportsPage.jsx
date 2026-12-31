@@ -18,10 +18,11 @@ import { reportsAPI, getApiCache, downloadCsvRows as downloadCsv } from '../serv
 import ReportExportModal from '../components/ReportExportModal.jsx';
 import MonthlyReports from '../components/MonthlyReports.jsx';
 import ExpenseLedgers from '../components/ExpenseLedgers.jsx';
+import AllLedgers from '../components/AllLedgers.jsx';
 
-/** One report at a time; the ledger menu chooses it. view: 'expenses', 'tax', 'profitability' or the name of a monthly report. */
+/** One report at a time; the ledger menu chooses it. view: 'expenses', 'all-ledgers', 'tax', 'profitability' or the name of a monthly report. */
 export function ReportsPage({ selectedCompany, view = 'Summary', onOpenLedger }) {
-  const activeTab = ['expenses', 'tax', 'profitability'].includes(view) ? view : 'monthly';
+  const activeTab = ['expenses', 'all-ledgers', 'tax', 'profitability'].includes(view) ? view : 'monthly';
 
   // Tax Report State
   const cachedTax = getApiCache('/reports/financial-year', { params: { taxYear: '2026-2027' } });
@@ -229,6 +230,7 @@ export function ReportsPage({ selectedCompany, view = 'Summary', onOpenLedger })
 
       {activeTab === 'monthly' && <MonthlyReports selectedCompany={selectedCompany} view={view} onOpenLedger={onOpenLedger} />}
       {activeTab === 'expenses' && <ExpenseLedgers selectedCompany={selectedCompany} />}
+      {activeTab === 'all-ledgers' && <AllLedgers selectedCompany={selectedCompany} />}
 
       {/* Tab 1: Company tax summary */}
       {activeTab === 'tax' && (

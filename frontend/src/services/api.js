@@ -781,6 +781,15 @@ export const reportsAPI = {
       extension
     );
   },
+  getAllLedgers: (params, config = {}) => cachedGet('/reports/all-ledgers', { params, ...config }),
+  downloadAllLedgers: (format, params, company = 'company') => {
+    const extension = format === 'pdf' ? 'pdf' : 'xlsx';
+    return downloadReportFile(
+      api.get(`/reports/all-ledgers/${format}`, { params, responseType: 'blob' }),
+      `${company}_All_Ledgers_${params.from}_to_${params.to}.${extension}`,
+      extension
+    );
+  },
   getLedgerPreview: async (params) => {
     const res = await api.post('/reports/ledger/preview', params);
     return res.data;

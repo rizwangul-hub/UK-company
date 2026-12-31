@@ -1,24 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, ChevronDown, FileSpreadsheet, FileText, Loader2, RefreshCw } from 'lucide-react';
+import { AlertCircle, ChevronDown, Loader2 } from 'lucide-react';
 import EntryActions from './EntryActions.jsx';
-import EmailReportButton from './EmailReportButton.jsx';
+import ReportPeriodBar, { lastTwelveMonths } from './ReportPeriodBar.jsx';
 import { reportsAPI } from '../services/api.js';
 import { formatGBP, formatUKDate } from '../utils/formatters.js';
-
-const dayText = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-const lastTwelveMonths = () => {
-  const today = new Date();
-  return { from: dayText(new Date(today.getFullYear() - 1, today.getMonth(), today.getDate() + 1)), to: dayText(today) };
-};
-const calendarYear = (back) => {
-  const year = new Date().getFullYear() - back;
-  return { from: `${year}-01-01`, to: `${year}-12-31` };
-};
-const QUICK = [
-  ['Last 12 months', lastTwelveMonths],
-  ['This year', () => calendarYear(0)],
-  ['Last year', () => calendarYear(1)],
-];
 
 function LedgerTable({ ledger, onChanged }) {
   const cell = '!px-3 !py-2';
@@ -60,7 +45,6 @@ export default function ExpenseLedgers({ selectedCompany }) {
   const [period, setPeriod] = useState(lastTwelveMonths);
   const [opened, setOpened] = useState('');
   const [loading, setLoading] = useState(true);
-  const [downloading, setDownloading] = useState('');
   const [error, setError] = useState('');
 
   const load = async (chosen, forceRefresh = false) => {
@@ -82,49 +66,13 @@ export default function ExpenseLedgers({ selectedCompany }) {
     load(lastTwelveMonths());
   }, [selectedCompany?.id]);
 
-  // Always the period on screen, even if the dates were changed since.
-  const file = (format) => reportsAPI.downloadExpenseLedgers(format, { from: report.from, to: report.to }, selectedCompany?.slug);
-  const download = async (format) => {
-    setDownloading(format);
-    setError('');
-    try {
-      await file(format);
-    } catch (err) {
-      setError(err.message || 'The file could not be downloaded.');
-    } finally {
-      setDownloading('');
-    }
-  };
-
-  const button = 'inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold transition cursor-pointer disabled:opacity-50';
-  const plain = `${button} border border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100`;
-
   return (
     <div className="space-y-5">
-      <form onSubmit={(e) => { e.preventDefault(); load(period, true); }} className="executive-card rounded-2xl p-4 flex flex-wrap items-end gap-3">
-        {[['from', 'From'], ['to', 'To']].map(([key, label]) => (
-          <label key={key} className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
-            <span className="block">{label}</span>
-            <input
-              type="date" required value={period[key]} min={key === 'to' ? period.from : undefined}
-              onChange={(e) => setPeriod({ ...period, [key]: e.target.value })}
-              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-sm text-slate-900 dark:text-white"
-            />
-          </label>
-        ))}
-        <button type="submit" disabled={loading} className={plain}><RefreshCw size={15} className={loading ? 'animate-spin' : ''} /> Show</button>
-        {QUICK.map(([label, dates]) => (
-          <button key={label} type="button" disabled={loading} onClick={() => load(dates())} className={plain}>{label}</button>
-        ))}
-        <div className="flex gap-2 sm:ml-auto">
-          {[['pdf', 'PDF', FileText, 'bg-teal-700 hover:bg-teal-800'], ['excel', 'Excel', FileSpreadsheet, 'bg-emerald-700 hover:bg-emerald-800']].map(([format, label, Icon, color]) => (
-            <button key={format} type="button" onClick={() => download(format)} disabled={loading || !report?.ledgers.length || Boolean(downloading)} className={`${button} ${color} !text-white`}>
-              {downloading === format ? <Loader2 size={15} className="animate-spin" /> : <Icon size={15} />} {label}
-            </button>
-          ))}
-          <div className="text-sm"><EmailReportButton disabled={loading || !report?.ledgers.length} formats={[['PDF', () => file('pdf')], ['Excel', () => file('excel')]]} /></div>
-        </div>
-      </form>
+      <ReportPeriodBar
+        period={period} onPeriod={setPeriod} onShow={load} loading={loading} onError={setError} hasFile={Boolean(report?.ledgers.length)}
+        // Always the period on screen, even if the dates were changed since.
+        file={(format) => reportsAPI.downloadExpenseLedgers(format, { from: report.from, to: report.to }, selectedCompany?.slug)}
+      />
 
       {error && (
         <p role="alert" className="flex items-center gap-2 rounded-xl border border-rose-300 bg-rose-50 dark:bg-rose-950/40 px-4 py-3 text-sm text-rose-900 dark:text-rose-200">

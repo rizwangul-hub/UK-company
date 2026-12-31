@@ -45,8 +45,8 @@ export const shortMonth = (key) => {
 // Works out the few formula shapes these reports use: SUM(A1:A9), C5+D5, C5-E5, G4*12 and MAX(0, H4-I4).
 const formulaResult = (sheet, formula) => {
   const read = (address) => {
-    const { value } = sheet.getCell(address);
-    if (value && typeof value === 'object') return value.result ?? formulaResult(sheet, value.formula || '0');
+    const { value, result } = sheet.getCell(address);
+    if (value && typeof value === 'object') return result ?? formulaResult(sheet, value.formula || '0');
     return Number(value) || 0;
   };
   const range = /^SUM\(([A-Z]+)(\d+):\1(\d+)\)$/.exec(formula);
@@ -72,9 +72,10 @@ export const writeReportWorkbook = (workbook) => {
   workbook.calcProperties.fullCalcOnLoad = true;
   for (const sheet of workbook.worksheets) {
     sheet.eachRow((row) => row.eachCell((cell) => {
-      if (cell.master !== cell || !cell.value?.formula || cell.value.result !== undefined) return;
+      // cell.result, not cell.value.result: the second one leaves out an answer of 0.
+      if (cell.master !== cell || !cell.value?.formula || cell.result !== undefined) return;
       const result = formulaResult(sheet, cell.value.formula);
-      if (result !== undefined) cell.value = { formula: cell.value.formula, result: Math.round(result * 100) / 100 };
+      if (Number.isFinite(result)) cell.value = { formula: cell.value.formula, result: Math.round(result * 100) / 100 };
     }));
   }
   return workbook.xlsx.writeBuffer();
@@ -190,6 +191,8 @@ const display = value => String(value ?? '').replace(/[\r\n\t]+/g, ' ').replace(
 /**
  * Shared A4 landscape layout. Coordinates and row heights are managed here so
  * PDFKit never has to start a page while drawing a table cell or footer.
+ * A table with an anchor can be opened from a row with the same goTo; that row then shows its page number at the end.
+ * A section with bookmark is listed in the side panel of the PDF, with its anchored tables under it.
  */
 export function renderReportPdf({ title, sections }) {
   return new Promise((resolve, reject) => {
@@ -203,6 +206,9 @@ export function renderReportPdf({ title, sections }) {
     const width = doc.page.width - 2 * margin;
     const limit = doc.page.height - 55;
     const pageSections = [];
+    const anchorPages = new Map();
+    const pageLinks = [];
+    let bookmark = null;
     let y = margin;
 
     const font = (size, color = 'ink', bold = false) => doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(size).fillColor(hex(color));
@@ -336,12 +342,17 @@ export function renderReportPdf({ title, sections }) {
         doc.addPage();
         header(section, true);
       };
-      // Keep a short table in one piece; a long one only needs room for its first row.
+      // Keep a short table in one piece; a long one, or one that may flow over the page, only needs room to begin.
       const allRows = total && rows.length ? [...rows, total] : rows;
-      const needed = rows.length > 0 && rows.length <= 12
+      const needed = rows.length > 0 && rows.length <= (definition.flow ? 3 : 12)
         ? allRows.reduce((sum, row) => sum + rowHeight(row), 0)
-        : rows.length ? rowHeight(rows[0]) : 34;
+        : rows.length ? rowHeight(rows[0]) * (definition.flow ? 3 : 1) : 34;
       if (y + headingHeight + noteHeight + headerHeight + needed > limit) newPage();
+      if (definition.anchor) {
+        anchorPages.set(definition.anchor, pageSections.length);
+        doc.addNamedDestination(definition.anchor, 'XYZ', 0, y - 6, null);
+        bookmark?.addItem(display(heading));
+      }
       drawHeader();
       if (!rows.length) {
         doc.rect(margin, y, width, 34).fill(hex('stripe'));
@@ -355,6 +366,8 @@ export function renderReportPdf({ title, sections }) {
           newPage();
           drawHeader(true);
         }
+        const { goTo } = definition.rows[index];
+        if (goTo) pageLinks.push({ goTo, page: pageSections.length - 1, top: y, height });
         drawRow(values, index, height, ['total', 'grand'].includes(styles[index]), styles[index] === 'heading');
       });
       if (total && rows.length) {
@@ -371,11 +384,18 @@ export function renderReportPdf({ title, sections }) {
     sections.forEach((section, index) => {
       if (index > 0) doc.addPage();
       header(section);
+      bookmark = section.bookmark ? doc.outline.addItem(section.title) : null;
       metricCards(section.metrics);
       for (const definition of section.tables) table(section, definition);
     });
 
     const { start, count } = doc.bufferedPageRange();
+    for (const { goTo, page, top, height } of pageLinks) {
+      doc.switchToPage(start + page);
+      doc.goTo(margin, top, width, height, goTo);
+      font(8, 'teal', true);
+      write(anchorPages.get(goTo), margin + width - 60, top + 3, 55, height - 4, 'right');
+    }
     for (let index = start; index < start + count; index++) {
       doc.switchToPage(index);
       const footer = doc.page.height - 33;
