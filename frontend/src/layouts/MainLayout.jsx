@@ -31,7 +31,7 @@ import pixxLogo from '../assets/logo.png';
 const NAV_ITEMS = [
   ['dashboard', 'Dashboard', LayoutDashboard],
   ['cash-flow', 'Cash flow', CalendarClock],
-  ['ledger', 'Transaction ledger', Layers],
+  ['ledger', 'Reports', Layers],
   ['data-entry', 'Record a transaction', FileEdit],
   ['properties', 'Properties & units', Building2],
   ['tenants', 'Tenants & leases', Users],
