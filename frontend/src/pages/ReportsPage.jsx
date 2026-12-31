@@ -19,8 +19,9 @@ import ReportExportModal from '../components/ReportExportModal.jsx';
 import MonthlyReports from '../components/MonthlyReports.jsx';
 import ExpenseLedgers from '../components/ExpenseLedgers.jsx';
 
-export function ReportsPage({ selectedCompany }) {
-  const [activeTab, setActiveTab] = useState('monthly'); // 'monthly' | 'expenses' | 'tax' | 'profitability'
+/** One report at a time; the ledger menu chooses it. view: 'expenses', 'tax', 'profitability' or the name of a monthly report. */
+export function ReportsPage({ selectedCompany, view = 'Summary' }) {
+  const activeTab = ['expenses', 'tax', 'profitability'].includes(view) ? view : 'monthly';
 
   // Tax Report State
   const cachedTax = getApiCache('/reports/financial-year', { params: { taxYear: '2026-2027' } });
@@ -142,7 +143,7 @@ export function ReportsPage({ selectedCompany }) {
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+    <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl dashboard-header-banner">
         <div>
@@ -223,54 +224,10 @@ export function ReportsPage({ selectedCompany }) {
             <Printer size={13} />
             <span>Print</span>
           </button>
-
-          {/* Tab Switcher */}
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-900 border border-slate-800">
-            <button
-              onClick={() => setActiveTab('monthly')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                activeTab === 'monthly'
-                  ? 'bg-indigo-600 text-white shadow'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Monthly Reports
-            </button>
-            <button
-              onClick={() => setActiveTab('expenses')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                activeTab === 'expenses'
-                  ? 'bg-indigo-600 text-white shadow'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Expense Ledgers
-            </button>
-            <button
-              onClick={() => setActiveTab('tax')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                activeTab === 'tax'
-                  ? 'bg-indigo-600 text-white shadow'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Company Tax Summary
-            </button>
-            <button
-              onClick={() => setActiveTab('profitability')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                activeTab === 'profitability'
-                  ? 'bg-indigo-600 text-white shadow'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Property Yields & P&L
-            </button>
-          </div>
         </div>
       </div>
 
-      {activeTab === 'monthly' && <MonthlyReports selectedCompany={selectedCompany} />}
+      {activeTab === 'monthly' && <MonthlyReports selectedCompany={selectedCompany} view={view} />}
       {activeTab === 'expenses' && <ExpenseLedgers selectedCompany={selectedCompany} />}
 
       {/* Tab 1: Company tax summary */}

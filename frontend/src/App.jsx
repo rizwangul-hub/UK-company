@@ -11,14 +11,12 @@ import { RentManagerPage } from './pages/RentManagerPage.jsx';
 import { MortgagesPage } from './pages/MortgagesPage.jsx';
 import { AccountsPage } from './pages/AccountsPage.jsx';
 import { LedgerPage } from './pages/LedgerPage.jsx';
-import { ReportsPage } from './pages/ReportsPage.jsx';
 import { SettingsPage } from './pages/SettingsPage.jsx';
 import { DataEntryPage } from './pages/DataEntryPage.jsx';
 import { ChartOfAccountsPage } from './pages/ChartOfAccountsPage.jsx';
 import { GroupPortfolioDashboard } from './pages/GroupPortfolioDashboard.jsx';
 import { RecycleBinPage } from './pages/RecycleBinPage.jsx';
 import { StatementImportPage } from './pages/StatementImportPage.jsx';
-import { ProfitLossPage } from './pages/ProfitLossPage.jsx';
 import { AgentsPage } from './pages/AgentsPage.jsx';
 import { CashFlowPage } from './pages/CashFlowPage.jsx';
 import { PixxAIAssistantPage } from './pages/PixxAIAssistantPage.jsx';
@@ -75,6 +73,9 @@ const getInitialMasterDashboardState = () => {
   const path = window.location.pathname;
   return path === '/master-dashboard' || path === '/group-portfolio';
 };
+
+// The reports are part of the transaction ledger page; their old addresses open it on that report.
+const LEDGER_VIEWS = { ledger: '', reports: 'REPORT_SUMMARY', 'profit-loss': 'PNL_STATEMENT' };
 
 export function App() {
   const [user, setUser] = useState(getInitialAuthState);
@@ -362,7 +363,7 @@ export function App() {
             setIsMasterDashboard(true);
             navigate('/master-dashboard');
           }}
-          currentView={currentView}
+          currentView={currentView in LEDGER_VIEWS ? 'ledger' : currentView}
           onViewChange={handleViewChange}
           onLogout={handleLogout}
         >
@@ -372,7 +373,6 @@ export function App() {
               selectedCompany={selectedCompany}
             />
           )}
-          {currentView === 'profit-loss' && <ProfitLossPage selectedCompany={selectedCompany} />}
           {currentView === 'cash-flow' && <CashFlowPage selectedCompany={selectedCompany} />}
           {currentView === 'data-entry' && <DataEntryPage selectedCompany={selectedCompany} />}
           {currentView === 'properties' && <PropertiesPage selectedCompany={selectedCompany} />}
@@ -384,8 +384,7 @@ export function App() {
           {currentView === 'accounts' && <AccountsPage selectedCompany={selectedCompany} />}
           {currentView === 'statement-import' && <StatementImportPage selectedCompany={selectedCompany} />}
           {currentView === 'chart-of-accounts' && <ChartOfAccountsPage selectedCompany={selectedCompany} />}
-          {currentView === 'ledger' && <LedgerPage selectedCompany={selectedCompany} />}
-          {currentView === 'reports' && <ReportsPage selectedCompany={selectedCompany} />}
+          {currentView in LEDGER_VIEWS && <LedgerPage key={currentView} selectedCompany={selectedCompany} initialReport={LEDGER_VIEWS[currentView]} />}
           {currentView === 'recycle-bin' && <RecycleBinPage selectedCompany={selectedCompany} />}
           {currentView === 'settings' && <SettingsPage user={user} selectedCompany={selectedCompany} />}
           {currentView === 'ai-assistant' && <PixxAIAssistantPage selectedCompany={selectedCompany} />}

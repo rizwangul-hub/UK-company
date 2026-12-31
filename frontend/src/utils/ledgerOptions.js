@@ -1,4 +1,4 @@
-/** The ledger menu, in columns by subject. */
+/** The ledger menu, in columns by subject. An item with a page opens that report page on the given view; a wide group takes two columns. */
 export const LEDGER_GROUPS = [
   {
     title: 'Property Ledgers',
@@ -29,6 +29,31 @@ export const LEDGER_GROUPS = [
       { id: 'ACCOUNT_HEAD', label: 'Expense Heads', pick: 'expense head' },
       { id: 'OTHER_INCOME', label: 'Income Heads', pick: 'income head' },
       { id: 'CONSOLIDATED', label: 'All Transactions' },
+    ],
+  },
+  {
+    title: 'Financial & Tax Reporting',
+    wide: true,
+    items: [
+      { id: 'REPORT_SUMMARY', label: 'Summary', page: 'reports', view: 'Summary' },
+      { id: 'REPORT_PROFIT_LOSS', label: 'Profit and Loss', page: 'reports', view: 'Profit and Loss' },
+      { id: 'REPORT_BALANCE_SHEET', label: 'Balance Sheet', page: 'reports', view: 'Balance Sheet' },
+      { id: 'REPORT_RENT', label: 'Rent Receipts', page: 'reports', view: 'Rent Receipts' },
+      { id: 'REPORT_INTEREST', label: 'Interest Payments', page: 'reports', view: 'Interest Payments' },
+      { id: 'REPORT_MAPPING', label: 'Where Entries Go', page: 'reports', view: 'Where Entries Go' },
+      { id: 'REPORT_EXPENSES', label: 'Expense Ledgers', page: 'reports', view: 'expenses' },
+      { id: 'REPORT_TAX', label: 'Company Tax Summary', page: 'reports', view: 'tax' },
+      { id: 'REPORT_YIELDS', label: 'Property Yields & P&L', page: 'reports', view: 'profitability' },
+    ],
+  },
+  {
+    title: 'Profit and Loss Report',
+    wide: true,
+    items: [
+      { id: 'PNL_STATEMENT', label: 'Profit & Loss Statement', page: 'profit-loss', view: 'STATEMENT' },
+      { id: 'PNL_PROPERTIES', label: 'Property Profitability', page: 'profit-loss', view: 'PROPERTIES' },
+      { id: 'PNL_TRENDS', label: 'Monthly Trend & Charts', page: 'profit-loss', view: 'TRENDS' },
+      { id: 'PNL_EXCLUSIONS', label: 'Balance Sheet Exclusions', page: 'profit-loss', view: 'EXCLUSIONS' },
     ],
   },
 ];

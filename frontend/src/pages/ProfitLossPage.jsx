@@ -2,7 +2,6 @@ import React, { useState, useEffect, useMemo } from 'react';
 import {
   TrendingUp,
   TrendingDown,
-  Building2,
   Landmark,
   Receipt,
   Calendar,
@@ -24,11 +23,9 @@ import {
   AlertTriangle,
   Sparkles,
   Filter,
-  ShieldCheck,
   ExternalLink,
   BookOpen,
   PieChart,
-  BarChart3,
   HelpCircle,
   Clock,
 } from 'lucide-react';
@@ -39,7 +36,8 @@ import SingleVoucherPrintModal from '../components/SingleVoucherPrintModal.jsx';
 import pixxLogo from '../assets/logo.png';
 import { ModalPortal } from '../components/ModalPortal.jsx';
 
-export function ProfitLossPage({ selectedCompany }) {
+/** viewTab: 'STATEMENT' | 'PROPERTIES' | 'TRENDS' | 'EXCLUSIONS', chosen in the ledger menu. onReport gets the report on screen. */
+export function ProfitLossPage({ selectedCompany, viewTab = 'STATEMENT', onReport }) {
   const companySlug = selectedCompany?.slug || selectedCompany?.id || 'old-street';
   const cachedReport = getApiCache('/pnl', { params: { datePreset: 'THIS_YEAR' } });
 
@@ -49,13 +47,16 @@ export function ProfitLossPage({ selectedCompany }) {
   const [taxYear, setTaxYear] = useState('2025-2026');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
-  const [viewTab, setViewTab] = useState('STATEMENT'); // 'STATEMENT' | 'PROPERTIES' | 'TRENDS' | 'EXCLUSIONS'
 
   // Data States
   const [reportData, setReportData] = useState(cachedReport?.data || null);
   const [loading, setLoading] = useState(!cachedReport?.data);
   const [errorMsg, setErrorMsg] = useState('');
   const [propertiesList, setPropertiesList] = useState([]);
+
+  useEffect(() => {
+    onReport?.(reportData);
+  }, [reportData, onReport]);
 
   // Drilldown Modal / State
   const [activeDrilldown, setActiveDrilldown] = useState(null); // { title, type, transactions, total }
@@ -183,7 +184,7 @@ export function ProfitLossPage({ selectedCompany }) {
   const comparison = reportData?.comparison;
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+    <div className="space-y-6">
       {/* Top Header Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl dashboard-header-banner">
         <div className="flex items-center gap-3.5">
@@ -559,57 +560,6 @@ export function ProfitLossPage({ selectedCompany }) {
             {summary.totalIncome > 0 ? 'Margin on revenue' : 'No revenue recorded'}
           </div>
         </div>
-      </div>
-
-      {/* Sub-View Navigation Tabs */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-1.5 shadow-sm flex flex-wrap gap-1 text-xs font-bold">
-        <button
-          onClick={() => setViewTab('STATEMENT')}
-          className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl transition cursor-pointer ${
-            viewTab === 'STATEMENT'
-              ? 'bg-indigo-600 text-white shadow-sm'
-              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }`}
-        >
-          <Receipt size={14} />
-          <span>Profit &amp; Loss Statement</span>
-        </button>
-
-        <button
-          onClick={() => setViewTab('PROPERTIES')}
-          className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl transition cursor-pointer ${
-            viewTab === 'PROPERTIES'
-              ? 'bg-indigo-600 text-white shadow-sm'
-              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }`}
-        >
-          <Building2 size={14} />
-          <span>Property Profitability ({reportData?.propertyProfitability?.length || 0})</span>
-        </button>
-
-        <button
-          onClick={() => setViewTab('TRENDS')}
-          className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl transition cursor-pointer ${
-            viewTab === 'TRENDS'
-              ? 'bg-indigo-600 text-white shadow-sm'
-              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }`}
-        >
-          <BarChart3 size={14} />
-          <span>Monthly Trend &amp; Charts</span>
-        </button>
-
-        <button
-          onClick={() => setViewTab('EXCLUSIONS')}
-          className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl transition cursor-pointer ${
-            viewTab === 'EXCLUSIONS'
-              ? 'bg-indigo-600 text-white shadow-sm'
-              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }`}
-        >
-          <ShieldCheck size={14} />
-          <span>Balance Sheet Exclusions ({formatGBP(summary.totalExcluded)})</span>
-        </button>
       </div>
 
       {/* ===================================================================== */}

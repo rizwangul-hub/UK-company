@@ -107,9 +107,8 @@ const thisMonth = () => {
 };
 
 /** The owner's reports: summary, profit and loss, balance sheet, rent and interest, by month. */
-export default function MonthlyReports({ selectedCompany }) {
+export default function MonthlyReports({ selectedCompany, view = 'Summary' }) {
   const [report, setReport] = useState(null);
-  const [tab, setTab] = useState(0);
   const [picked, setPicked] = useState(null); // null: the usual columns
   const [mode, setMode] = useState('month'); // 'month': one month, 'range': from one month to another
   const [period, setPeriod] = useState({ from: thisMonth(), to: thisMonth() });
@@ -160,6 +159,7 @@ export default function MonthlyReports({ selectedCompany }) {
     }
   };
 
+  const tab = TABS.find(({ label }) => label === view) || TABS[0];
   const hidden = picked || extraKeys(report?.tables[0].columns || []);
   const failed = report?.checks.filter((check) => check.value !== 0) || [];
   const month = 'rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-sm text-slate-900 dark:text-white';
@@ -241,20 +241,10 @@ export default function MonthlyReports({ selectedCompany }) {
           )}
 
           <div className="executive-card rounded-2xl p-4 sm:p-5 space-y-6">
-            <div className="flex gap-1 overflow-x-auto border-b border-slate-200 dark:border-slate-700" role="tablist" aria-label="Monthly reports">
-              {TABS.map(({ label }, i) => (
-                <button
-                  key={label} type="button" role="tab" aria-selected={tab === i} onClick={() => setTab(i)}
-                  className={`shrink-0 px-3.5 py-2.5 text-sm font-semibold border-b-2 cursor-pointer ${tab === i ? 'border-teal-700 text-teal-800 dark:text-teal-300' : 'border-transparent text-slate-600 dark:text-slate-400'}`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
             <p className="text-sm text-slate-700 dark:text-slate-300">
-              <strong>{report.companyName}</strong>, {TABS[tab].label === 'Balance Sheet' ? `as at ${formatUKDate(report.asAt)}` : report.periodLabel}
+              <strong>{report.companyName}</strong>, {tab.label === 'Balance Sheet' ? `as at ${formatUKDate(report.asAt)}` : report.periodLabel}
             </p>
-            {TABS[tab].tables.map((id) => report.tables.find((table) => table.id === id)).filter(Boolean).map((table) => (
+            {tab.tables.map((id) => report.tables.find((table) => table.id === id)).filter(Boolean).map((table) => (
               <React.Fragment key={table.id}>
                 {table.columns.some((column) => column.key) && <ColumnPicker columns={table.columns} hidden={hidden} onChange={setPicked} />}
                 <ReportTable table={table} hidden={hidden} />

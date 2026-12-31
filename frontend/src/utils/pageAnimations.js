@@ -10,7 +10,6 @@
  * - accounts: Slides in from the left edge
  * - chart-of-accounts: Isometric diagonal glide
  * - ledger: Deep financial ledger double-page turn
- * - reports: Executive statement drop from top
  * - settings: Modern 3D scale pop with rotational settle
  */
 export const PAGE_ANIMATION_CLASSES = {
@@ -24,7 +23,6 @@ export const PAGE_ANIMATION_CLASSES = {
   'accounts': 'page-anim-slide-left',
   'chart-of-accounts': 'page-anim-diagonal',
   'ledger': 'page-anim-ledger-flip',
-  'reports': 'page-anim-slide-top',
   'settings': 'page-anim-scale-pop',
   'master-dashboard': 'page-anim-zoom-3d',
   'company-selection': 'page-anim-slide-bottom',

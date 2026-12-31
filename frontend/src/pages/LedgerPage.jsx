@@ -39,6 +39,8 @@ import DeleteConfirmModal from '../components/DeleteConfirmModal.jsx';
 import TransactionAuditModal from '../components/TransactionAuditModal.jsx';
 import { LedgerMenu, LedgerPicker } from '../components/LedgerPicker.jsx';
 import { ledgerOptions, ledgerTypeOf } from '../utils/ledgerOptions.js';
+import { ReportsPage } from './ReportsPage.jsx';
+import { ProfitLossPage } from './ProfitLossPage.jsx';
 import pixxLogo from '../assets/logo.png';
 import { FileLink } from '../components/FileLink.jsx';
 
@@ -154,7 +156,23 @@ function AccountStatement({ statement, summary, entries, onOpen, actions }) {
   );
 }
 
-export function LedgerPage({ selectedCompany }) {
+/** The ledgers, and the reports that are listed with them. initialReport: the report to open first. */
+export function LedgerPage({ selectedCompany, initialReport = '' }) {
+  const [reportId, setReportId] = useState(initialReport); // '' while a ledger is on screen
+  const report = ledgerTypeOf(reportId);
+  const [pnl, setPnl] = useState(null);
+  const reportRef = useRef(null);
+  const reportPicked = useRef(Boolean(initialReport));
+
+  // The menu is tall, so bring a chosen report into view.
+  useEffect(() => {
+    // After the layout has put a newly opened page at its top.
+    const timer = setTimeout(() => {
+      if (reportPicked.current) reportRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      reportPicked.current = false;
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [reportId]);
   const cachedEntities = getApiCache('/ledger/entities');
   const [ledgerType, setLedgerType] = useState('HEAD');
   const [entitiesMap, setEntitiesMap] = useState(cachedEntities?.data || {
@@ -464,8 +482,9 @@ export function LedgerPage({ selectedCompany }) {
     }
   };
 
-  // Re-fetch when core filters change
+  // Re-fetch when core filters change, or on coming back from a report
   useEffect(() => {
+    if (reportId) return;
     if (
       ledgerType === 'HEAD' ||
       ledgerType === 'RENT' ||
@@ -475,7 +494,7 @@ export function LedgerPage({ selectedCompany }) {
     ) {
       fetchLedger();
     }
-  }, [ledgerType, selectedEntityId, datePreset, headViewMode]);
+  }, [ledgerType, selectedEntityId, datePreset, headViewMode, Boolean(reportId)]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
@@ -609,6 +628,11 @@ export function LedgerPage({ selectedCompany }) {
   const selectedKey = ledgerType !== 'HEAD' ? String(selectedEntityId) : headViewMode === 'SUMMARY' ? 'ALL' : openHead;
 
   const chooseLedger = (type) => {
+    if (ledgerTypeOf(type)?.page) {
+      reportPicked.current = true;
+      return setReportId(type);
+    }
+    setReportId('');
     setLedgerType(type);
     if (type === 'HEAD') {
       setHeadViewMode('SUMMARY');
@@ -640,8 +664,31 @@ export function LedgerPage({ selectedCompany }) {
     />
   );
 
+  const menu = (
+    <LedgerMenu
+      value={reportId || ledgerType}
+      onChange={chooseLedger}
+      notes={pnl ? { PNL_PROPERTIES: pnl.propertyProfitability?.length || 0, PNL_EXCLUSIONS: formatGBP(pnl.summary?.totalExcluded) } : {}}
+    />
+  );
+
+  if (report) {
+    return (
+      <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+        {menu}
+        <div ref={reportRef} className="min-h-screen scroll-mt-4">
+          {report.page === 'reports'
+            ? <ReportsPage selectedCompany={selectedCompany} view={report.view} />
+            : <ProfitLossPage selectedCompany={selectedCompany} viewTab={report.view} onReport={setPnl} />}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+      {menu}
+
       {/* Top Header & Professional Reporting Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl dashboard-header-banner">
         <div>
@@ -735,8 +782,6 @@ export function LedgerPage({ selectedCompany }) {
           <div className="text-xs">{emailButton(false)}</div>
         </div>
       </div>
-
-      <LedgerMenu value={ledgerType} onChange={chooseLedger} />
 
       {/* Filter & Selector Bar */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-4">

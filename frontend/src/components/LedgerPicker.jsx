@@ -9,18 +9,18 @@ const Dot = ({ on }) => (
   />
 );
 
-/** Every ledger, listed under its subject. */
-export function LedgerMenu({ value, onChange }) {
+/** Every ledger and report, listed under its subject. notes: a figure to show after an item, by its id. */
+export function LedgerMenu({ value, onChange, notes = {} }) {
   return (
     <nav aria-label="Choose a ledger" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-8 gap-y-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
       {LEDGER_GROUPS.map((group) => (
-        <div key={group.title}>
+        <div key={group.title} className={group.wide ? 'sm:col-span-2' : ''}>
           <h2 className="pb-2.5 mb-1.5 border-b border-dashed border-slate-300 dark:border-slate-700 text-lg font-semibold text-slate-900 dark:text-white">{group.title}</h2>
-          <ul>
+          <ul className={group.wide ? 'sm:columns-2 sm:gap-x-8' : ''}>
             {group.items.map((item) => {
               const on = item.id === value;
               return (
-                <li key={item.id}>
+                <li key={item.id} className="break-inside-avoid">
                   <button
                     type="button"
                     aria-current={on ? 'true' : undefined}
@@ -30,7 +30,7 @@ export function LedgerMenu({ value, onChange }) {
                       : 'text-sky-700 hover:bg-slate-100 dark:text-sky-300 dark:hover:bg-slate-800'}`}
                   >
                     <Dot on={on} />
-                    <span>{item.label}</span>
+                    <span>{item.label}{notes[item.id] ? ` (${notes[item.id]})` : ''}</span>
                   </button>
                 </li>
               );
