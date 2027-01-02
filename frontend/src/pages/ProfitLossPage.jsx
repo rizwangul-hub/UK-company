@@ -845,7 +845,7 @@ export function ProfitLossPage({ selectedCompany, viewTab = 'STATEMENT', onRepor
                 <tfoot className={`text-white font-black border-t-4 ${
                   summary.isProfit ? 'bg-emerald-900 border-emerald-500' : 'bg-rose-900 border-rose-500'
                 }`}>
-                  <tr>
+                  <tr className="no-hover">
                     <td className="p-4 !text-white">
                       <div className="flex items-center gap-2">
                         {summary.isProfit ? <TrendingUp size={20} className="shrink-0 !text-white" /> : <TrendingDown size={20} className="shrink-0 !text-white" />}
