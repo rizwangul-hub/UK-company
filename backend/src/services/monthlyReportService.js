@@ -7,6 +7,7 @@ import TenancyAgreement from '../models/TenancyAgreement.js';
 import Transaction from '../models/Transaction.js';
 import Unit from '../models/Unit.js';
 import { getCompanyById } from '../config/companies.js';
+import { isCard } from '../utils/accountTypes.js';
 import { accountMovement, round2 } from './ledgerService.js';
 import { rentReceiptTransactionIds } from './ledgerScopes.js';
 import { loadRentAccounts, runRentAccounts } from './rentAccountService.js';
@@ -230,10 +231,17 @@ export const composeMonthlyReport = ({
   const figure = (row) => pnl[row].cells.at(-1);
 
   // --- Balance sheet ---------------------------------------------------------------------------
-  const cashIn = (keep) => sum(accounts.map((account) =>
+  const movedIn = (list, keep) => sum(list.map((account) =>
     transactions.reduce((total, tx) => (keep(monthOf(tx.transactionDate)) ? total + accountMovement(tx, account._id) : total), 0)));
-  const openingCash = round2(sum(accounts.map((a) => a.openingBalance)) + cashIn((month) => month < firstMonth));
-  const cashMovement = cashIn((month) => month >= firstMonth && month <= lastMonth);
+  const openingOf = (list) => round2(sum(list.map((a) => a.openingBalance)) + movedIn(list, (month) => month < firstMonth));
+  const inPeriod = (month) => month >= firstMonth && month <= lastMonth;
+  const held = accounts.filter((account) => !isCard(account));
+  const openingCash = openingOf(held);
+  const cashMovement = movedIn(held, inPeriod);
+  // A credit card is money owed, so it stands with the liabilities and not in the cash.
+  const cards = accounts.filter(isCard);
+  const openingCards = -openingOf(cards) || 0;
+  const cardsMovement = -movedIn(cards, inPeriod) || 0;
   const assets = linesOf('asset').sort(largestFirst);
   const owed = linesOf('liability').sort((a, b) => (a.label === NOT_CATEGORISED) - (b.label === NOT_CATEGORISED)
     || (b.label === MORTGAGE_LOANS) - (a.label === MORTGAGE_LOANS) || largestFirst(a, b));
@@ -259,6 +267,7 @@ export const composeMonthlyReport = ({
   put(heading('LIABILITIES (what the company owes)'));
   const owedRows = (owed.length ? owed : [{ label: 'Loans', opening: 0, values: [] }]).map((line) =>
     balanceRow(line.label, line.opening, sum(line.values), line.label === NOT_CATEGORISED ? 'Choose a head for these entries.' : ''));
+  if (cards.length) owedRows.push(balanceRow('Credit cards owed', openingCards, cardsMovement, 'What was spent on the cards and not paid back yet.'));
   const totalOwed = balanceBlock(owedRows, 'TOTAL LIABILITIES');
   const netAssets = balanceTotal('NET ASSETS (assets less liabilities)', [[1, totalAssets], [-1, totalOwed]], '', 'grand');
   put(heading('CAPITAL AND RESERVES'));
@@ -270,6 +279,7 @@ export const composeMonthlyReport = ({
   for (const { label, values } of assets) movements.push(monthlyRow(label, values));
   movements.push(heading('LIABILITIES: money received less money paid back'));
   for (const { label, values } of owed) movements.push(monthlyRow(label, values));
+  if (cards.length) movements.push(monthlyRow('Credit cards owed', months.map((own) => -movedIn(cards, (month) => month === own) || 0)));
 
   // --- Rent receipts ---------------------------------------------------------------------------
   const propertyById = new Map(properties.map((p) => [idOf(p), p]));
@@ -403,7 +413,8 @@ export const composeMonthlyReport = ({
     { label: 'Balance sheet: net assets less capital and reserves', value: round2(sheet[netAssets].cells[3] - sheet[totalCapital].cells[3]), type: 'money' },
     { label: 'Rent receipts less rental income in the Profit and Loss', value: round2(sum(rentTable.map((r) => r.cells.at(-1))) - sum(rentValues)), type: 'money' },
     { label: 'Interest payments less interest in the Profit and Loss', value: round2(sum(interestList.flatMap((r) => r.values)) - sum(interestValues)), type: 'money' },
-    ...(isCurrent ? [{ label: 'Cash in this report less the account balances now', value: round2(openingCash + cashMovement - bankNow), type: 'money' }] : []),
+    ...(isCurrent ? [{ label: cards.length ? 'Cash less cards owed in this report, less the account balances now' : 'Cash in this report less the account balances now',
+      value: round2(openingCash + cashMovement - openingCards - cardsMovement - bankNow), type: 'money' }] : []),
     { label: 'Entries with no recognised head', value: needsReview, type: 'number' },
   ];
 
@@ -586,7 +597,7 @@ export const buildMonthlyReport = async (companyId, { from, to } = {}) => {
       .populate('categoryId headId subHeadId', 'name type isRentalHead')
       .sort({ transactionDate: 1 })
       .lean(),
-    Account.find({ companyId }).select('openingBalance currentBalance').lean(),
+    Account.find({ companyId }).select('openingBalance currentBalance accountType').lean(),
     Property.find({ companyId }).select('name contractualRent isActive').lean(),
     Unit.find({ companyId }).select('unitName propertyId targetRent isActive').lean(),
     TenancyAgreement.find({ companyId }).select('tenantId propertyId unitId startDate status rentAmount rentDueDay agentCommission').lean(),

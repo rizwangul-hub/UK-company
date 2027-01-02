@@ -33,7 +33,7 @@ const SCOPES = [
   { id: 'ACCOUNT_HEAD', label: 'Nominal Head', icon: Receipt, desc: 'Repairs, Agent Fees, Insurance, etc.' },
   { id: 'PROPERTY', label: 'Property Asset', icon: Building2, desc: 'Asset P&L with optional unit rollup' },
   { id: 'MORTGAGE', label: 'Mortgage Facility', icon: Percent, desc: 'Debt principal and interest ledger' },
-  { id: 'BANK', label: 'Bank Account', icon: Landmark, desc: 'NatWest, Barclays, Lloyds accounts' },
+  { id: 'BANK', label: 'Bank or Card Account', icon: Landmark, desc: 'Bank accounts and credit cards' },
   { id: 'CASH', label: 'Cash Float', icon: Coins, desc: 'Physical cash & petty cash ledgers' },
   { id: 'TRANSACTION_TYPE', label: 'Transaction Type', icon: Filter, desc: 'Expense, Income, Transfer, Mortgage' },
 ];
@@ -426,7 +426,7 @@ export default function ReportExportModal({
                     onChange={(e) => setEntityId(e.target.value)}
                     className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   >
-                    <option value="">Select Bank Account</option>
+                    <option value="">Select Bank or Card Account</option>
                     {(entitiesMap.bankAccounts || []).map((b) => (
                       <option key={String(b.id)} value={String(b.id)}>
                         {b.name} &bull; {b.subtext}

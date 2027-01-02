@@ -323,7 +323,7 @@ export function DashboardPage({
                 {formatGBP(p.totalLiquidity)}
               </div>
               <div className="text-[11px] text-slate-500 mt-1">
-                Cash across {companyName} accounts
+                {p.cardOwed ? `Credit cards owed ${formatGBP(p.cardOwed)}, not counted here` : `Cash across ${companyName} accounts`}
               </div>
             </div>
           </div>

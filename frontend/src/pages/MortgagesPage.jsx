@@ -20,6 +20,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { formatGBP, formatUKDate } from '../utils/formatters.js';
+import { balanceText } from '../utils/accountTypes.js';
 import { mortgagesAPI, propertiesAPI, accountsAPI, getApiCache } from '../services/api.js';
 import { ModalPortal } from '../components/ModalPortal.jsx';
 import EditTransactionModal from '../components/EditTransactionModal.jsx';
@@ -879,7 +880,7 @@ export function MortgagesPage({ selectedCompany }) {
                     <option value="">-- Select Bank Account --</option>
                     {accounts.map((a) => (
                       <option key={a._id} value={a._id}>
-                        {a.name} ({a.bankName}) · Bal: {formatGBP(a.currentBalance)}
+                        {a.name} ({a.bankName}) · Bal: {balanceText(a)}
                       </option>
                     ))}
                   </select>

@@ -21,6 +21,7 @@ import { buildAllTenantsLedger, buildPropertyRentLedger, buildTenantLedger, rent
 import { renderLedgerStatementPdf } from './ledgerStatementService.js';
 import { renderTenantStatementExcel, renderTenantStatementPdf } from './tenantStatementService.js';
 import { escapeRegex } from '../utils/queryHelpers.js';
+import { accountTypeName, isCard } from '../utils/accountTypes.js';
 import { getCompanyById, normalizeCompanyId } from '../config/companies.js';
 import { createOfficialLandlordWorkbook } from '../scripts/generateLandlordReportFile.js';
 import { buildLandlordStatementData } from './landlordStatementService.js';
@@ -342,8 +343,8 @@ export const buildLedgerReportData = async (filters = {}) => {
       if (!acc) query._id = null; // no such account yet: an empty report, not the whole ledger
       if (acc) {
         query.$or = [{ accountId: acc._id }, { counterAccountId: acc._id }];
-        reportTitle = `${acc.accountType === 'CASH' ? 'Cash' : 'Bank'} Statement: ${acc.name}`;
-        scopeDescription = `${acc.bankName || 'UK Bank Account'} · Sort Code: ${acc.sortCode || 'N/A'} · Account No: ${acc.accountNumber || 'N/A'}`;
+        reportTitle = `${accountTypeName(acc)} Statement: ${acc.name}`;
+        scopeDescription = isCard(acc) ? `${acc.bankName || 'Credit card'} · A minus balance is money owed` : `${acc.bankName || 'UK Bank Account'} · Sort Code: ${acc.sortCode || 'N/A'} · Account No: ${acc.accountNumber || 'N/A'}`;
         entityDetails = acc;
 
         // Calculate authoritative opening balance before periodStart

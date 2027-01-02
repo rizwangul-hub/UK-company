@@ -24,7 +24,7 @@ const accountSchema = new mongoose.Schema(
     accountType: {
       type: String,
       required: true,
-      enum: ['BANK', 'CASH'],
+      enum: ['BANK', 'CASH', 'CARD'], // CARD: a credit card, where a minus balance is money owed
       default: 'BANK',
       index: true,
     },

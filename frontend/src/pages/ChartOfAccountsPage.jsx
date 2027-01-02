@@ -36,6 +36,7 @@ import {
 } from 'lucide-react';
 import { ledgerAPI, accountsAPI, mortgagesAPI, propertiesAPI, getApiCache } from '../services/api.js';
 import { formatGBP, formatUKDate } from '../utils/formatters.js';
+import { accountTypeName, balanceText, cardOwed, isCard, moneyHeld, signedBalance } from '../utils/accountTypes.js';
 import { ModalPortal } from '../components/ModalPortal.jsx';
 import { HeadSubHeadHierarchyView } from '../components/HeadSubHeadHierarchyView.jsx';
 import { CategoryBackfillReviewView } from '../components/CategoryBackfillReviewView.jsx';
@@ -296,10 +297,10 @@ export function ChartOfAccountsPage({ selectedCompany }) {
           bankName: liquidityForm.bankName.trim(),
           sortCode: liquidityForm.sortCode.trim(),
           accountNumber: liquidityForm.accountNumber.trim(),
-          openingBalance: Number(liquidityForm.openingBalance) || 0,
+          openingBalance: signedBalance(liquidityForm.accountType, liquidityForm.openingBalance),
           notes: liquidityForm.notes.trim(),
         });
-        showSuccess(`${liquidityForm.accountType === 'BANK' ? 'Bank' : 'Cash'} account "${liquidityForm.name}" created successfully.`);
+        showSuccess(`${accountTypeName(liquidityForm)} account "${liquidityForm.name}" created successfully.`);
         setLiquidityForm({
           name: '',
           accountType: 'BANK',
@@ -387,7 +388,7 @@ export function ChartOfAccountsPage({ selectedCompany }) {
         bankName: item.bankName || '',
         sortCode: item.sortCode || '',
         accountNumber: item.accountNumber || '',
-        currentBalance: item.currentBalance !== undefined ? String(item.currentBalance) : '',
+        currentBalance: item.currentBalance !== undefined ? String(signedBalance(item.accountType, item.currentBalance)) : '',
         notes: item.notes || '',
         isActive: item.isActive !== false,
       });
@@ -419,7 +420,7 @@ export function ChartOfAccountsPage({ selectedCompany }) {
       } else if (editingItem.type === 'ACCOUNT') {
         await accountsAPI.update(editingItem.data._id, {
           ...editForm,
-          currentBalance: Number(editForm.currentBalance) || 0,
+          currentBalance: signedBalance(editForm.accountType, editForm.currentBalance),
         });
         showSuccess(`Account "${editForm.name}" updated successfully.`);
       } else if (editingItem.type === 'MORTGAGE') {
@@ -533,7 +534,7 @@ export function ChartOfAccountsPage({ selectedCompany }) {
   }, [properties, expenseForm.propertyId]);
 
   // Total summary figures
-  const totalLiquiditySum = accounts.reduce((sum, a) => sum + (a.currentBalance || 0), 0);
+  const totalLiquiditySum = moneyHeld(accounts);
   const totalMortgageDebtSum = mortgages
     .filter((m) => m.status === 'ACTIVE')
     .reduce((sum, m) => sum + (m.outstandingPrincipalBalance || 0), 0);
@@ -674,6 +675,7 @@ export function ChartOfAccountsPage({ selectedCompany }) {
           <div className="text-[11px] text-slate-400 font-medium mt-1">
             {accounts.filter((a) => a.accountType === 'BANK').length} Banks &bull;{' '}
             {accounts.filter((a) => a.accountType === 'CASH').length} Petty Cash
+            {accounts.some(isCard) && <> &bull; Cards owed {formatGBP(cardOwed(accounts))}</>}
           </div>
         </div>
 
@@ -1161,17 +1163,19 @@ export function ChartOfAccountsPage({ selectedCompany }) {
                   <div className="flex items-center gap-2.5">
                     <div
                       className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold ${
-                        acc.accountType === 'BANK'
+                        acc.accountType !== 'CASH'
                           ? 'bg-indigo-100 dark:bg-indigo-950 text-indigo-600'
                           : 'bg-amber-100 dark:bg-amber-950 text-amber-600'
                       }`}
                     >
-                      {acc.accountType === 'BANK' ? <Landmark size={18} /> : <Coins size={18} />}
+                      {isCard(acc) ? <CreditCard size={18} /> : acc.accountType === 'BANK' ? <Landmark size={18} /> : <Coins size={18} />}
                     </div>
                     <div>
                       <div className="font-extrabold text-sm text-slate-900 dark:text-white">{acc.name}</div>
                       <div className="text-[11px] text-slate-500 font-medium">
-                        {acc.accountType === 'BANK'
+                        {isCard(acc)
+                          ? `${acc.bankName || acc.name} · Credit card`
+                          : acc.accountType === 'BANK'
                           ? `${acc.bankName || 'Bank'} · Sort: ${acc.sortCode || 'N/A'}`
                           : 'Cash Float in Hand'}
                       </div>
@@ -1190,9 +1194,9 @@ export function ChartOfAccountsPage({ selectedCompany }) {
 
                 <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex items-center justify-between">
                   <div>
-                    <div className="text-[10px] font-bold uppercase text-slate-400">Current Balance</div>
-                    <div className="text-lg font-black font-display text-emerald-600 dark:text-emerald-400 tabular-nums">
-                      {formatGBP(acc.currentBalance)}
+                    <div className="text-[10px] font-bold uppercase text-slate-400">{isCard(acc) ? 'Credit Card Balance' : 'Current Balance'}</div>
+                    <div className={`text-lg font-black font-display tabular-nums ${isCard(acc) && acc.currentBalance < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                      {balanceText(acc)}
                     </div>
                   </div>
 
@@ -1581,12 +1585,13 @@ export function ChartOfAccountsPage({ selectedCompany }) {
                       >
                         <option value="BANK">Bank Account (GBP)</option>
                         <option value="CASH">Petty Cash in Hand</option>
+                        <option value="CARD">Credit Card</option>
                       </select>
                     </div>
 
                     <div>
                       <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                        Opening Balance (£)
+                        {isCard(liquidityForm) ? 'Already Owed on the Card (£)' : 'Opening Balance (£)'}
                       </label>
                       <input
                         type="number"
@@ -1613,7 +1618,7 @@ export function ChartOfAccountsPage({ selectedCompany }) {
                     />
                   </div>
 
-                  {liquidityForm.accountType === 'BANK' && (
+                  {liquidityForm.accountType !== 'CASH' && (
                     <>
                       <div>
                         <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
@@ -1989,7 +1994,7 @@ export function ChartOfAccountsPage({ selectedCompany }) {
                     />
                   </div>
 
-                  {editForm.accountType === 'BANK' && (
+                  {editForm.accountType !== 'CASH' && (
                     <>
                       <div>
                         <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
@@ -2032,7 +2037,7 @@ export function ChartOfAccountsPage({ selectedCompany }) {
 
                   <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20">
                     <label className="block font-bold text-amber-700 dark:text-amber-400 mb-1">
-                      Current Balance (£)
+                      {isCard(editForm) ? 'Owed on the Card Now (£)' : 'Current Balance (£)'}
                     </label>
                     <input
                       type="number"

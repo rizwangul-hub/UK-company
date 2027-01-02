@@ -15,6 +15,7 @@ import {
   Banknote,
 } from 'lucide-react';
 import { formatGBP, formatUKDate } from '../utils/formatters.js';
+import { accountTypeName, balanceText, isCard, signedBalance } from '../utils/accountTypes.js';
 import { accountsAPI, getApiCache } from '../services/api.js';
 import { ModalPortal } from '../components/ModalPortal.jsx';
 
@@ -101,7 +102,7 @@ export function AccountsPage({ selectedCompany }) {
     try {
       await accountsAPI.create({
         ...addForm,
-        openingBalance: Number(addForm.openingBalance) || 0,
+        openingBalance: signedBalance(addForm.accountType, addForm.openingBalance),
       });
       setShowAddModal(false);
       loadAccounts();
@@ -121,11 +122,17 @@ export function AccountsPage({ selectedCompany }) {
       bankName: acc.bankName || '',
       sortCode: acc.sortCode || '',
       accountNumber: acc.accountNumber || '',
-      currentBalance: String(acc.currentBalance ?? 0),
-      openingBalance: String(acc.openingBalance ?? 0),
+      currentBalance: String(signedBalance(acc.accountType, acc.currentBalance)),
+      openingBalance: String(signedBalance(acc.accountType, acc.openingBalance)),
       notes: acc.notes || '',
       isActive: acc.isActive !== false,
     });
+  };
+
+  // A card's figures are typed as money owed, so they change sign with the type and the saved balance stays the same.
+  const handleEditType = (accountType) => {
+    const turned = (value) => String(signedBalance(accountType, signedBalance(editForm.accountType, value)));
+    setEditForm({ ...editForm, accountType, currentBalance: turned(editForm.currentBalance), openingBalance: turned(editForm.openingBalance) });
   };
 
   const handleEditSubmit = async (e) => {
@@ -137,8 +144,8 @@ export function AccountsPage({ selectedCompany }) {
     try {
       await accountsAPI.update(editingAccount._id, {
         ...editForm,
-        currentBalance: Number(editForm.currentBalance) || 0,
-        openingBalance: Number(editForm.openingBalance) || 0,
+        currentBalance: signedBalance(editForm.accountType, editForm.currentBalance),
+        openingBalance: signedBalance(editForm.accountType, editForm.openingBalance),
       });
       setEditingAccount(null);
       loadAccounts();
@@ -253,7 +260,7 @@ export function AccountsPage({ selectedCompany }) {
             {formatGBP(totals?.totalLiquidity)}
           </div>
           <div className="text-[11px] text-slate-400 mt-1">
-            Across {accounts.length} UK liquidity accounts
+            {totals?.cardOwed ? `Credit cards owed ${formatGBP(totals.cardOwed)}, not counted here` : 'In the bank and cash accounts'}
           </div>
         </div>
 
@@ -316,14 +323,14 @@ export function AccountsPage({ selectedCompany }) {
                     <div className="text-xs text-slate-400 mt-0.5">{acc.bankName || 'UK Bank'}</div>
                   </div>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
-                    {acc.accountType}
+                    {accountTypeName(acc)}
                   </span>
                 </div>
 
                 <div className="mt-4 p-3 rounded-xl bg-slate-950/70 border border-slate-800/80">
-                  <div className="text-[10px] text-slate-500 uppercase tracking-wider">Current Balance</div>
-                  <div className="text-lg font-bold text-emerald-400 mt-0.5">
-                    {formatGBP(acc.currentBalance)}
+                  <div className="text-[10px] text-slate-500 uppercase tracking-wider">{isCard(acc) ? 'Credit Card Balance' : 'Current Balance'}</div>
+                  <div className={`text-lg font-bold mt-0.5 ${isCard(acc) && acc.currentBalance < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
+                    {balanceText(acc)}
                   </div>
                 </div>
 
@@ -406,12 +413,12 @@ export function AccountsPage({ selectedCompany }) {
                   <label className="block text-slate-300 font-medium mb-1">Account Type</label>
                   <select
                     value={editForm.accountType}
-                    onChange={(e) => setEditForm({ ...editForm, accountType: e.target.value })}
+                    onChange={(e) => handleEditType(e.target.value)}
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-slate-100 focus:outline-none cursor-pointer"
                   >
                     <option value="BANK">Bank Account</option>
                     <option value="CASH">Cash in Hand</option>
-                    <option value="CARD">Credit / Debit Card</option>
+                    <option value="CARD">Credit Card</option>
                   </select>
                 </div>
 
@@ -430,8 +437,8 @@ export function AccountsPage({ selectedCompany }) {
               {/* DIRECT CURRENT BALANCE EDIT */}
               <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 space-y-1">
                 <div className="flex items-center justify-between">
-                  <label className="block text-emerald-400 font-bold">Current Balance (£)</label>
-                  <span className="text-[10px] text-emerald-500 font-medium">Live Liquidity</span>
+                  <label className="block text-emerald-400 font-bold">{isCard(editForm) ? 'Owed on the Card Now (£)' : 'Current Balance (£)'}</label>
+                  <span className="text-[10px] text-emerald-500 font-medium">{isCard(editForm) ? 'Money to pay back' : 'Live Liquidity'}</span>
                 </div>
                 <input
                   type="number"
@@ -442,7 +449,7 @@ export function AccountsPage({ selectedCompany }) {
                   className="w-full bg-slate-950 border border-emerald-500/30 rounded-lg px-3 py-2 text-emerald-300 font-mono font-bold text-sm focus:outline-none focus:border-emerald-500"
                 />
                 <p className="text-[10px] text-slate-400">
-                  Update this directly if your physical bank statement or cash in hand differs.
+                  {isCard(editForm) ? 'Type the amount owed, for example 500. Change it only if the card statement shows a different figure.' : 'Update this directly if your physical bank statement or cash in hand differs.'}
                 </p>
               </div>
 
@@ -471,7 +478,7 @@ export function AccountsPage({ selectedCompany }) {
               </div>
 
               <div>
-                <label className="block text-slate-300 font-medium mb-1">Opening Balance (£)</label>
+                <label className="block text-slate-300 font-medium mb-1">{isCard(editForm) ? 'Already Owed at the Start (£)' : 'Opening Balance (£)'}</label>
                 <input
                   type="number"
                   step="0.01"
@@ -532,7 +539,7 @@ export function AccountsPage({ selectedCompany }) {
         <ModalPortal isOpen={showAddModal} onClose={() => setShowAddModal(false)}>
           <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-5 sm:p-6 shadow-2xl">
             <div className="flex items-center justify-between pb-4 border-b border-slate-800">
-              <h2 className="text-base font-bold text-white">Add UK Bank Account</h2>
+              <h2 className="text-base font-bold text-white">Add Bank, Cash or Card Account</h2>
               <button
                 onClick={() => setShowAddModal(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
@@ -570,6 +577,7 @@ export function AccountsPage({ selectedCompany }) {
                   >
                     <option value="BANK">Bank Account</option>
                     <option value="CASH">Cash in Hand</option>
+                    <option value="CARD">Credit Card</option>
                   </select>
                 </div>
                 <div>
@@ -608,7 +616,7 @@ export function AccountsPage({ selectedCompany }) {
               </div>
 
               <div>
-                <label className="block text-slate-300 font-medium mb-1">Opening Balance (£)</label>
+                <label className="block text-slate-300 font-medium mb-1">{isCard(addForm) ? 'Already Owed on the Card (£)' : 'Opening Balance (£)'}</label>
                 <input
                   type="number"
                   step="0.01"
@@ -673,7 +681,7 @@ export function AccountsPage({ selectedCompany }) {
                   <option value="">-- Select Source Account --</option>
                   {accounts.map((a) => (
                     <option key={a._id} value={a._id}>
-                      {a.name} · Bal: {formatGBP(a.currentBalance)}
+                      {a.name} · Bal: {balanceText(a)}
                     </option>
                   ))}
                 </select>
@@ -690,7 +698,7 @@ export function AccountsPage({ selectedCompany }) {
                   <option value="">-- Select Destination Account --</option>
                   {accounts.map((a) => (
                     <option key={a._id} value={a._id} disabled={a._id === transferForm.fromAccountId}>
-                      {a.name} · Bal: {formatGBP(a.currentBalance)}
+                      {a.name} · Bal: {balanceText(a)}
                     </option>
                   ))}
                 </select>
@@ -761,9 +769,9 @@ export function AccountsPage({ selectedCompany }) {
           <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-2xl p-5 sm:p-6 shadow-2xl my-8">
             <div className="flex items-center justify-between pb-4 border-b border-slate-800">
               <div>
-                <h2 className="text-base font-bold text-white">Bank Account Statement</h2>
+                <h2 className="text-base font-bold text-white">{isCard(statementAccount) ? 'Credit Card Statement' : 'Bank Account Statement'}</h2>
                 <p className="text-xs text-indigo-400 mt-0.5">
-                  {statementAccount.name} · Sort: {statementAccount.sortCode} · Acc: {statementAccount.accountNumber}
+                  {statementAccount.name}{isCard(statementAccount) ? ' · A figure in brackets is money owed on the card' : ` · Sort: ${statementAccount.sortCode || 'N/A'} · Acc: ${statementAccount.accountNumber || 'N/A'}`}
                 </p>
               </div>
               <button
@@ -781,7 +789,7 @@ export function AccountsPage({ selectedCompany }) {
               </div>
               <div className="text-right">
                 <span className="text-slate-500 block text-[10px]">Closing Balance:</span>
-                <span className="font-bold text-emerald-400">{formatGBP(statementData?.closingBalance)}</span>
+                <span className={`font-bold ${statementData?.closingBalance < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>{formatGBP(statementData?.closingBalance)}</span>
               </div>
             </div>
 

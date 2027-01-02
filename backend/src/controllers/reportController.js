@@ -12,6 +12,7 @@ import { buildExpenseLedgers, expenseLedgersExcel, expenseLedgersPdf } from '../
 import { buildAllLedgers } from '../services/allLedgerService.js';
 import { allLedgersExcel, allLedgersPdf } from '../services/allLedgerExport.js';
 import { emailReportFile } from '../services/reportEmailService.js';
+import { cardOwed, moneyHeld } from '../utils/accountTypes.js';
 import { portfolioValue, propertyValue } from '../utils/valuation.js';
 import { accountLabel, gvSign } from '../services/gvService.js';
 import { calculateProfitAndLoss, classifyTransaction } from '../services/profitLossService.js';
@@ -79,7 +80,7 @@ export const getDashboardStats = async (req, res) => {
         .select('outstandingPrincipalBalance')
         .lean(),
       Account.find({ companyId: req.companyId, isActive: true })
-        .select('currentBalance')
+        .select('currentBalance accountType')
         .lean(),
       // Rent, costs and interest come from the monthly report, so both pages always agree.
       buildMonthlyReport(req.companyId, { from: selectedMonth, to: selectedMonth }),
@@ -120,7 +121,6 @@ export const getDashboardStats = async (req, res) => {
       0
     );
     const value = portfolioValue(properties, totalMortgageDebt);
-    const totalLiquidity = accounts.reduce((sum, a) => sum + (a.currentBalance || 0), 0);
 
     // 2. Rent of the month. It is only expected where a lease is running.
     const contractualMonthlyRent = properties.reduce((sum, p) => sum + (p.contractualRent || 0), 0);
@@ -183,7 +183,8 @@ export const getDashboardStats = async (req, res) => {
         totalMortgageDebt: round2(totalMortgageDebt),
         netEquity: value.equity,
         averageLtv: value.ltv,
-        totalLiquidity: round2(totalLiquidity),
+        totalLiquidity: moneyHeld(accounts),
+        cardOwed: cardOwed(accounts),
       },
       monthly: {
         expectedRent: round2(expectedRent),

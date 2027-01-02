@@ -19,6 +19,7 @@ import {
 import { ModalPortal } from './ModalPortal.jsx';
 import { ledgerAPI, accountsAPI, propertiesAPI } from '../services/api.js';
 import { formatGBP, isGvNumber } from '../utils/formatters.js';
+import { balanceText } from '../utils/accountTypes.js';
 
 export function EditTransactionModal({
   isOpen,
@@ -411,7 +412,7 @@ export function EditTransactionModal({
                 <option value="">-- Select Bank Account --</option>
                 {accounts.map((acc) => (
                   <option key={acc._id} value={acc._id}>
-                    {acc.name} ({acc.bankName}) · Bal: {formatGBP(acc.currentBalance)}
+                    {acc.name} ({acc.bankName}) · Bal: {balanceText(acc)}
                   </option>
                 ))}
               </select>
@@ -434,7 +435,7 @@ export function EditTransactionModal({
                     .filter((acc) => acc._id !== accountId)
                     .map((acc) => (
                       <option key={acc._id} value={acc._id}>
-                        {acc.name} ({acc.bankName}) · Bal: {formatGBP(acc.currentBalance)}
+                        {acc.name} ({acc.bankName}) · Bal: {balanceText(acc)}
                       </option>
                     ))}
                 </select>

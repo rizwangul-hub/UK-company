@@ -1,6 +1,7 @@
 import Account from '../models/Account.js';
 import Transaction from '../models/Transaction.js';
 import { accountMovement, postLedgerTransaction, round2 } from '../services/ledgerService.js';
+import { cardOwed, moneyHeld } from '../utils/accountTypes.js';
 import { endOfDayUtc } from '../utils/queryHelpers.js';
 import { apiSuccess, apiError } from '../utils/apiResponse.js';
 
@@ -10,16 +11,16 @@ export const getAccounts = async (req, res) => {
       .sort({ accountType: 1, name: 1 })
       .lean();
 
-    const totalLiquidity = accounts.reduce((sum, a) => sum + (a.currentBalance || 0), 0);
     const bankBalance = accounts.filter((a) => a.accountType === 'BANK').reduce((sum, a) => sum + (a.currentBalance || 0), 0);
     const cashBalance = accounts.filter((a) => a.accountType === 'CASH').reduce((sum, a) => sum + (a.currentBalance || 0), 0);
 
     return apiSuccess(res, {
       accounts,
       totals: {
-        totalLiquidity: round2(totalLiquidity),
+        totalLiquidity: moneyHeld(accounts),
         bankBalance: round2(bankBalance),
         cashBalance: round2(cashBalance),
+        cardOwed: cardOwed(accounts),
       },
     });
   } catch (error) {

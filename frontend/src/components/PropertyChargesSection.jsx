@@ -29,6 +29,7 @@ import {
   FileSpreadsheet,
 } from 'lucide-react';
 import { formatGBP, formatUKDate } from '../utils/formatters.js';
+import { accountTypeName, balanceText } from '../utils/accountTypes.js';
 import { propertyChargesAPI, accountsAPI } from '../services/api.js';
 import { ModalPortal } from './ModalPortal.jsx';
 import { FileLink } from './FileLink.jsx';
@@ -1079,7 +1080,7 @@ export function PropertyChargesSection({ propertyId, propertyName, companyId, on
                     <option value="">Select bank or cash account...</option>
                     {accounts.map((acc) => (
                       <option key={acc._id} value={acc._id}>
-                        {acc.accountName || acc.name} ({acc.accountType}) — Bal: {formatGBP(acc.currentBalance || 0)}
+                        {acc.accountName || acc.name} ({accountTypeName(acc)}) — Bal: {balanceText(acc)}
                       </option>
                     ))}
                   </select>

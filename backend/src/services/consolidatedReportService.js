@@ -10,6 +10,7 @@ import Account from '../models/Account.js';
 import RentSchedule from '../models/RentSchedule.js';
 import { COMPANIES, getCompanyById, normalizeCompanyId } from '../config/companies.js';
 import { round2 } from './ledgerService.js';
+import { moneyHeld } from '../utils/accountTypes.js';
 import { portfolioValue, propertyValue } from '../utils/valuation.js';
 import { buildLandlordStatementData } from './landlordStatementService.js';
 
@@ -83,7 +84,7 @@ export async function getConsolidatedGroupOverviewData({ companyIds = null } = {
   let totalMonthlyRent = 0;
   let totalMortgageDebt = 0;
   let totalMonthlyDebtService = 0;
-  let totalLiquidity = allAccounts.reduce((sum, a) => sum + (a.currentBalance || 0), 0);
+  const totalLiquidity = moneyHeld(allAccounts);
 
   const companySummaries = visibleCompanies.map((comp) => {
     const compProps = allProperties.filter((p) => p.companyId === comp.id);
@@ -95,7 +96,7 @@ export async function getConsolidatedGroupOverviewData({ companyIds = null } = {
     const mortgageDebt = compMorts.reduce((sum, m) => sum + (m.outstandingPrincipalBalance || 0), 0);
     const monthlyPayments = compMorts.reduce((sum, m) => sum + (m.expectedRepaymentAmount || 0), 0);
     const value = portfolioValue(compProps, mortgageDebt);
-    const liquidity = compAccounts.reduce((sum, a) => sum + (a.currentBalance || 0), 0);
+    const liquidity = moneyHeld(compAccounts);
 
     totalProperties += propCount;
     totalMonthlyRent += monthlyRent;

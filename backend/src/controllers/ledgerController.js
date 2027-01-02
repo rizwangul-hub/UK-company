@@ -33,6 +33,7 @@ import {
   applyBackfill,
 } from '../services/categoryBackfillService.js';
 import { escapeRegex, endOfDayUtc } from '../utils/queryHelpers.js';
+import { cardOwed, isCard } from '../utils/accountTypes.js';
 import { rentTransactionCondition, ledgerSides, unitTransactionCondition } from '../services/ledgerScopes.js';
 import { buildAllTenantsLedger, buildPropertyRentLedger, buildTenantLedger } from '../services/rentAccountService.js';
 import { accountLabel, createGv, entriesOfType, gvEntries, gvSign } from '../services/gvService.js';
@@ -179,13 +180,14 @@ export const getLedgerEntities = async (req, res) => {
       Unit.find({ companyId: req.companyId, isActive: true }).sort({ unitName: 1 }).lean(),
     ]);
 
+    // Credit cards are chosen from the same list as the banks.
     const bankAccounts = accounts
-      .filter((a) => a.accountType === 'BANK')
+      .filter((a) => a.accountType !== 'CASH')
       .map((a) => ({
         id: a._id,
         name: a.name,
         type: 'BANK',
-        subtext: `${a.bankName || 'UK Bank'} · Sort: ${a.sortCode || 'N/A'} · Bal: £${(a.currentBalance || 0).toFixed(2)}`,
+        subtext: isCard(a) ? `Credit card · Owed: £${cardOwed([a]).toFixed(2)}` : `${a.bankName || 'UK Bank'} · Sort: ${a.sortCode || 'N/A'} · Bal: £${(a.currentBalance || 0).toFixed(2)}`,
       }));
 
     const cashAccounts = accounts
@@ -380,7 +382,7 @@ export const queryEntityLedger = async (req, res) => {
         const effectiveId = account._id;
         const effectiveIdStr = effectiveId.toString();
         ledgerTitle = `${account.name} Ledger`;
-        entitySubtext = `${account.bankName || 'Cash Account'} · Sort Code: ${account.sortCode || 'N/A'} · Acc: ${account.accountNumber || 'N/A'}`;
+        entitySubtext = isCard(account) ? `${account.bankName || 'Credit card'} · A minus balance is money owed` : `${account.bankName || 'Cash Account'} · Sort Code: ${account.sortCode || 'N/A'} · Acc: ${account.accountNumber || 'N/A'}`;
 
         let calcOpening = account.openingBalance || 0;
         if (periodStart) {

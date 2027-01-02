@@ -6,6 +6,7 @@ import Transaction from '../models/Transaction.js';
 import Unit from '../models/Unit.js';
 import { getCompanyById } from '../config/companies.js';
 import { readPeriod } from './expenseLedgerService.js';
+import { accountTypeName, isCard } from '../utils/accountTypes.js';
 import { accountMovement, round2 } from './ledgerService.js';
 import { calculateProfitAndLoss } from './profitLossService.js';
 import { buildEveryTenantLedger } from './rentAccountService.js';
@@ -75,7 +76,7 @@ export const composeAllLedgers = ({ companyId, from, to, pnl, entries, links, ac
     return {
       id: `account:${idOf(acc)}`,
       name: acc.name,
-      note: [acc.accountType === 'CASH' ? 'Cash' : 'Bank', text(acc.bankName)].filter(Boolean).join(' | '),
+      note: [isCard(acc) ? 'Credit card: a minus balance is money owed' : accountTypeName(acc), text(acc.bankName)].filter(Boolean).join(' | '),
       start: (acc.openingBalance || 0) + sum(earlier.map((tx) => accountMovement(tx, acc._id))),
       showStart: true,
       figure: 'Closing balance',
@@ -162,7 +163,8 @@ export const composeAllLedgers = ({ companyId, from, to, pnl, entries, links, ac
   ];
 
   const groups = [
-    group('accounts', 'Bank and Cash', 'Money in and out of each account, with its real balance.', accountColumns, accountLedgers, 'Money in all accounts'),
+    group('accounts', 'Bank and Cash', 'Money in and out of each account, with its real balance.', accountColumns, accountLedgers,
+      accounts.some(isCard) ? 'Bank and cash less credit cards owed' : 'Money in all accounts'),
     group('income', 'Income', 'The same amounts as in the profit and loss.', pnlColumns, pnlLedgers('income'), 'Total income'),
     group('expenses', 'Expenses', 'Running costs, interest and Corporation Tax, with the same amounts as in the profit and loss.', pnlColumns,
       [...pnlLedgers('operatingExpenses', 'Running cost'), ...pnlLedgers('financeCosts', 'Mortgage and loan interest', 'Interest: '), ...pnlLedgers('corporationTax', 'Corporation Tax')], 'Total expenses'),

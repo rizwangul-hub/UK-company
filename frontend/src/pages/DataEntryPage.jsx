@@ -35,6 +35,7 @@ import {
 } from '../services/api.js';
 import { isRequestCanceled } from '../utils/requestErrors.js';
 import { formatGBP, formatUKDate } from '../utils/formatters.js';
+import { accountTypeName, balanceText } from '../utils/accountTypes.js';
 import pixxLogo from '../assets/logo.png';
 import { ModalPortal } from '../components/ModalPortal.jsx';
 import EditTransactionModal from '../components/EditTransactionModal.jsx';
@@ -989,10 +990,10 @@ export function DataEntryPage({ selectedCompany }) {
                 </div>
               </div>
               <div className="font-display text-base sm:text-lg font-extrabold text-white mt-2 tabular-nums">
-                {formatGBP(acc.currentBalance)}
+                {balanceText(acc)}
               </div>
               <div className="text-[10px] text-slate-400 mt-1 capitalize">
-                {acc.accountType} &bull; {acc.bankName || 'UK Cash'}
+                {accountTypeName(acc)} &bull; {acc.bankName || 'UK Cash'}
               </div>
             </div>
           ))
@@ -1345,7 +1346,7 @@ export function DataEntryPage({ selectedCompany }) {
                   <option value="">-- Select Receiving Bank --</option>
                   {accounts.map((a) => (
                     <option key={a._id} value={a._id}>
-                      {a.name} ({a.bankName || a.accountType}) &bull; {formatGBP(a.currentBalance)}
+                      {a.name} ({a.bankName || accountTypeName(a)}) &bull; {balanceText(a)}
                     </option>
                   ))}
                 </select>
@@ -1466,7 +1467,7 @@ export function DataEntryPage({ selectedCompany }) {
                   <option value="">-- Select Paying Account --</option>
                   {accounts.map((a) => (
                     <option key={a._id} value={a._id}>
-                      {a.name} ({formatGBP(a.currentBalance)})
+                      {a.name} ({balanceText(a)})
                     </option>
                   ))}
                 </select>
@@ -1735,7 +1736,7 @@ export function DataEntryPage({ selectedCompany }) {
                   <option value="">-- Choose Paying Account --</option>
                   {accounts.map((a) => (
                     <option key={a._id} value={a._id}>
-                      {a.name} ({formatGBP(a.currentBalance)})
+                      {a.name} ({balanceText(a)})
                     </option>
                   ))}
                 </select>
@@ -1754,7 +1755,7 @@ export function DataEntryPage({ selectedCompany }) {
                   <option value="">-- Choose Receiving Account --</option>
                   {accounts.map((a) => (
                     <option key={a._id} value={a._id}>
-                      {a.name} ({formatGBP(a.currentBalance)})
+                      {a.name} ({balanceText(a)})
                     </option>
                   ))}
                 </select>
@@ -1900,7 +1901,7 @@ export function DataEntryPage({ selectedCompany }) {
                   <option value="">-- Choose Bank Account --</option>
                   {accounts.map((a) => (
                     <option key={a._id} value={a._id}>
-                      {a.name} ({formatGBP(a.currentBalance)})
+                      {a.name} ({balanceText(a)})
                     </option>
                   ))}
                 </select>
@@ -2132,7 +2133,7 @@ export function DataEntryPage({ selectedCompany }) {
                   <option value="">-- Choose Paying Bank --</option>
                   {accounts.map((a) => (
                     <option key={a._id} value={a._id}>
-                      {a.name} ({formatGBP(a.currentBalance)})
+                      {a.name} ({balanceText(a)})
                     </option>
                   ))}
                 </select>

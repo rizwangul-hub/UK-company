@@ -18,7 +18,7 @@ export const LEDGER_GROUPS = [
   {
     title: 'Bank & Cash',
     items: [
-      { id: 'BANK', label: 'Bank Accounts', pick: 'bank account' },
+      { id: 'BANK', label: 'Bank & Card Accounts', pick: 'bank or card account' },
       { id: 'CASH', label: 'Cash in Hand', pick: 'cash account' },
     ],
   },

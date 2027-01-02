@@ -18,6 +18,7 @@ import TenantDocument from '../../models/TenantDocument.js';
 import EmailNotificationConfig from '../../models/EmailNotificationConfig.js';
 import AIAuditLog from '../../models/AIAuditLog.js';
 import { getCompanyById } from '../../config/companies.js';
+import { cardOwed, moneyHeld } from '../../utils/accountTypes.js';
 import { propertyValue } from '../../utils/valuation.js';
 import {
   getAuthorizedCompanies,
@@ -186,7 +187,7 @@ export const toolDeclarations = [
   },
   {
     name: 'get_bank_accounts',
-    description: 'Get bank and cash accounts with current balances.',
+    description: 'Get bank, cash and credit card (accountType CARD) accounts with current balances. A minus balance on a card is money owed.',
     parameters: {
       type: Type.OBJECT,
       properties: { companyId: { type: Type.STRING } },
@@ -540,7 +541,7 @@ export const createToolExecutor = ({ user, activeCompanyId, conversationId }) =>
               .then(withRentReceived),
           ]);
 
-          const bankPence = accounts.reduce((s, a) => s + toPence(a.currentBalance), 0);
+          const bankPence = toPence(moneyHeld(accounts));
           const incPence = txs
             .filter((t) => t.transactionType === 'INCOME')
             .reduce((s, t) => s + toPence(t.amount), 0);
@@ -555,6 +556,7 @@ export const createToolExecutor = ({ user, activeCompanyId, conversationId }) =>
             propertiesCount: propCount,
             tenantsCount: tenantCount,
             totalBankBalanceGBP: fromPence(bankPence),
+            creditCardOwedGBP: cardOwed(accounts),
             actualIncomeGBP: fromPence(incPence),
             actualExpensesGBP: fromPence(expPence),
             netOperatingGBP: fromPence(incPence - expPence),
@@ -751,12 +753,12 @@ export const createToolExecutor = ({ user, activeCompanyId, conversationId }) =>
       case 'get_bank_accounts': {
         const scope = resolveScope(args.companyId);
         const accounts = await Account.find({ companyId: { $in: scope.companyIds }, isActive: true }).lean();
-        const totalPence = accounts.reduce((s, a) => s + toPence(a.currentBalance), 0);
+        const totalPence = toPence(moneyHeld(accounts));
         return metaEnvelope(
           scope.mode === 'ALL' ? 'ALL AUTHORIZED' : scope.companies[0]?.name,
           'Current Balances',
           accounts.length,
-          { totalBalanceGBP: fromPence(totalPence), accounts }
+          { totalBalanceGBP: fromPence(totalPence), creditCardOwedGBP: cardOwed(accounts), accounts }
         );
       }
 
@@ -872,14 +874,15 @@ export const createToolExecutor = ({ user, activeCompanyId, conversationId }) =>
             .select('currentValuation purchasePrice contractualRent rentFrequency')
             .lean(),
           Account.find({ companyId: { $in: scope.companyIds }, isActive: true })
-            .select('currentBalance')
+            .select('currentBalance accountType')
             .lean(),
           Mortgage.find({ companyId: { $in: scope.companyIds }, status: 'ACTIVE' })
             .select('outstandingPrincipalBalance')
             .lean(),
         ]);
         const propPence = props.reduce((s, p) => s + toPence(propertyValue(p) || 0), 0);
-        const cashPence = accounts.reduce((s, a) => s + toPence(a.currentBalance), 0);
+        const cashPence = toPence(moneyHeld(accounts));
+        const cardPence = toPence(cardOwed(accounts));
         const debtPence = mortgages.reduce((s, m) => s + toPence(m.outstandingPrincipalBalance), 0);
         return metaEnvelope(
           scope.mode === 'ALL' ? 'ALL AUTHORIZED' : scope.companies[0]?.name,
@@ -891,7 +894,8 @@ export const createToolExecutor = ({ user, activeCompanyId, conversationId }) =>
             cashAndBankGBP: fromPence(cashPence),
             totalAssetsGBP: fromPence(propPence + cashPence),
             mortgageLiabilitiesGBP: fromPence(debtPence),
-            netEquityGBP: fromPence(propPence + cashPence - debtPence),
+            creditCardOwedGBP: fromPence(cardPence),
+            netEquityGBP: fromPence(propPence + cashPence - debtPence - cardPence),
           }
         );
       }
