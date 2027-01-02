@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { AlertCircle, ChevronDown, Loader2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { AlertCircle, ChevronDown, Loader2, Search, X } from 'lucide-react';
 import EntryActions from './EntryActions.jsx';
 import ReportPeriodBar, { lastTwelveMonths } from './ReportPeriodBar.jsx';
 import { reportsAPI } from '../services/api.js';
@@ -57,8 +57,38 @@ export default function AllLedgers({ selectedCompany }) {
   const [report, setReport] = useState(null);
   const [period, setPeriod] = useState(lastTwelveMonths);
   const [opened, setOpened] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const matchedLedgers = useMemo(() => {
+    if (!report || !normalizedSearch) return [];
+    const hits = [];
+    for (const group of report.groups) {
+      for (const ledger of group.ledgers) {
+        const nameMatch =
+          ledger.name.toLowerCase().includes(normalizedSearch) ||
+          group.name.toLowerCase().includes(normalizedSearch) ||
+          (ledger.note || '').toLowerCase().includes(normalizedSearch);
+        const rowMatch = ledger.rows.some((row) =>
+          row.cells.some((c) => c !== null && c !== undefined && String(c).toLowerCase().includes(normalizedSearch))
+        );
+        if (nameMatch || rowMatch) {
+          hits.push({ groupName: group.name, ledger });
+        }
+      }
+    }
+    return hits;
+  }, [report, normalizedSearch]);
+
+  const openAndScrollTo = (id) => {
+    setOpened(id);
+    setTimeout(() => {
+      const el = document.getElementById(`ledger-item-${id}`);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
 
   const load = async (chosen, forceRefresh = false) => {
     setPeriod(chosen);
@@ -83,7 +113,7 @@ export default function AllLedgers({ selectedCompany }) {
   const fold = (id, name, right, content) => {
     const isOpen = opened === id;
     return (
-      <li key={id}>
+      <li key={id} id={`ledger-item-${id}`}>
         <button type="button" aria-expanded={isOpen} onClick={() => setOpened(isOpen ? '' : id)} className={heading}>
           <ChevronDown size={16} className={`shrink-0 text-slate-500 ${isOpen ? '' : '-rotate-90'}`} />
           <span className="flex-1 font-semibold">{name}</span>
@@ -120,12 +150,60 @@ export default function AllLedgers({ selectedCompany }) {
 
       {report && (
         <div className={`executive-card rounded-2xl p-4 sm:p-5 space-y-6 ${loading ? 'opacity-60' : ''}`}>
-          <div>
-            <h2 className="text-lg font-bold text-slate-900 dark:text-white">All Ledger</h2>
-            <p className="text-sm text-slate-700 dark:text-slate-300">
-              <strong>{report.companyName}</strong>, {formatUKDate(report.from)} to {formatUKDate(report.to)}: {report.count} ledgers, {report.entryCount} entries. The PDF, the Excel file and the email contain all of them.
-            </p>
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white">All Ledger</h2>
+              <p className="text-sm text-slate-700 dark:text-slate-300">
+                <strong>{report.companyName}</strong>, {formatUKDate(report.from)} to {formatUKDate(report.to)}: {report.count} ledgers, {report.entryCount} entries. The PDF, the Excel file and the email contain all of them.
+              </p>
+            </div>
+            <div className="relative w-full md:w-80 shrink-0">
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search any ledger, head, voucher, property..."
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 pl-9 pr-8 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-600"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
+                  aria-label="Clear ledger search"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
           </div>
+
+          {normalizedSearch && (
+            <div className="rounded-xl border border-teal-200 dark:border-teal-800 bg-teal-50/60 dark:bg-teal-950/30 p-3 space-y-2">
+              <div className="text-xs font-bold text-teal-900 dark:text-teal-200">
+                {matchedLedgers.length} matching {matchedLedgers.length === 1 ? 'ledger' : 'ledgers'} — click to open:
+              </div>
+              {matchedLedgers.length === 0 ? (
+                <p className="text-xs text-slate-600 dark:text-slate-400">No ledger or entry matched &ldquo;{searchQuery.trim()}&rdquo;.</p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {matchedLedgers.slice(0, 24).map(({ groupName, ledger }) => (
+                    <button
+                      key={ledger.id}
+                      type="button"
+                      onClick={() => openAndScrollTo(ledger.id)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-teal-300 dark:border-teal-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-teal-100 dark:hover:bg-teal-900/50 transition cursor-pointer"
+                    >
+                      <span className="text-[10px] uppercase tracking-wide text-teal-700 dark:text-teal-300">{groupName}:</span>
+                      <span>{ledger.name}</span>
+                      <span className="tabular-nums text-slate-500 dark:text-slate-400">({formatGBP(ledger.end)})</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           <section className="space-y-2">
             <h3 className="text-base font-bold text-slate-900 dark:text-white">Profit and Loss</h3>
             <ul className={list}>
@@ -140,22 +218,28 @@ export default function AllLedgers({ selectedCompany }) {
               ))}
             </ul>
           </section>
-          {report.groups.filter((group) => group.ledgers.length).map((group) => (
-            <section key={group.key} className="space-y-2">
-              <h3 className="flex justify-between gap-4 text-base font-bold text-slate-900 dark:text-white">
-                <span>{group.name}</span>{group.ledgers.length > 1 && <span className="tabular-nums">{formatGBP(group.total.amount)}</span>}
-              </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400">{group.note}</p>
-              <ul className={list}>
-                {group.ledgers.map((ledger) => fold(ledger.id, ledger.name, (
-                  <>
-                    <span className="text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">{ledger.count} {ledger.count === 1 ? 'entry' : 'entries'}</span>
-                    <span className="min-w-32">{figure(ledger.figure, ledger.end)}</span>
-                  </>
-                ), () => <LedgerTable columns={group.columns} ledger={ledger} from={report.from} onChanged={() => load({ from: report.from, to: report.to }, true)} />))}
-              </ul>
-            </section>
-          ))}
+          {report.groups.filter((group) => group.ledgers.length).map((group) => {
+            const visibleLedgers = normalizedSearch
+              ? group.ledgers.filter((l) => matchedLedgers.some((m) => m.ledger.id === l.id))
+              : group.ledgers;
+            if (!visibleLedgers.length) return null;
+            return (
+              <section key={group.key} className="space-y-2">
+                <h3 className="flex justify-between gap-4 text-base font-bold text-slate-900 dark:text-white">
+                  <span>{group.name}</span>{group.ledgers.length > 1 && <span className="tabular-nums">{formatGBP(group.total.amount)}</span>}
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-400">{group.note}</p>
+                <ul className={list}>
+                  {visibleLedgers.map((ledger) => fold(ledger.id, ledger.name, (
+                    <>
+                      <span className="text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">{ledger.count} {ledger.count === 1 ? 'entry' : 'entries'}</span>
+                      <span className="min-w-32">{figure(ledger.figure, ledger.end)}</span>
+                    </>
+                  ), () => <LedgerTable columns={group.columns} ledger={ledger} from={report.from} onChanged={() => load({ from: report.from, to: report.to }, true)} />))}
+                </ul>
+              </section>
+            );
+          })}
         </div>
       )}
     </div>

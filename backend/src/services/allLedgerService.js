@@ -72,7 +72,7 @@ export const composeAllLedgers = ({ companyId, from, to, pnl, entries, links, ac
   };
 
   // 1. Bank and cash
-  const accountColumns = [date, voucher, details, property, head, money('Money in', 'plus'), money('Money out', 'minus'), money('Balance', 'balance', 78)];
+  const accountColumns = [date, voucher, details, property, head, money('Debit', 'plus'), money('Credit', 'minus'), money('Balance', 'balance', 78)];
   const accountLedgers = accounts.map((acc) => {
     const own = entries.map((entry) => [entry, accountMovement(linkOf(entry), acc._id)]).filter(([, moved]) => moved);
     return {
@@ -88,18 +88,27 @@ export const composeAllLedgers = ({ companyId, from, to, pnl, entries, links, ac
   }).filter((acc) => acc.isActive || acc.rows.length || round2(acc.start)).sort(byName);
 
   // 2. Income and expenses: the same entries and amounts as the profit and loss
-  const pnlColumns = [date, voucher, details, property, account, money('Amount', 'plus'), money('Running total', 'balance', 78)];
-  const pnlRow = (tx) => ({ entryId: idOf(tx), cells: [tx.date, text(tx.voucherNo), text(friendlyText(tx.narration)) || text(tx.reference), text(tx.propertyName), text(tx.accountName), tx.pnlAmount] });
-  const pnlLedgers = (key, note = '', prefix = '') => (pnl.breakdown[key] || []).map((item) => ({ id: `${key}:${item.category}`, name: prefix + item.category, note, rows: item.transactions.map(pnlRow) })).sort(byName);
+  const incomeColumns = [date, voucher, details, property, account, money('Debit', 'minus'), money('Credit', 'plus'), money('Balance', 'balance', 78)];
+  const expenseColumns = [date, voucher, details, property, account, money('Debit', 'plus'), money('Credit', 'minus'), money('Balance', 'balance', 78)];
+  const pnlRow = (isIncome) => (tx) => ({
+    entryId: idOf(tx),
+    cells: [
+      tx.date, text(tx.voucherNo), text(friendlyText(tx.narration)) || text(tx.reference), text(tx.propertyName), text(tx.accountName),
+      isIncome ? 0 : tx.pnlAmount, isIncome ? tx.pnlAmount : 0,
+    ],
+  });
+  const pnlLedgers = (key, note = '', prefix = '') => (pnl.breakdown[key] || []).map((item) => ({
+    id: `${key}:${item.category}`, name: prefix + item.category, note, rows: item.transactions.map(pnlRow(key === 'income')),
+  })).sort(byName);
 
   // 3. Money that is not income or a cost
-  const otherColumns = [date, voucher, details, property, account, money('Money in', 'plus'), money('Money out', 'minus'), money('Received less paid', 'balance', 78)];
+  const otherColumns = [date, voucher, details, property, account, money('Debit', 'minus'), money('Credit', 'plus'), money('Balance', 'balance', 78)];
   // The loan heads are also of the type TRANSFER, but only an entry with a second account of our own is a transfer.
   const isOwnTransfer = (tx) => tx.classification === 'EXCLUDED_TRANSFER' && Boolean(linkOf(tx).counterAccountId);
   const otherRow = (tx) => {
     const isTransfer = isOwnTransfer(tx);
     return { entryId: idOf(tx), cells: [tx.date, text(tx.voucherNo), text(friendlyText(tx.narration)) || text(tx.reference), text(tx.propertyName), text(tx.accountName),
-      isTransfer || tx.direction === 'IN' ? tx.amount : 0, isTransfer || tx.direction !== 'IN' ? tx.amount : 0] };
+      isTransfer || tx.direction !== 'IN' ? tx.amount : 0, isTransfer || tx.direction === 'IN' ? tx.amount : 0] };
   };
   const headName = (tx) => {
     if (tx.reason === 'Mortgage principal repayment') return 'Mortgage capital repaid';
@@ -125,7 +134,7 @@ export const composeAllLedgers = ({ companyId, from, to, pnl, entries, links, ac
     if ((unitsOf.get(idOf(building)) || []).length < 2) return building.name;
     return `${building.name}: ${unit ? unit.unitName : 'whole building'}`;
   };
-  const propertyColumns = [date, voucher, details, { label: 'Tenant', type: 'text', width: 110 }, head, money('Money in', 'plus'), money('Money out', 'minus'), money('Received less paid', 'balance', 78)];
+  const propertyColumns = [date, voucher, details, { label: 'Tenant', type: 'text', width: 110 }, head, money('Credit', 'plus'), money('Debit', 'minus'), money('Balance', 'balance', 78)];
   const propertyRow = (entry) => ({ entryId: idOf(entry), cells: [...base(entry), text(entry.tenantName), headOf(entry), entry.moneyIn, entry.moneyOut] });
   const propertyLedgers = groupRows(entries.filter(propertyNameOf), propertyNameOf)
     .map(([name, list]) => ({ id: `property:${name}`, name, figure: 'Received less paid', rows: list.map(propertyRow) })).sort(byName);
@@ -133,7 +142,7 @@ export const composeAllLedgers = ({ companyId, from, to, pnl, entries, links, ac
   if (general.length) propertyLedgers.push({ id: 'property:none', name: 'No property (company as a whole)', figure: 'Received less paid', rows: general.map(propertyRow) });
 
   // 5. Tenants
-  const tenantColumns = [date, voucher, { ...details, width: 260 }, property, money('Rent due', 'plus'), money('Paid or credited', 'minus', 76), money('Owed', 'balance', 78)];
+  const tenantColumns = [date, voucher, { ...details, width: 260 }, property, money('Debit', 'plus'), money('Credit', 'minus', 76), money('Balance', 'balance', 78)];
   const rentRow = (row) => ({ entryId: idOf(row.transactionId), cells: [row.date, text(row.voucherNo), text(row.description || row.detail), text(row.unitName) || text(row.propertyName), row.charged, row.received] });
   const tenantLedgers = rent.ledgers.filter((ledger) => ledger.entries.length || ledger.openingBalance).map((ledger) => ({
     id: `tenant:${ledger.tenantId}`, name: ledger.name, note: ledger.properties.join('; '), start: ledger.openingBalance, showStart: true, figure: 'Owed by the tenant', rows: ledger.entries.map(rentRow),
@@ -155,7 +164,7 @@ export const composeAllLedgers = ({ companyId, from, to, pnl, entries, links, ac
     };
   }).sort(byName);
 
-  const allColumns = [date, voucher, details, property, head, account, money('Money in', 'plus'), money('Money out', 'minus')];
+  const allColumns = [date, voucher, details, property, head, account, money('Debit', 'minus'), money('Credit', 'plus')];
   const s = pnl.summary;
   const line = (label, amount, style = '') => ({ label, amount, style });
   const items = (key) => [...(pnl.breakdown[key] || [])].sort((a, b) => a.category.localeCompare(b.category)).map((item) => line(item.category, item.total));
@@ -169,16 +178,16 @@ export const composeAllLedgers = ({ companyId, from, to, pnl, entries, links, ac
   const groups = [
     group('accounts', 'Bank and Cash', 'Money in and out of each account, with its real balance.', accountColumns, accountLedgers,
       accounts.some(isCard) ? 'Bank and cash less credit cards owed' : 'Money in all accounts'),
-    group('income', 'Income', 'The same amounts as in the profit and loss.', pnlColumns, pnlLedgers('income'), 'Total income'),
-    group('expenses', 'Expenses', 'Running costs, interest and Corporation Tax, with the same amounts as in the profit and loss.', pnlColumns,
+    group('income', 'Income', 'The same amounts as in the profit and loss.', incomeColumns, pnlLedgers('income'), 'Total income'),
+    group('expenses', 'Expenses', 'Running costs, interest and Corporation Tax, with the same amounts as in the profit and loss.', expenseColumns,
       [...pnlLedgers('operatingExpenses', 'Running cost'), ...pnlLedgers('financeCosts', 'Mortgage and loan interest', 'Interest: '), ...pnlLedgers('corporationTax', 'Corporation Tax')], 'Total expenses'),
-    group('other', 'Loans and Deposits', 'Loans, tenant deposits, property purchases and transfers. They are not income or a cost, so they are not in the profit and loss.', otherColumns, otherLedgers, 'Received less paid'),
-    group('properties', 'Properties', 'Money received and paid for each property.', propertyColumns, propertyLedgers, 'Received less paid'),
-    group('tenants', 'Tenants', `Rent due, rent paid and what each tenant owes. A minus is money the tenant has paid in advance.${rent.unlinked.count ? ` ${rent.unlinked.count} rent receipts (£${rent.unlinked.total.toLocaleString('en-GB', { minimumFractionDigits: 2 })}) have no lease, so they are under Income and Properties only.` : ''}`, tenantColumns, tenantLedgers, 'Owed by all tenants'),
+    group('other', 'Loans and Deposits', 'Loans, tenant deposits, property purchases and transfers. They are not income or a cost, so they are not in the profit and loss.', otherColumns, otherLedgers, 'Balance'),
+    group('properties', 'Properties', 'Debit and credit entries for each property.', propertyColumns, propertyLedgers, 'Balance'),
+    group('tenants', 'Tenants', `Rent due (Debit), rent paid (Credit) and what each tenant owes. A minus is money the tenant has paid in advance.${rent.unlinked.count ? ` ${rent.unlinked.count} rent receipts (£${rent.unlinked.total.toLocaleString('en-GB', { minimumFractionDigits: 2 })}) have no lease, so they are under Income and Properties only.` : ''}`, tenantColumns, tenantLedgers, 'Owed by all tenants'),
     group('mortgages', 'Mortgages', 'Payments linked to each mortgage and the debt left.', mortgageColumns, mortgageLedgers, 'Debt left on all mortgages'),
-    group('all', 'All Transactions', 'Every entry of the period in date order. A transfer between own accounts has no money in or out.', allColumns, entries.length ? [{
-      id: 'all', name: 'All Transactions', figure: 'Received less paid',
-      rows: entries.map((entry) => ({ entryId: idOf(entry), cells: [...base(entry), placeOf(entry), headOf(entry), text(entry.accountName), entry.moneyIn, entry.moneyOut] })),
+    group('all', 'All Transactions', 'Every entry of the period in date order. A transfer between own accounts has no debit or credit movement.', allColumns, entries.length ? [{
+      id: 'all', name: 'All Transactions', figure: 'Balance',
+      rows: entries.map((entry) => ({ entryId: idOf(entry), cells: [...base(entry), placeOf(entry), headOf(entry), text(entry.accountName), entry.moneyOut, entry.moneyIn] })),
     }] : []),
   ].map((one) => ({ ...one, total: one.total && { label: one.total, amount: sum(one.ledgers.map((ledger) => ledger.end)) } }));
 

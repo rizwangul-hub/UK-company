@@ -1330,7 +1330,7 @@ export function LedgerPage({ selectedCompany, opensWith = 'REPORT_SUMMARY' }) {
               <div className="executive-card rounded-2xl p-4 sm:p-5 relative overflow-hidden">
                 <div className="flex items-center justify-between text-slate-700 dark:text-slate-300 mb-2">
                   <span className="text-sm font-semibold flex items-center gap-1">
-                    {ledgerData.isLiquidity ? 'Total Receipts (In)' : 'Total Debit (Dr)'}
+                    {ledgerData.isLiquidity ? 'Total Debit (Dr · In)' : 'Total Debit (Dr)'}
                   </span>
                   <div className={`p-1.5 rounded-lg ${ledgerData.isLiquidity ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'}`}>
                     {ledgerData.isLiquidity ? (
@@ -1356,7 +1356,7 @@ export function LedgerPage({ selectedCompany, opensWith = 'REPORT_SUMMARY' }) {
               <div className="executive-card rounded-2xl p-4 sm:p-5 relative overflow-hidden">
                 <div className="flex items-center justify-between text-slate-700 dark:text-slate-300 mb-2">
                   <span className="text-sm font-semibold flex items-center gap-1">
-                    {ledgerData.isLiquidity ? 'Total Payments (Out)' : 'Total Credit (Cr)'}
+                    {ledgerData.isLiquidity ? 'Total Credit (Cr · Out)' : 'Total Credit (Cr)'}
                   </span>
                   <div className={`p-1.5 rounded-lg ${ledgerData.isLiquidity ? 'bg-rose-500/10 text-rose-400' : 'bg-emerald-500/10 text-emerald-400'}`}>
                     {ledgerData.isLiquidity ? (

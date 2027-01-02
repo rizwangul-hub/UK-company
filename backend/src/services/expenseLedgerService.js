@@ -129,23 +129,25 @@ export async function expenseLedgersExcel(report) {
   configureReportSheet(summary, { freezeRows: 5, headerRow: 5 });
 
   report.ledgers.forEach((ledger, i) => {
-    const sheet = start(tabs[i], ledger.name, [13, 22, 52, 34, 24, 16, 17], linkTo('Back to Summary', 'Summary'));
+    const sheet = start(tabs[i], ledger.name, [13, 22, 52, 34, 24, 15, 15, 17], linkTo('Back to Summary', 'Summary'));
     sheet.getCell('A3').font = linkFont;
-    sheet.getRow(5).values = ['Date', 'Voucher', 'Details', 'Property', 'Paid from', 'Amount', 'Running total'];
-    styleReportBand(sheet, 5, 'header', 7);
+    sheet.getRow(5).values = ['Date', 'Voucher', 'Details', 'Property', 'Account', 'Debit', 'Credit', 'Balance'];
+    styleReportBand(sheet, 5, 'header', 8);
     const last = 5 + ledger.rows.length;
     ledger.rows.forEach((row, r) => {
       const line = 6 + r;
       sheet.getRow(line).values = [new Date(row.date), sanitizeCell(row.voucherNo), sanitizeCell(row.detail), sanitizeCell(row.property), sanitizeCell(row.account),
-        row.amount, { formula: r ? `G${line - 1}+F${line}` : `F${line}`, result: row.running }];
+        row.amount, 0, { formula: r ? `H${line - 1}+F${line}-G${line}` : `F${line}-G${line}`, result: row.running }];
       sheet.getCell(line, 1).numFmt = 'dd/mm/yyyy';
       sheet.getCell(line, 1).alignment = { horizontal: 'left', indent: 1 };
     });
-    styleReportRows(sheet, 6, last, { currencyColumns: [6, 7] });
-    sheet.getRow(last + 1).values = ['TOTAL', null, null, null, null, { formula: `SUM(F6:F${last})`, result: ledger.total }];
-    styleReportBand(sheet, last + 1, 'total', 7);
+    styleReportRows(sheet, 6, last, { currencyColumns: [6, 7, 8] });
+    sheet.getRow(last + 1).values = ['TOTAL', null, null, null, null, { formula: `SUM(F6:F${last})`, result: ledger.total }, { formula: `SUM(G6:G${last})`, result: 0 }];
+    styleReportBand(sheet, last + 1, 'total', 8);
     sheet.getCell(last + 1, 6).numFmt = gbpNumberFormat;
     sheet.getCell(last + 1, 6).alignment = { horizontal: 'right', vertical: 'middle', indent: 1 };
+    sheet.getCell(last + 1, 7).numFmt = gbpNumberFormat;
+    sheet.getCell(last + 1, 7).alignment = { horizontal: 'right', vertical: 'middle', indent: 1 };
     configureReportSheet(sheet, { freezeRows: 5, headerRow: 5, lastDataRow: last });
   });
   return Buffer.from(await writeReportWorkbook(wb));
@@ -172,9 +174,9 @@ export function expenseLedgersPdf(report) {
       }]),
       ...report.ledgers.map((ledger) => section(ledger.name, [{
         heading: ledger.name, dense: true,
-        columns: [text('Date', 56), text('Voucher', 95), text('Details', 245), text('Property', 145), text('Paid from', 100), number('Amount', 72), number('Running total', 80)],
-        rows: ledger.rows.map((row) => [formatUKDate(row.date), row.voucherNo, row.detail, row.property, row.account, formatGBP(row.amount), formatGBP(row.running)]),
-        total: ['TOTAL', '', '', '', '', formatGBP(ledger.total), ''],
+        columns: [text('Date', 56), text('Voucher', 95), text('Details', 215), text('Property', 135), text('Account', 95), number('Debit', 65), number('Credit', 55), number('Balance', 78)],
+        rows: ledger.rows.map((row) => [formatUKDate(row.date), row.voucherNo, row.detail, row.property, row.account, formatGBP(row.amount), '', formatGBP(row.running)]),
+        total: ['TOTAL', '', '', '', '', formatGBP(ledger.total), '', ''],
       }], { subtitle: `${ledger.group} | ${ledger.count} ${ledger.count === 1 ? 'entry' : 'entries'}` })),
     ],
   });

@@ -69,6 +69,7 @@ export function ProfitLossPage({ selectedCompany, viewTab = 'STATEMENT', onRepor
 
   // Drilldown Modal / State
   const [activeDrilldown, setActiveDrilldown] = useState(null); // { title, type, transactions, total }
+  const [drilldownSearch, setDrilldownSearch] = useState('');
   const [activeVoucher, setActiveVoucher] = useState(null);
   const [reviewingTx, setReviewingTx] = useState(null);
   const [reclassifying, setReclassifying] = useState(false);
@@ -1114,11 +1115,18 @@ export function ProfitLossPage({ selectedCompany, viewTab = 'STATEMENT', onRepor
       {/* ===================================================================== */}
       {/* TRANSACTION DRILLDOWN MODAL                                           */}
       {/* ===================================================================== */}
-      {activeDrilldown && (
-        <ModalPortal isOpen={Boolean(activeDrilldown)} onClose={() => setActiveDrilldown(null)} zIndex="z-[9999]">
+      {activeDrilldown && (() => {
+        const q = drilldownSearch.trim().toLowerCase();
+        const filteredDrilldownTxns = (activeDrilldown.transactions || []).filter((tx) => {
+          if (!q) return true;
+          return [tx.voucherNo, tx.narration, tx.head, tx.subHead, tx.propertyName, tx.accountName, tx.amount]
+            .some((v) => v !== null && v !== undefined && String(v).toLowerCase().includes(q));
+        });
+        return (
+        <ModalPortal isOpen={Boolean(activeDrilldown)} onClose={() => { setActiveDrilldown(null); setDrilldownSearch(''); }} zIndex="z-[9999]">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150" onClick={(e) => e.stopPropagation()}>
             {/* Modal Header */}
-            <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 bg-slate-50/70 dark:bg-slate-900/80">
+            <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/70 dark:bg-slate-900/80">
               <div className="flex items-center gap-3">
                 <div className="p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800">
                   <Receipt size={18} />
@@ -1129,7 +1137,7 @@ export function ProfitLossPage({ selectedCompany, viewTab = 'STATEMENT', onRepor
                       {activeDrilldown.title}
                     </h3>
                     <span className="px-2 py-0.5 rounded text-xs font-black uppercase bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
-                      {activeDrilldown.transactions?.length || 0} Transactions
+                      {filteredDrilldownTxns.length} Transactions
                     </span>
                   </div>
                   <div className="text-xs text-slate-500 dark:text-slate-400 font-semibold mt-0.5">
@@ -1137,13 +1145,35 @@ export function ProfitLossPage({ selectedCompany, viewTab = 'STATEMENT', onRepor
                   </div>
                 </div>
               </div>
-              <button
-                onClick={() => setActiveDrilldown(null)}
-                className="p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-                aria-label="Close modal"
-              >
-                <X size={18} />
-              </button>
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1 sm:w-64">
+                  <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={drilldownSearch}
+                    onChange={(e) => setDrilldownSearch(e.target.value)}
+                    placeholder="Search voucher, details, property..."
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 pl-8 pr-7 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  {drilldownSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setDrilldownSearch('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
+                      aria-label="Clear search"
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
+                <button
+                  onClick={() => { setActiveDrilldown(null); setDrilldownSearch(''); }}
+                  className="p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                  aria-label="Close modal"
+                >
+                  <X size={18} />
+                </button>
+              </div>
             </div>
 
             {/* Modal Table Content */}
@@ -1157,19 +1187,23 @@ export function ProfitLossPage({ selectedCompany, viewTab = 'STATEMENT', onRepor
                       <th className="p-2.5">Particulars / Narration</th>
                       <th className="p-2.5">Property</th>
                       <th className="p-2.5">Account</th>
-                      <th className="p-2.5 text-right">Amount (£)</th>
+                      <th className="p-2.5 text-right">Debit (£)</th>
+                      <th className="p-2.5 text-right">Credit (£)</th>
                       <th className="p-2.5 text-center">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-medium">
-                    {activeDrilldown.transactions?.length === 0 ? (
+                    {filteredDrilldownTxns.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="p-6 text-center text-slate-400">
+                        <td colSpan={8} className="p-6 text-center text-slate-400">
                           No transaction records found for this category head.
                         </td>
                       </tr>
                     ) : (
-                      activeDrilldown.transactions?.map((tx) => (
+                      filteredDrilldownTxns.map((tx) => {
+                        const isCredit = tx.direction === 'IN' || activeDrilldown.type === 'INCOME';
+                        const amt = tx.pnlAmount ?? tx.amount;
+                        return (
                         <tr key={tx._id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                           <td className="p-2.5 tabular-nums whitespace-nowrap text-slate-500">
                             {formatUKDate(tx.date)}
@@ -1187,8 +1221,11 @@ export function ProfitLossPage({ selectedCompany, viewTab = 'STATEMENT', onRepor
                             {tx.propertyName || '-'}
                           </td>
                           <td className="p-2.5 whitespace-nowrap text-slate-500">{tx.accountName || '-'}</td>
-                          <td className="p-2.5 text-right tabular-nums font-bold text-slate-900 dark:text-white">
-                            {formatGBP(tx.amount)}
+                          <td className="p-2.5 text-right tabular-nums font-bold text-rose-700 dark:text-rose-400">
+                            {!isCredit ? formatGBP(amt) : '-'}
+                          </td>
+                          <td className="p-2.5 text-right tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
+                            {isCredit ? formatGBP(amt) : '-'}
                           </td>
                           <td className="p-2.5 text-center whitespace-nowrap">
                             <button
@@ -1200,7 +1237,8 @@ export function ProfitLossPage({ selectedCompany, viewTab = 'STATEMENT', onRepor
                             </button>
                           </td>
                         </tr>
-                      ))
+                      );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -1210,7 +1248,7 @@ export function ProfitLossPage({ selectedCompany, viewTab = 'STATEMENT', onRepor
             {/* Modal Footer */}
             <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex justify-end bg-slate-50/70 dark:bg-slate-900/80">
               <button
-                onClick={() => setActiveDrilldown(null)}
+                onClick={() => { setActiveDrilldown(null); setDrilldownSearch(''); }}
                 className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs transition cursor-pointer"
               >
                 Close Drilldown
@@ -1218,7 +1256,8 @@ export function ProfitLossPage({ selectedCompany, viewTab = 'STATEMENT', onRepor
             </div>
           </div>
         </ModalPortal>
-      )}
+        );
+      })()}
 
       {/* Voucher Modal */}
       {activeVoucher && (
