@@ -17,6 +17,7 @@ import {
   Layers,
   Eye,
   X,
+  Search,
   ChevronRight,
   ChevronDown,
   CheckCircle2,
