@@ -10,6 +10,7 @@ import { buildMonthlyReport, hideColumns, onlyTable } from '../services/monthlyR
 import { monthlyReportExcel, monthlyReportPdf } from '../services/monthlyReportExport.js';
 import { buildExpenseLedgers, expenseLedgersExcel, expenseLedgersPdf } from '../services/expenseLedgerService.js';
 import { buildAllLedgers } from '../services/allLedgerService.js';
+import { buildCompanyLoans } from '../services/companyLoanService.js';
 import { allLedgersExcel, allLedgersPdf } from '../services/allLedgerExport.js';
 import { emailReportFile } from '../services/reportEmailService.js';
 import { cardOwed, moneyHeld } from '../utils/accountTypes.js';
@@ -494,13 +495,13 @@ export const exportMonthlyReportExcel = sendMonthlyFile(monthlyReportExcel, 'app
 export const exportMonthlyReportPdf = sendMonthlyFile(monthlyReportPdf, 'application/pdf', 'pdf');
 
 /**
- * GET /api/reports/expense-ledgers and /api/reports/all-ledgers, each also with /excel and /pdf
- * All of them take ?from=YYYY-MM-DD&to=YYYY-MM-DD.
+ * GET /api/reports/expense-ledgers, /all-ledgers and /company-loans, each also with /excel and /pdf
+ * All of them take ?from=YYYY-MM-DD&to=YYYY-MM-DD. Company loans also take &all=1 for every company.
  */
 const ledgerSet = (name, build, toExcel, toPdf) => {
   const handler = (send) => async (req, res) => {
     try {
-      return await send(res, await build(req.companyId, { from: req.query.from, to: req.query.to }));
+      return await send(res, await build(req.companyId, { from: req.query.from, to: req.query.to, all: req.query.all }, { allowed: allowedCompanyIdsFor(req.user) }));
     } catch (error) {
       if (error.statusCode === 400) return apiError(res, error.message, 400);
       return apiError(res, `Failed to build the ${name.toLowerCase()}`, 500, error);
@@ -521,6 +522,7 @@ const ledgerSet = (name, build, toExcel, toPdf) => {
 };
 export const [getExpenseLedgers, exportExpenseLedgersExcel, exportExpenseLedgersPdf] = ledgerSet('Expense Ledgers', buildExpenseLedgers, expenseLedgersExcel, expenseLedgersPdf);
 export const [getAllLedgers, exportAllLedgersExcel, exportAllLedgersPdf] = ledgerSet('All Ledgers', buildAllLedgers, allLedgersExcel, allLedgersPdf);
+export const [getCompanyLoans, exportCompanyLoansExcel, exportCompanyLoansPdf] = ledgerSet('Intra Company Loans', buildCompanyLoans, allLedgersExcel, allLedgersPdf);
 
 /**
  * Companies the signed-in user may see in group reports.

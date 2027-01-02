@@ -1,4 +1,5 @@
 import { escapeRegex } from '../utils/queryHelpers.js';
+import mongoose from 'mongoose';
 import multer from 'multer';
 import StatementImportBatch from '../models/StatementImportBatch.js';
 import StatementImportRow from '../models/StatementImportRow.js';
@@ -14,6 +15,7 @@ import {
   getReconciliationReport,
 } from '../services/statementImportService.js';
 import { typeForHead } from '../services/importMatcher.js';
+import { isCard } from '../utils/accountTypes.js';
 
 // Multer memory storage configuration for statement uploads (max 15MB)
 const storage = multer.memoryStorage();
@@ -46,7 +48,10 @@ export const previewStatement = async (req, res) => {
 
     const customMapping = req.body.customMapping ? JSON.parse(req.body.customMapping) : {};
     const sheetName = req.body.sheetName || null;
-    const parsed = await parseStatementBuffer(req.file.buffer, req.file.originalname, customMapping, { sheetName });
+    const account = mongoose.isValidObjectId(req.body.accountId)
+      ? await Account.findOne({ _id: req.body.accountId, companyId }).select('accountType').lean()
+      : null;
+    const parsed = await parseStatementBuffer(req.file.buffer, req.file.originalname, customMapping, { sheetName, card: isCard(account) });
 
     // Check if duplicate file already uploaded
     const existingBatch = await StatementImportBatch.findOne({
@@ -72,6 +77,9 @@ export const previewStatement = async (req, res) => {
         statementPeriodStart: parsed.statementPeriodStart,
         statementPeriodEnd: parsed.statementPeriodEnd,
         totalRows: parsed.totalParsedRows,
+        notChargedRows: parsed.notChargedRows,
+        bothSigns: parsed.bothSigns,
+        isCard: isCard(account),
         previewRows: parsed.parsedRows.slice(0, 15),
         validationErrorsCount: parsed.validationErrors.length,
         validationErrorsSample: parsed.validationErrors.slice(0, 10),

@@ -17,8 +17,12 @@ import MortgagePayment from '../models/MortgagePayment.js';
 import PropertyChargePayment from '../models/PropertyChargePayment.js';
 import PropertyDemand from '../models/PropertyDemand.js';
 import Voucher from '../models/Voucher.js';
-import { postLedgerTransaction, deleteLedgerTransaction, generateVoucherNo, round2 } from './ledgerService.js';
-import { buildMatcher } from './importMatcher.js';
+import { accountMovement, postLedgerTransaction, deleteLedgerTransaction, generateVoucherNo, round2 } from './ledgerService.js';
+import { buildMatcher, cleanText } from './importMatcher.js';
+import {
+  cardDirections, detectCardColumns, findEnteredOnCard, isBillPayment, isCardCharge, notCharged, pairUp, spendingSign,
+} from './cardStatement.js';
+import { isCard } from '../utils/accountTypes.js';
 
 /**
  * Parse date from various formats (Excel Date object, ISO, DD/MM/YYYY, DD-MM-YYYY, or Excel serial)
@@ -151,7 +155,8 @@ export const detectColumnMapping = (headerCells) => {
 };
 
 /**
- * Parse an uploaded statement file buffer (Excel .xlsx/.xls or CSV)
+ * Parse an uploaded statement file buffer (Excel .xlsx/.xls or CSV).
+ * With options.card the file is a credit card statement: see cardStatement.js.
  */
 export const parseStatementBuffer = async (fileBuffer, filename, customMapping = {}, options = {}) => {
   const fileHash = crypto.createHash('sha256').update(fileBuffer).digest('hex');
@@ -168,7 +173,11 @@ export const parseStatementBuffer = async (fileBuffer, filename, customMapping =
     sheetName = 'CSV Data';
   } else {
     const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(fileBuffer);
+    try {
+      await workbook.xlsx.load(fileBuffer);
+    } catch {
+      throw new Error('This Excel file could not be opened. Open it in Excel, save it as "Excel Workbook (.xlsx)" or "CSV", and upload that file.');
+    }
     sheetsList = workbook.worksheets.map((ws) => ws.name);
 
     let worksheet = null;
@@ -208,7 +217,7 @@ export const parseStatementBuffer = async (fileBuffer, filename, customMapping =
     const rowVals = isCSV ? rawRows[i] : rawRows[i].values;
     const strVals = (rowVals || []).map((v) => (v ? String(v).toLowerCase().trim() : ''));
     const score = strVals.filter((v) =>
-      /date|memo|desc|head|payment|receipt|debit|credit|amount|balance|narrative/i.test(v)
+      (options.card ? /date|memo|desc|merchant|payment|debit|credit|amount|balance|narrative/i : /date|memo|desc|head|payment|receipt|debit|credit|amount|balance|narrative/i).test(v)
     ).length;
     if (score >= 2) {
       headerIndex = i;
@@ -223,7 +232,7 @@ export const parseStatementBuffer = async (fileBuffer, filename, customMapping =
     detectedHeaders = (isCSV ? rawRows[0] : rawRows[0].values || []).map((v) => (v ? String(v).trim() : ''));
   }
 
-  const autoMapping = detectColumnMapping(detectedHeaders);
+  const autoMapping = options.card ? detectCardColumns(detectedHeaders) : detectColumnMapping(detectedHeaders);
   const activeMapping = { ...autoMapping, ...customMapping };
 
   // Detect opening and closing balances
@@ -238,6 +247,25 @@ export const parseStatementBuffer = async (fileBuffer, filename, customMapping =
   let firstValidRowBalance = null;
   let lastValidRowBalance = null;
 
+  // One column of figures on a card: which sign is spending has to be known before any row is read.
+  const cardDirectionAt = new Map();
+  let notChargedRows = 0;
+  let bothSigns = false;
+  if (options.card && activeMapping.amountCol >= 0) {
+    const at = (cells, col) => (col >= 0 && cells?.[col] ? String(cells[col]) : '');
+    const lines = dataRows.map((entry) => {
+      const cells = isCSV ? entry : entry.values;
+      return {
+        value: notCharged(at(cells, activeMapping.statusCol)) ? null : extractNumber(cells?.[activeMapping.amountCol]),
+        text: `${at(cells, activeMapping.descCol)} ${at(cells, activeMapping.originalNarrativeCol)}`,
+        type: at(cells, activeMapping.typeCol),
+      };
+    });
+    if (!['plus', 'minus'].includes(activeMapping.spending)) activeMapping.spending = spendingSign(lines);
+    bothSigns = lines.some((l) => l.value > 0) && lines.some((l) => l.value < 0);
+    cardDirections(lines, activeMapping.spending).forEach((direction, i) => cardDirectionAt.set(i, direction));
+  }
+
   dataRows.forEach((rowEntry, idx) => {
     const rowNumber = isCSV ? headerIndex + 2 + idx : rowEntry.rowNumber;
     const cells = isCSV ? rowEntry : rowEntry.values;
@@ -247,6 +275,11 @@ export const parseStatementBuffer = async (fileBuffer, filename, customMapping =
     // Check if the entire row is empty
     const hasAnyContent = cells.some((c) => c !== null && c !== undefined && String(c).trim() !== '');
     if (!hasAnyContent) return;
+
+    if (options.card && activeMapping.statusCol >= 0 && notCharged(cells[activeMapping.statusCol])) {
+      notChargedRows++;
+      return;
+    }
 
     // Extract Date
     const rawDate = activeMapping.dateCol >= 0 ? cells[activeMapping.dateCol] : null;
@@ -282,11 +315,17 @@ export const parseStatementBuffer = async (fileBuffer, filename, customMapping =
         direction = 'IN';
         amount = round2(signedAmountVal);
       }
+      if (options.card) direction = cardDirectionAt.get(idx);
+    } else if (options.card && (debitVal || creditVal)) {
+      // Two columns, with the figures in one of them written as minus.
+      direction = debitVal ? 'OUT' : 'IN';
+      amount = round2(Math.abs(debitVal || creditVal));
     }
 
     // Extract Running Balance
     const balanceVal = activeMapping.balanceCol >= 0 ? extractNumber(cells[activeMapping.balanceCol]) : null;
-    const runningBalance = balanceVal !== null ? round2(balanceVal) : null;
+    // What is owed on a card is a minus balance in the ledger, whichever way the file writes it.
+    const runningBalance = balanceVal === null ? null : options.card ? -round2(Math.abs(balanceVal)) || 0 : round2(balanceVal);
 
     if (runningBalance !== null) {
       if (firstValidRowBalance === null) firstValidRowBalance = runningBalance;
@@ -299,7 +338,8 @@ export const parseStatementBuffer = async (fileBuffer, filename, customMapping =
     if (!direction && isBalanceLine && (text || !parsedDate)) return;
 
     // Extract Reference
-    const refVal = activeMapping.refCol >= 0 && cells[activeMapping.refCol] ? String(cells[activeMapping.refCol]).trim() : '';
+    const refCell = activeMapping.refCol >= 0 && cells[activeMapping.refCol] ? cells[activeMapping.refCol] : activeMapping.typeCol >= 0 ? cells[activeMapping.typeCol] : '';
+    const refVal = refCell ? String(refCell).trim() : '';
 
     // Validation
     const rowErrors = [];
@@ -341,6 +381,14 @@ export const parseStatementBuffer = async (fileBuffer, filename, customMapping =
         : round2(firstRow.runningBalance - firstRow.amount);
     }
     closingBalance = lastValidRowBalance;
+
+    // Card files often list the newest line first, so there the opening and closing are at the other ends.
+    const dated = parsedRows.filter((r) => r.runningBalance !== null && r.amount > 0 && r.transactionDate);
+    if (options.card && dated.length > 1 && dated[0].transactionDate > dated[dated.length - 1].transactionDate) {
+      const oldest = dated[dated.length - 1];
+      openingBalance = round2(oldest.runningBalance + (oldest.direction === 'OUT' ? oldest.amount : -oldest.amount));
+      closingBalance = firstValidRowBalance;
+    }
   }
 
   // Calculate date range
@@ -364,8 +412,67 @@ export const parseStatementBuffer = async (fileBuffer, filename, customMapping =
     statementPeriodStart,
     statementPeriodEnd,
     totalParsedRows: parsedRows.length,
+    notChargedRows,
+    bothSigns,
     parsedRows,
     validationErrors,
+  };
+};
+
+/** How the rows of a credit card are filed, on top of the rules every statement follows. */
+const buildCardRules = async ({ companyId, account, categories, matchRow, rows, entered }) => {
+  const byId = new Map(categories.map((c) => [String(c._id), c]));
+  const subOf = (headName, subName) => {
+    const sub = categories.find(
+      (c) => c.parentCategoryId && c.isActive !== false && cleanText(c.name) === cleanText(subName) && cleanText(byId.get(String(c.parentCategoryId))?.name) === cleanText(headName)
+    );
+    return sub ? { head: byId.get(String(sub.parentCategoryId)), sub } : null;
+  };
+  const named = (sub) => cleanText(sub?.name).length > 3 && ` ${cleanText(account.name)} `.includes(` ${cleanText(sub.name)} `);
+  const loanSub = categories.find((c) => c.parentCategoryId && c.isActive !== false && named(c) && cleanText(byId.get(String(c.parentCategoryId))?.name) === 'loan');
+  const ownHead = loanSub ? { head: byId.get(String(loanSub.parentCategoryId)), sub: loanSub } : null;
+
+  // The bank's side of the bill payments, filed under the card's own sub head.
+  const payments = rows.filter(isBillPayment);
+  const bankSide = ownHead && payments.length
+    ? await Transaction.find({
+        companyId, subHeadId: loanSub._id, direction: 'OUT', accountId: { $nin: [null, account._id] }, counterAccountId: null,
+        transactionType: { $ne: 'TRANSFER' }, status: 'POSTED', isDeleted: { $ne: true },
+      }).select('transactionDate amount voucherNo').lean()
+    : [];
+  // A payment whose card side is entered already is settled, so it cannot answer for another one.
+  const settled = new Set(pairUp(entered.filter((t) => t.direction === 'IN'), bankSide, { near: 5 }).values());
+  const paidFromBank = pairUp(payments, bankSide.filter((t) => !settled.has(t)), { near: 5 });
+
+  const opening = await Transaction.findOne({
+    companyId, accountId: account._id, status: 'POSTED', isDeleted: { $ne: true },
+    narration: /(opening balance|balance (owed|b\/f|brought forward))/i,
+  }).sort({ transactionDate: 1 }).select('transactionDate').lean();
+  const openingDay = opening ? new Date(opening.transactionDate).toISOString().slice(0, 10) : '';
+
+  const plain = { property: null, unit: null, tenant: null, mortgage: null };
+  return {
+    isBeforeOpening: (row) => Boolean(openingDay && row.transactionDate && row.transactionDate.toISOString().slice(0, 10) <= openingDay),
+    match: (row) => {
+      if (isBillPayment(row) && ownHead) {
+        const bank = paidFromBank.get(row);
+        return {
+          ...plain, ...ownHead, type: 'LOAN', sure: Boolean(bank),
+          reason: bank ? `Bill payment, same as ${bank.voucherNo} in the bank` : 'Bill payment, but it was not found in the bank yet. Please check',
+        };
+      }
+      if (isCardCharge(row)) {
+        const charges = subOf('Admin Expenses', 'Bank Charges');
+        if (charges) return { ...plain, ...charges, type: 'EXPENSE', sure: true, reason: 'Interest or fee charged by the card' };
+      }
+      const found = matchRow(row);
+      // A card never pays a mortgage or receives rent by itself, so those are left to the person.
+      if (found.type === 'MORTGAGE_PAYMENT' || found.type === 'RENT') return { ...plain, head: null, sub: null, type: row.direction === 'IN' ? 'INCOME' : 'EXPENSE', sure: false, reason: 'Please choose the Head' };
+      if (found.head || row.direction === 'OUT') return found;
+      const bought = matchRow({ ...row, direction: 'OUT' });
+      if (bought.type !== 'EXPENSE' || !bought.head) return found;
+      return { ...bought, type: 'INCOME', sure: false, reason: 'Money back, filed like purchases from the same place. Please check' };
+    },
   };
 };
 
@@ -376,7 +483,12 @@ export const classifyAndMatchRows = async (companyId, accountId, parsedRows) => 
   if (!companyId) throw new Error('Company ID is required for classification.');
   if (!accountId) throw new Error('Account ID is required for classification.');
 
-  const [properties, units, tenants, leases, categories, mortgages, recentTxns, entries, importedRows] = await Promise.all([
+  const [account, transfersFromOthers, properties, units, tenants, leases, categories, mortgages, recentTxns, entries, importedRows] = await Promise.all([
+    Account.findOne({ _id: accountId, companyId }).select('name accountType').lean(),
+    // Money another own account already moved to or from this one: the same payment is on both statements.
+    Transaction.find({ companyId, counterAccountId: accountId, isDeleted: false, status: 'POSTED' })
+      .select('transactionDate amount direction voucherNo')
+      .lean(),
     Property.find({ companyId }).select('name addressLine1').lean(),
     Unit.find({ companyId }).select('propertyId unitName unitType').lean(),
     Tenant.find({ companyId }).select('fullName').lean(),
@@ -384,7 +496,7 @@ export const classifyAndMatchRows = async (companyId, accountId, parsedRows) => 
     Category.find({ companyId }).lean(),
     Mortgage.find({ companyId }).select('propertyId lenderName mortgageReference accountNumber status').lean(),
     Transaction.find({ companyId, accountId, isDeleted: false })
-      .select('transactionDate amount direction reference voucherNo')
+      .select('transactionDate amount direction reference voucherNo narration')
       .sort({ transactionDate: -1 })
       .limit(2000)
       .lean(),
@@ -413,6 +525,20 @@ export const classifyAndMatchRows = async (companyId, accountId, parsedRows) => 
     txByAmountMap.get(key).push(tx);
   });
 
+  const card = isCard(account);
+  const usable = parsedRows.filter((r) => r.status !== 'INVALID' && r.transactionDate && r.amount > 0);
+  const transferred = new Map();
+  for (const direction of ['IN', 'OUT']) {
+    pairUp(
+      usable.filter((r) => r.direction === direction),
+      transfersFromOthers.filter((t) => t.direction !== direction),
+      { near: card ? 5 : 3 }
+    ).forEach((tx, row) => transferred.set(row, tx));
+  }
+  const onCard = card ? findEnteredOnCard(usable.filter((r) => !transferred.has(r)), recentTxns) : new Map();
+  const cardRules = card ? await buildCardRules({ companyId, account, categories, matchRow,
+        rows: usable.filter((r) => !transferred.has(r) && !onCard.has(r)), entered: recentTxns }) : null;
+
   // Process each row
   return parsedRows.map((row) => {
     if (row.status === 'INVALID') {
@@ -432,7 +558,7 @@ export const classifyAndMatchRows = async (companyId, accountId, parsedRows) => 
 
     if (row.transactionDate && row.amount > 0) {
       const rowDateMs = new Date(row.transactionDate).getTime();
-      const candidateTxns = txByAmountMap.get(`${round2(row.amount)}_${row.direction}`) || [];
+      const candidateTxns = card ? [] : txByAmountMap.get(`${round2(row.amount)}_${row.direction}`) || [];
 
       for (const tx of candidateTxns) {
         const txDateMs = new Date(tx.transactionDate).getTime();
@@ -452,9 +578,22 @@ export const classifyAndMatchRows = async (companyId, accountId, parsedRows) => 
           }
         }
       }
+
+      const entered = transferred.get(row) || onCard.get(row);
+      if (entered && !isDuplicate) {
+        isDuplicate = true;
+        matchedTransactionId = entered._id;
+        matchedTransactionSummary = `${entered.voucherNo} (£${entered.amount.toFixed(2)} on ${new Date(
+          entered.transactionDate
+        ).toLocaleDateString('en-GB', { timeZone: 'UTC' })})`;
+        duplicateReason = transferred.has(row)
+          ? `Already entered as a transfer between your own accounts: ${matchedTransactionSummary}`
+          : `Matches existing posted transaction ${matchedTransactionSummary}`;
+      }
     }
 
-    const match = matchRow(row);
+    const beforeOpening = !isDuplicate && cardRules?.isBeforeOpening(row);
+    const match = cardRules ? cardRules.match(row) : matchRow(row);
     const headName = match.head?.name || '';
     const subHeadName = match.sub?.name || '';
     const category = match.sub || match.head;
@@ -482,13 +621,15 @@ export const classifyAndMatchRows = async (companyId, accountId, parsedRows) => 
       suggestedCounterAccountId: null,
       suggestedCounterAccountName: '',
       confidenceScore: match.sure ? 95 : match.head ? 60 : 0,
-      classificationReason: !match.head && fileWords ? `${match.reason} (the file says "${fileWords}")` : match.reason,
+      classificationReason: beforeOpening
+        ? 'Left out: it is dated before the card\'s opening balance, which already includes it'
+        : !match.head && fileWords ? `${match.reason} (the file says "${fileWords}")` : match.reason,
       isDuplicate,
       duplicateReason,
       matchedTransactionId,
       matchedTransactionSummary,
-      status: isDuplicate ? 'POSSIBLE_DUPLICATE' : match.sure ? 'APPROVED' : 'NEEDS_REVIEW',
-      isExcluded: isDuplicate,
+      status: isDuplicate ? 'POSSIBLE_DUPLICATE' : beforeOpening ? 'SKIPPED' : match.sure ? 'APPROVED' : 'NEEDS_REVIEW',
+      isExcluded: Boolean(isDuplicate || beforeOpening),
     };
   });
 };
@@ -507,7 +648,8 @@ export const saveStatementBatch = async ({
   userName = 'System Operator',
   notes = '',
 }) => {
-  const parsed = await parseStatementBuffer(fileBuffer, filename, customMapping, { sheetName });
+  const account = await Account.findOne({ _id: accountId, companyId }).select('accountType').lean();
+  const parsed = await parseStatementBuffer(fileBuffer, filename, customMapping, { sheetName, card: isCard(account) });
   const classifiedRows = await classifyAndMatchRows(companyId, accountId, parsed.parsedRows);
 
   const totalRows = classifiedRows.length;
@@ -1071,7 +1213,7 @@ export const getReconciliationReport = async (companyId, accountId, batchId = nu
   // Calculate System Ledger Totals for this account
   const transactions = await Transaction.find({
     companyId,
-    accountId,
+    $or: [{ accountId }, { counterAccountId: accountId }],
     isDeleted: false,
     status: 'POSTED',
   }).lean();
@@ -1079,11 +1221,10 @@ export const getReconciliationReport = async (companyId, accountId, batchId = nu
   let ledgerTotalIn = 0;
   let ledgerTotalOut = 0;
   for (const tx of transactions) {
-    if (tx.direction === 'IN') {
-      ledgerTotalIn += tx.amount;
-    } else {
-      ledgerTotalOut += tx.amount;
-    }
+    // A transfer entered from the other account counts here too, the opposite way.
+    const moved = accountMovement(tx, accountId);
+    if (moved > 0) ledgerTotalIn += moved;
+    else ledgerTotalOut -= moved;
   }
 
   ledgerTotalIn = round2(ledgerTotalIn);

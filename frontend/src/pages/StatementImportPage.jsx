@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { formatGBP, formatUKDate } from '../utils/formatters.js';
 import { statementImportAPI, accountsAPI, propertiesAPI, ledgerAPI } from '../services/api.js';
+import { balanceText, isCard } from '../utils/accountTypes.js';
 import { ModalPortal } from '../components/ModalPortal.jsx';
 
 export function StatementImportPage({ selectedCompany }) {
@@ -110,7 +111,8 @@ export function StatementImportPage({ selectedCompany }) {
 
         const accs = accRes?.data?.accounts || accRes?.accounts || [];
         const bankAccounts = accs.filter((a) => a.accountType === 'BANK');
-        setAccounts(bankAccounts.length > 0 ? bankAccounts : accs);
+        const withStatements = [...bankAccounts, ...accs.filter(isCard)];
+        setAccounts(withStatements.length > 0 ? withStatements : accs);
         if (bankAccounts.length > 0) {
           setSelectedAccountId(bankAccounts[0]._id);
         } else if (accs.length > 0) {
@@ -217,7 +219,7 @@ export function StatementImportPage({ selectedCompany }) {
   );
 
   // Trigger preview when file selected
-  const handleFileSelect = async (file, sheetOverride = null) => {
+  const handleFileSelect = async (file, sheetOverride = null, { accountId = selectedAccountId, mapping = null } = {}) => {
     if (!file) return;
     const name = file.name.toLowerCase();
     if (!name.endsWith('.xlsx') && !name.endsWith('.xls') && !name.endsWith('.csv')) {
@@ -235,6 +237,9 @@ export function StatementImportPage({ selectedCompany }) {
       if (sheetOverride) {
         formData.append('sheetName', sheetOverride);
       }
+      // A credit card statement is read differently from a bank statement.
+      if (accountId) formData.append('accountId', accountId);
+      if (mapping) formData.append('customMapping', JSON.stringify(mapping));
 
       const res = await statementImportAPI.previewStatement(formData);
       if (res?.success && res.data) {
@@ -250,6 +255,17 @@ export function StatementImportPage({ selectedCompany }) {
       setPreviewLoading(false);
     }
   };
+
+  const handleAccountChange = (accountId) => {
+    const kind = (id) => isCard(accounts.find((a) => a._id === id));
+    setSelectedAccountId(accountId);
+    if (uploadFile && previewData && kind(accountId) !== kind(selectedAccountId)) {
+      handleFileSelect(uploadFile, selectedSheetName || null, { accountId });
+    }
+  };
+
+  const handleSpendingChange = (spending) =>
+    handleFileSelect(uploadFile, selectedSheetName || null, { mapping: { ...columnMapping, spending } });
 
   const handleSheetChange = (sheet) => {
     setSelectedSheetName(sheet);
@@ -475,12 +491,9 @@ export function StatementImportPage({ selectedCompany }) {
 
   // Bulk Row Actions
   const handleToggleSelectAll = () => {
-    if (selectedRowIds.size === stagedRows.length) {
-      setSelectedRowIds(new Set());
-    } else {
-      const allIds = new Set(stagedRows.filter((r) => r.status !== 'POSTED').map((r) => r._id));
-      setSelectedRowIds(allIds);
-    }
+    // Left-out rows (duplicates) stay out: approving them would enter the same money twice.
+    const allIds = stagedRows.filter((r) => r.status !== 'POSTED' && !r.isExcluded).map((r) => r._id);
+    setSelectedRowIds(new Set(selectedRowIds.size === allIds.length ? [] : allIds));
   };
 
   const handleToggleRowSelection = (id) => {
@@ -740,6 +753,14 @@ export function StatementImportPage({ selectedCompany }) {
     }
     return groups;
   }, [categories]);
+  const cardChosen = isCard(accounts.find((a) => a._id === selectedAccountId));
+  // The rows in review belong to the account of their own batch, whichever account is chosen above.
+  const cardBatch = isCard(accounts.find((a) => a._id === (batchData?.accountId?._id || batchData?.accountId)));
+  const statementMoney = (value, card) =>
+    value === null || value === undefined ? 'N/A' : card ? balanceText({ accountType: 'CARD', currentBalance: value }) : formatGBP(value);
+  // Without a closing balance in the file there is nothing to compare, so it must not say that it agrees.
+  const noClosing = reconciliationData?.statementClosingBalance === null;
+  const statementAgrees = Boolean(reconciliationData?.isBalanced) && !noClosing;
   const approvedCount = stagedRows.filter((r) => r.status === 'APPROVED' && !r.isExcluded).length;
   const withoutHeadCount = stagedRows.filter(
     (r) => selectedRowIds.has(r._id) && r.status !== 'POSTED' && !r.isExcluded && !r.suggestedCategoryId
@@ -792,13 +813,15 @@ export function StatementImportPage({ selectedCompany }) {
           {/* Target Bank Account Selector Card */}
           <div className="bg-slate-50/90 dark:bg-slate-900/90 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs min-w-[300px] shrink-0">
             <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1.5 flex items-center justify-between">
-              <span>Target Bank Account</span>
+              <span>Bank account or credit card</span>
               <span className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 lowercase">reconciliation target</span>
             </label>
             <div className="relative">
               <select
                 value={selectedAccountId}
-                onChange={(e) => setSelectedAccountId(e.target.value)}
+                onChange={(e) => handleAccountChange(e.target.value)}
+                aria-label="Account this statement belongs to"
+                disabled={previewLoading || submittingProcess}
                 className="w-full appearance-none bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl px-3.5 py-2.5 pr-9 text-xs sm:text-sm font-semibold border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-xs"
               >
                 {accounts.length === 0 ? (
@@ -806,7 +829,7 @@ export function StatementImportPage({ selectedCompany }) {
                 ) : (
                   accounts.map((acc) => (
                     <option key={acc._id} value={acc._id}>
-                      {acc.name} ({acc.accountNumber || 'Primary'} · {formatGBP(acc.currentBalance)})
+                      {acc.name} ({isCard(acc) ? 'Credit card' : acc.accountNumber || 'Primary'} · {balanceText(acc)})
                     </option>
                   ))
                 )}
@@ -896,7 +919,7 @@ export function StatementImportPage({ selectedCompany }) {
               </div>
               <div className="space-y-1">
                 <p className="text-base font-bold text-slate-800 dark:text-slate-100">
-                  {uploadFile ? uploadFile.name : 'Click to upload or drag & drop bank statement'}
+                  {uploadFile ? uploadFile.name : `Click to upload or drag & drop the ${cardChosen ? 'card' : 'bank'} statement`}
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   Excel files (.xlsx, .xls) and CSV (.csv) up to 15MB. Evaluated locally on secure UK backend.
@@ -973,7 +996,7 @@ export function StatementImportPage({ selectedCompany }) {
                     Opening Balance
                   </span>
                   <span className="text-lg font-bold text-slate-900 dark:text-white">
-                    {previewData.openingBalance !== null ? formatGBP(previewData.openingBalance) : 'N/A'}
+                    {statementMoney(previewData.openingBalance, previewData.isCard)}
                   </span>
                 </div>
                 <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-200/60 dark:border-slate-800">
@@ -981,7 +1004,7 @@ export function StatementImportPage({ selectedCompany }) {
                     Closing Balance
                   </span>
                   <span className="text-lg font-bold text-slate-900 dark:text-white">
-                    {previewData.closingBalance !== null ? formatGBP(previewData.closingBalance) : 'N/A'}
+                    {statementMoney(previewData.closingBalance, previewData.isCard)}
                   </span>
                 </div>
                 <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-200/60 dark:border-slate-800">
@@ -1022,6 +1045,30 @@ export function StatementImportPage({ selectedCompany }) {
                       <option key={idx} value={s}>{s}</option>
                     ))}
                   </select>
+                </div>
+              )}
+
+              {previewData.isCard && (
+                <div className="p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200/60 dark:border-indigo-800/60 space-y-3">
+                  <p className="text-sm text-slate-700 dark:text-slate-200">
+                    <strong>Credit card statement.</strong> Please check the list below: purchases must be under Spent, and bill payments and refunds under Paid back.
+                    {previewData.notChargedRows > 0 &&
+                      ` ${previewData.notChargedRows} declined or pending ${previewData.notChargedRows === 1 ? 'line was' : 'lines were'} left out.`}
+                  </p>
+                  {previewData.bothSigns && (
+                    <label className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-100">
+                      In this file, purchases are written as
+                      <select
+                        value={columnMapping.spending || 'plus'}
+                        onChange={(e) => handleSpendingChange(e.target.value)}
+                        disabled={previewLoading || submittingProcess}
+                        className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-sm font-semibold"
+                      >
+                        <option value="plus">plus figures (25.00)</option>
+                        <option value="minus">minus figures (-25.00)</option>
+                      </select>
+                    </label>
+                  )}
                 </div>
               )}
 
@@ -1242,8 +1289,8 @@ export function StatementImportPage({ selectedCompany }) {
                       <th className="px-3 py-2.5">Original Narrative</th>
                       <th className="px-3 py-2.5">Head</th>
                       <th className="px-3 py-2.5">Sub Head</th>
-                      <th className="px-3 py-2.5 text-right">Debit (Out)</th>
-                      <th className="px-3 py-2.5 text-right">Credit (In)</th>
+                      <th className="px-3 py-2.5 text-right">{previewData.isCard ? 'Spent' : 'Debit (Out)'}</th>
+                      <th className="px-3 py-2.5 text-right">{previewData.isCard ? 'Paid back' : 'Credit (In)'}</th>
                       <th className="px-3 py-2.5 text-right">Balance</th>
                     </tr>
                   </thead>
@@ -1464,7 +1511,7 @@ export function StatementImportPage({ selectedCompany }) {
                               checked={
                                 selectedRowIds.size > 0 &&
                                 selectedRowIds.size ===
-                                  stagedRows.filter((r) => r.status !== 'POSTED').length
+                                  stagedRows.filter((r) => r.status !== 'POSTED' && !r.isExcluded).length
                               }
                               onChange={handleToggleSelectAll}
                               className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
@@ -1474,8 +1521,8 @@ export function StatementImportPage({ selectedCompany }) {
                           <th className="px-3 py-3 w-24">Date</th>
                           <th className="px-3 py-3 min-w-[200px]">Memo</th>
                           <th className="px-3 py-3 min-w-[220px]">Head / Sub Head</th>
-                          <th className="px-3 py-3 text-right w-24">Payments</th>
-                          <th className="px-3 py-3 text-right w-24">Receipts</th>
+                          <th className="px-3 py-3 text-right w-24">{cardBatch ? 'Spent' : 'Payments'}</th>
+                          <th className="px-3 py-3 text-right w-24">{cardBatch ? 'Paid back' : 'Receipts'}</th>
                           <th className="px-3 py-3 text-right w-24">Balance</th>
                           <th className="px-3 py-3 min-w-[150px]">Type</th>
                           <th className="px-3 py-3 min-w-[150px]">Property</th>
@@ -1688,6 +1735,10 @@ export function StatementImportPage({ selectedCompany }) {
                                     <AlertTriangle className="w-3 h-3" />
                                     Duplicate
                                   </span>
+                                ) : row.status === 'SKIPPED' ? (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                                    Left out
+                                  </span>
                                 ) : row.status === 'APPROVED' ? (
                                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
                                     <Check className="w-3 h-3" />
@@ -1776,7 +1827,7 @@ export function StatementImportPage({ selectedCompany }) {
                 {/* Variance Status Pill Card */}
                 <div
                   className={`p-6 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
-                    reconciliationData.isBalanced
+                    statementAgrees
                       ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-100'
                       : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-100'
                   }`}
@@ -1784,12 +1835,12 @@ export function StatementImportPage({ selectedCompany }) {
                   <div className="flex items-center gap-4">
                     <div
                       className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${
-                        reconciliationData.isBalanced
+                        statementAgrees
                           ? 'bg-emerald-600 text-white'
                           : 'bg-amber-600 text-white'
                       }`}
                     >
-                      {reconciliationData.isBalanced ? (
+                      {statementAgrees ? (
                         <Check className="w-7 h-7" />
                       ) : (
                         <AlertTriangle className="w-7 h-7" />
@@ -1797,12 +1848,16 @@ export function StatementImportPage({ selectedCompany }) {
                     </div>
                     <div>
                       <h4 className="text-lg font-extrabold">
-                        {reconciliationData.isBalanced
+                        {noClosing
+                          ? 'NOT CHECKED YET'
+                          : statementAgrees
                           ? 'RECONCILED & BALANCED'
                           : 'DISCREPANCY / VARIANCE DETECTED'}
                       </h4>
                       <p className="text-xs opacity-85">
-                        {reconciliationData.isBalanced
+                        {noClosing
+                          ? `There is no statement closing balance to compare. Please compare the system balance below with your ${cardChosen ? 'card' : 'bank'} statement yourself.`
+                          : statementAgrees
                           ? 'Statement closing balance equals the central ledger balance exactly (£0.00 difference).'
                           : `There is a £${Math.abs(reconciliationData.variance).toFixed(2)} variance between the statement closing balance and the system ledger.`}
                       </p>
@@ -1814,7 +1869,7 @@ export function StatementImportPage({ selectedCompany }) {
                       Variance
                     </span>
                     <span className="text-2xl font-black font-mono">
-                      {formatGBP(reconciliationData.variance)}
+                      {noClosing ? 'N/A' : formatGBP(reconciliationData.variance)}
                     </span>
                   </div>
                 </div>
@@ -1831,9 +1886,7 @@ export function StatementImportPage({ selectedCompany }) {
                       <div className="py-2 flex justify-between">
                         <span className="text-slate-500">Statement Opening Balance</span>
                         <span className="font-bold font-mono">
-                          {reconciliationData.statementOpeningBalance !== null
-                            ? formatGBP(reconciliationData.statementOpeningBalance)
-                            : 'N/A'}
+                          {statementMoney(reconciliationData.statementOpeningBalance, cardChosen)}
                         </span>
                       </div>
                       <div className="py-2 flex justify-between text-emerald-600 dark:text-emerald-400">
@@ -1851,9 +1904,7 @@ export function StatementImportPage({ selectedCompany }) {
                       <div className="py-2.5 flex justify-between font-bold text-slate-900 dark:text-white text-sm">
                         <span>Statement Closing Balance</span>
                         <span className="font-mono">
-                          {reconciliationData.statementClosingBalance !== null
-                            ? formatGBP(reconciliationData.statementClosingBalance)
-                            : 'N/A'}
+                          {statementMoney(reconciliationData.statementClosingBalance, cardChosen)}
                         </span>
                       </div>
                     </div>
@@ -1869,7 +1920,7 @@ export function StatementImportPage({ selectedCompany }) {
                       <div className="py-2 flex justify-between">
                         <span className="text-slate-500">System Opening Balance</span>
                         <span className="font-bold font-mono">
-                          {formatGBP(reconciliationData.systemOpeningBalance)}
+                          {statementMoney(reconciliationData.systemOpeningBalance, cardChosen)}
                         </span>
                       </div>
                       <div className="py-2 flex justify-between text-emerald-600 dark:text-emerald-400">
@@ -1887,7 +1938,7 @@ export function StatementImportPage({ selectedCompany }) {
                       <div className="py-2.5 flex justify-between font-bold text-slate-900 dark:text-white text-sm">
                         <span>System Current Balance</span>
                         <span className="font-mono">
-                          {formatGBP(reconciliationData.systemCurrentBalance)}
+                          {statementMoney(reconciliationData.systemCurrentBalance, cardChosen)}
                         </span>
                       </div>
                     </div>
@@ -1982,6 +2033,7 @@ export function StatementImportPage({ selectedCompany }) {
                             <button
                               onClick={() => {
                                 setActiveBatchId(b._id);
+                                if (b.accountId?._id) setSelectedAccountId(b.accountId._id);
                                 setActiveTab('review');
                                 loadBatchRows(b._id);
                               }}
@@ -2059,7 +2111,7 @@ export function StatementImportPage({ selectedCompany }) {
                     .length || selectedRowIds.size}{' '}
                   transactions
                 </strong>{' '}
-                to the authoritative Central Ledger. This will create official financial vouchers and adjust the bank account liquidity.
+                to the authoritative Central Ledger. This will create official financial vouchers and change the {cardBatch ? 'credit card' : 'bank account'} balance.
               </p>
 
               {withoutHeadCount > 0 && (
@@ -2072,17 +2124,17 @@ export function StatementImportPage({ selectedCompany }) {
               {/* Financial Impact Breakdown Card */}
               <div className="bg-slate-50 dark:bg-slate-800/60 p-4 rounded-2xl border border-slate-200 dark:border-slate-700/60 space-y-2 text-xs">
                 <div className="flex justify-between items-center text-emerald-600 dark:text-emerald-400 font-bold">
-                  <span>Total Inflow (Receipts):</span>
+                  <span>{cardBatch ? 'Paid back:' : 'Total Inflow (Receipts):'}</span>
                   <span className="font-mono text-sm">+{formatGBP(totalInflows)}</span>
                 </div>
                 <div className="flex justify-between items-center text-rose-600 dark:text-rose-400 font-bold">
-                  <span>Total Outflow (Payments):</span>
+                  <span>{cardBatch ? 'Spent:' : 'Total Outflow (Payments):'}</span>
                   <span className="font-mono text-sm">-{formatGBP(totalOutflows)}</span>
                 </div>
                 <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex justify-between items-center font-extrabold text-slate-900 dark:text-white">
-                  <span>Net Liquidity Adjustment:</span>
+                  <span>{!cardBatch ? 'Net Liquidity Adjustment:' : totalOutflows > totalInflows ? 'Card debt goes up by:' : 'Card debt goes down by:'}</span>
                   <span className="font-mono text-sm">
-                    {formatGBP(totalInflows - totalOutflows)}
+                    {formatGBP(cardBatch ? Math.abs(totalInflows - totalOutflows) : totalInflows - totalOutflows)}
                   </span>
                 </div>
               </div>
@@ -2141,7 +2193,7 @@ export function StatementImportPage({ selectedCompany }) {
                     type="button"
                     onClick={handleConfirmPost}
                     disabled={postingLoading}
-                    className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-lg shadow-indigo-600/30 transition disabled:opacity-50 cursor-pointer"
+                    className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 !text-white font-bold text-xs shadow-lg shadow-indigo-600/30 transition disabled:opacity-50 cursor-pointer"
                   >
                     {postingLoading ? (
                       <>

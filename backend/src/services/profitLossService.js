@@ -158,10 +158,12 @@ function classifyEntry(tx, mortgagePaymentMap) {
   const hasMortgageSplit =
     tx.transactionType === 'MORTGAGE_PAYMENT' &&
     (mortgagePaymentMap.has(String(tx._id)) || mortgagePaymentMap.has(String(tx.voucherNo)));
+  // Interest charged by a card or lender is a cost, although the lender's name is in the details.
+  const isBankCharge = headLower === 'admin expenses' && subHeadLower === 'bank charges';
   const isLoanIdentified =
     headLower === 'loan' ||
     tx.categoryId?.type === 'LIABILITY_LOAN' ||
-    (!isKnownRent && !hasMortgageSplit && (LOAN_PATTERN.test(subHeadLower) || LOAN_PATTERN.test(narrationLower)));
+    (!isKnownRent && !hasMortgageSplit && (LOAN_PATTERN.test(subHeadLower) || (!isBankCharge && LOAN_PATTERN.test(narrationLower))));
 
   if (isLoanIdentified) {
     return {

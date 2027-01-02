@@ -53,6 +53,7 @@ export const LEDGER_GROUPS = [
       { id: 'PNL_TRENDS', label: 'Monthly Trend & Charts', page: 'profit-loss', view: 'TRENDS' },
       { id: 'PNL_EXCLUSIONS', label: 'Balance Sheet Exclusions', page: 'profit-loss', view: 'EXCLUSIONS' },
       { id: 'ALL_LEDGERS', label: 'All Ledger', page: 'reports', view: 'all-ledgers' },
+      { id: 'COMPANY_LOANS', label: 'Intra Company Loans', page: 'reports', view: 'company-loans' },
     ],
   },
 ];

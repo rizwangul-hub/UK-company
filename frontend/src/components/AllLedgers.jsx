@@ -8,7 +8,7 @@ import { formatGBP, formatUKDate } from '../utils/formatters.js';
 const cell = '!px-3 !py-2';
 const isMoney = (column) => column.type === 'money';
 
-function LedgerTable({ columns, ledger, from, onChanged }) {
+export function LedgerTable({ columns, ledger, from, onChanged, canEdit = true }) {
   const balance = columns.findIndex((column) => column.role === 'balance');
   const show = (value, i) => {
     if (i === balance) return formatGBP(value);
@@ -18,7 +18,7 @@ function LedgerTable({ columns, ledger, from, onChanged }) {
   const line = (label, amountAt) => (
     <tr className="font-bold text-slate-900 dark:text-white bg-slate-50 dark:bg-slate-800/60">
       {columns.map((column, i) => <td key={column.label} className={`${cell} ${isMoney(column) ? 'text-right tabular-nums whitespace-nowrap' : ''}`}>{i === 2 ? label : amountAt(i)}</td>)}
-      <td className={`${cell} print:hidden`} />
+      {canEdit && <td className={`${cell} print:hidden`} />}
     </tr>
   );
   return (
@@ -28,7 +28,7 @@ function LedgerTable({ columns, ledger, from, onChanged }) {
         <thead>
           <tr>
             {columns.map((column) => <th key={column.label} scope="col" className={`${cell} whitespace-nowrap ${isMoney(column) ? 'text-right' : 'text-left'}`}>{column.label}</th>)}
-            <th scope="col" className={`${cell} text-center print:hidden`}>Action</th>
+            {canEdit && <th scope="col" className={`${cell} text-center print:hidden`}>Action</th>}
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -38,9 +38,11 @@ function LedgerTable({ columns, ledger, from, onChanged }) {
               {row.cells.map((value, i) => (
                 <td key={columns[i].label} className={`${cell} ${isMoney(columns[i]) ? 'text-right tabular-nums whitespace-nowrap' : i < 2 ? 'whitespace-nowrap' : 'min-w-32'}`}>{show(value, i)}</td>
               ))}
-              <td className={`${cell} text-center whitespace-nowrap print:hidden`}>
-                <EntryActions transactionId={row.id} voucherNo={row.cells[1]} onChanged={onChanged} />
-              </td>
+              {canEdit && (
+                <td className={`${cell} text-center whitespace-nowrap print:hidden`}>
+                  <EntryActions transactionId={row.id} voucherNo={row.cells[1]} onChanged={onChanged} />
+                </td>
+              )}
             </tr>
           ))}
           {line('TOTAL', (i) => (i === balance ? formatGBP(ledger.end) : ledger.totals[i] === null ? '' : formatGBP(ledger.totals[i])))}

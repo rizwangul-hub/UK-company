@@ -27,8 +27,10 @@ const head = { label: 'Head', type: 'text', width: 135 };
 const account = { label: 'Account', type: 'text', width: 112 };
 const money = (label, role, width = 70) => ({ label, type: 'money', role, width });
 
+export const columnsFor = { date, voucher, details, head, account, money };
+
 /** One ledger: the balance is worked out here from its rows, so every ledger adds up the same way. */
-const makeLedger = (columns, { id, name, note = '', start = 0, showStart = false, figure = 'Total', rows }) => {
+export const makeLedger = (columns, { id, name, note = '', start = 0, showStart = false, figure = 'Total', rows }) => {
   const at = (role) => columns.findIndex((column) => column.role === role);
   const [plus, minus, balance] = [at('plus'), at('minus'), at('balance')];
   let running = round2(start);
@@ -92,14 +94,16 @@ export const composeAllLedgers = ({ companyId, from, to, pnl, entries, links, ac
 
   // 3. Money that is not income or a cost
   const otherColumns = [date, voucher, details, property, account, money('Money in', 'plus'), money('Money out', 'minus'), money('Received less paid', 'balance', 78)];
+  // The loan heads are also of the type TRANSFER, but only an entry with a second account of our own is a transfer.
+  const isOwnTransfer = (tx) => tx.classification === 'EXCLUDED_TRANSFER' && Boolean(linkOf(tx).counterAccountId);
   const otherRow = (tx) => {
-    const isTransfer = tx.classification === 'EXCLUDED_TRANSFER';
+    const isTransfer = isOwnTransfer(tx);
     return { entryId: idOf(tx), cells: [tx.date, text(tx.voucherNo), text(friendlyText(tx.narration)) || text(tx.reference), text(tx.propertyName), text(tx.accountName),
       isTransfer || tx.direction === 'IN' ? tx.amount : 0, isTransfer || tx.direction !== 'IN' ? tx.amount : 0] };
   };
   const headName = (tx) => {
     if (tx.reason === 'Mortgage principal repayment') return 'Mortgage capital repaid';
-    if (tx.classification === 'EXCLUDED_TRANSFER') return 'Transfers between own accounts';
+    if (isOwnTransfer(tx)) return 'Transfers between own accounts';
     return [...new Set([tx.head, tx.subHead].map(text).filter(Boolean))].join(' - ') || text(tx.categoryName) || 'Other';
   };
   const byDate = (a, b) => new Date(a.date) - new Date(b.date);

@@ -790,6 +790,15 @@ export const reportsAPI = {
       extension
     );
   },
+  getCompanyLoans: (params, config = {}) => cachedGet('/reports/company-loans', { params, ...config }),
+  downloadCompanyLoans: (format, params, company = 'company') => {
+    const extension = format === 'pdf' ? 'pdf' : 'xlsx';
+    return downloadReportFile(
+      api.get(`/reports/company-loans/${format}`, { params, responseType: 'blob' }),
+      `${company}_Intra_Company_Loans_${params.from}_to_${params.to}.${extension}`,
+      extension
+    );
+  },
   getLedgerPreview: async (params) => {
     const res = await api.post('/reports/ledger/preview', params);
     return res.data;
