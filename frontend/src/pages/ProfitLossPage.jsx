@@ -41,10 +41,19 @@ export function ProfitLossPage({ selectedCompany, viewTab = 'STATEMENT', onRepor
   const companySlug = selectedCompany?.slug || selectedCompany?.id || 'old-street';
   const cachedReport = getApiCache('/pnl', { params: { datePreset: 'THIS_YEAR' } });
 
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const activeFinancialStartYear = now.getMonth() === 0 ? currentYear - 1 : currentYear;
+  const activeFinancialYear = `${activeFinancialStartYear}-${activeFinancialStartYear + 1}`;
+  const activeUkTaxStartYear =
+    now.getMonth() < 3 || (now.getMonth() === 3 && now.getDate() < 6) ? currentYear - 1 : currentYear;
+  const activeUkTaxYear = `${activeUkTaxStartYear}-${activeUkTaxStartYear + 1}`;
+
   // Filter States
   const [datePreset, setDatePreset] = useState('THIS_YEAR');
   const [selectedPropertyId, setSelectedPropertyId] = useState('');
-  const [taxYear, setTaxYear] = useState('2025-2026');
+  const [taxYear, setTaxYear] = useState(activeUkTaxYear);
+  const [financialYear, setFinancialYear] = useState(activeFinancialYear);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
@@ -105,7 +114,7 @@ export function ProfitLossPage({ selectedCompany, viewTab = 'STATEMENT', onRepor
 
   useEffect(() => {
     fetchPnL();
-  }, [datePreset, selectedPropertyId, taxYear, selectedCompany]);
+  }, [datePreset, selectedPropertyId, taxYear, financialYear, selectedCompany]);
 
   const handleCustomDateSubmit = (e) => {
     e.preventDefault();
@@ -118,7 +127,12 @@ export function ProfitLossPage({ selectedCompany, viewTab = 'STATEMENT', onRepor
     datePreset,
     startDate: datePreset === 'CUSTOM' ? startDate : undefined,
     endDate: datePreset === 'CUSTOM' ? endDate : undefined,
-    taxYear: datePreset === 'UK_TAX_YEAR' ? taxYear : undefined,
+    taxYear:
+      datePreset === 'UK_TAX_YEAR'
+        ? taxYear
+        : datePreset === 'FINANCIAL_YEAR'
+          ? financialYear
+          : undefined,
   });
   const handleExportExcel = async () => {
     try {
@@ -306,19 +320,42 @@ export function ProfitLossPage({ selectedCompany, viewTab = 'STATEMENT', onRepor
               onChange={(e) => setDatePreset(e.target.value)}
               className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
-              <option value="THIS_YEAR">This Year (Calendar 2026)</option>
+              <option value="THIS_YEAR">This Year (Calendar {currentYear})</option>
+              <option value="FINANCIAL_YEAR">Financial Year (1 Feb – 31 Jan)</option>
               <option value="THIS_MONTH">This Month</option>
               <option value="LAST_MONTH">Last Month</option>
               <option value="THIS_QUARTER">This Quarter</option>
-              <option value="LAST_YEAR">Last Year (2025)</option>
+              <option value="LAST_YEAR">Last Year ({currentYear - 1})</option>
               <option value="UK_TAX_YEAR">UK Tax Year (6 Apr – 5 Apr)</option>
               <option value="CUSTOM">Custom Date Range</option>
               <option value="ALL">All Time (Full Ledger History)</option>
             </select>
           </div>
 
-          {/* Tax Year or Custom Date */}
-          {datePreset === 'UK_TAX_YEAR' ? (
+          {/* Financial Year, Tax Year or Custom Date */}
+          {datePreset === 'FINANCIAL_YEAR' ? (
+            <div>
+              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                Select Financial Year (1 Feb – 31 Jan)
+              </label>
+              <select
+                value={financialYear}
+                onChange={(e) => setFinancialYear(e.target.value)}
+                className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                {[0, 1, 2].map((offset) => {
+                  const y = activeFinancialStartYear - offset;
+                  const val = `${y}-${y + 1}`;
+                  const tag = offset === 0 ? 'Current Financial Year' : offset === 1 ? 'Previous Financial Year' : 'Historical Financial Year';
+                  return (
+                    <option key={val} value={val}>
+                      {y} / {y + 1} (1 Feb {y} – 31 Jan {y + 1}) · {tag}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+          ) : datePreset === 'UK_TAX_YEAR' ? (
             <div>
               <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
                 Select UK Tax Year
@@ -328,9 +365,16 @@ export function ProfitLossPage({ selectedCompany, viewTab = 'STATEMENT', onRepor
                 onChange={(e) => setTaxYear(e.target.value)}
                 className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
               >
-                <option value="2026-2027">2026 / 2027 (Current UK Tax Year)</option>
-                <option value="2025-2026">2025 / 2026 (Previous UK Tax Year)</option>
-                <option value="2024-2025">2024 / 2025 (Historical Tax Year)</option>
+                {[0, 1, 2].map((offset) => {
+                  const y = activeUkTaxStartYear - offset;
+                  const val = `${y}-${y + 1}`;
+                  const tag = offset === 0 ? 'Current UK Tax Year' : offset === 1 ? 'Previous UK Tax Year' : 'Historical Tax Year';
+                  return (
+                    <option key={val} value={val}>
+                      {y} / {y + 1} ({tag})
+                    </option>
+                  );
+                })}
               </select>
             </div>
           ) : datePreset === 'CUSTOM' ? (

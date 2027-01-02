@@ -412,6 +412,26 @@ export function parsePnLDateRange(datePreset = 'THIS_YEAR', startDate, endDate, 
       break;
     }
 
+    case 'FINANCIAL_YEAR': {
+      // Company Financial Year runs from 1 February to 31 January
+      let startYear;
+      if (taxYear && taxYear.includes('-')) {
+        startYear = parseInt(taxYear.split('-')[0], 10);
+      } else {
+        // In January (month 0), the active 1 Feb – 31 Jan year started in the previous calendar year
+        startYear = curMonth === 0 ? curYear - 1 : curYear;
+      }
+
+      periodStart = new Date(Date.UTC(startYear, 1, 1, 0, 0, 0, 0)); // 1 Feb
+      periodEnd = new Date(Date.UTC(startYear + 1, 1, 0, 23, 59, 59, 999)); // 31 Jan
+      periodLabel = `Financial Year ${startYear}/${startYear + 1} (1 Feb – 31 Jan)`;
+
+      previousStart = new Date(Date.UTC(startYear - 1, 1, 1, 0, 0, 0, 0));
+      previousEnd = new Date(Date.UTC(startYear, 1, 0, 23, 59, 59, 999));
+      previousLabel = `Financial Year ${startYear - 1}/${startYear} (1 Feb – 31 Jan)`;
+      break;
+    }
+
     case 'UK_TAX_YEAR': {
       // Standard UK Tax Year runs from 6 April to 5 April
       let startYear;
