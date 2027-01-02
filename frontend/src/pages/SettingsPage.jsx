@@ -866,6 +866,7 @@ export function SettingsPage({ user }) {
             { id: 'INCOME', label: 'Income & Rent Heads' },
             { id: 'FINANCE_COST', label: 'Finance & Mortgages' },
             { id: 'CAPITAL_EXPENDITURE', label: 'Capital Works' },
+            { id: 'OWNER_EQUITY', label: 'Capital and Reserves' },
           ].map((pill) => (
             <button
               key={pill.id}
@@ -1011,6 +1012,7 @@ export function SettingsPage({ user }) {
                     <option value="INCOME">Income / Sundry</option>
                     <option value="FINANCE_COST">Finance Cost</option>
                     <option value="CAPITAL_EXPENDITURE">Capital Expenditure</option>
+                    <option value="OWNER_EQUITY">Capital and Reserves</option>
                   </select>
                 </div>
 
@@ -1126,6 +1128,7 @@ export function SettingsPage({ user }) {
                     <option value="INCOME">Income / Sundry</option>
                     <option value="FINANCE_COST">Finance Cost</option>
                     <option value="CAPITAL_EXPENDITURE">Capital Expenditure</option>
+                    <option value="OWNER_EQUITY">Capital and Reserves</option>
                   </select>
                 </div>
 

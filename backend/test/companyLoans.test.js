@@ -72,7 +72,8 @@ test('NAMES: the company is found however it is written', () => {
   assert.equal(party(''), 'person:No name written');
   assert.equal(party('Some Person', 'Director Loan'), 'director:Director Loan');
   assert.equal(party('Director loan', 'Loan'), 'director:Director Loan');
-  assert.equal(party('', 'Funding Circle'), null);
+  assert.equal(party('Loan', 'A Family Member'), 'person:A Family Member');
+  for (const name of ['Funding Circle', 'Capital on Tap', 'Remortgage', 'Reserves b/f (not a loan)', 'HMRC balance owed b/f', 'Accruals b/f', 'Sundry Creditors b/f']) assert.equal(party(name, name), null, name);
   assert.equal(party('', 'Old Street Holdings Savings', 'homewards'), null);
 });
 

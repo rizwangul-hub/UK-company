@@ -65,6 +65,37 @@ test('REPORT: profit, balance sheet and bank agree, with earlier entries in the 
   assert.deepEqual(rowOf(report, 'interest-payments', '104 Pretoria Road').slice(2, 5), [0, 400, 400]);
 });
 
+test('CAPITAL: reserves stand under capital and not under what the company owes', async () => {
+  const equity = { name: 'Share issue', type: 'OWNER_EQUITY' };
+  const jv = { accountId: null, gvKind: 'OTHER' };
+  const entries = (reserves) => [
+    tx('2026-01-31', 5000, 'Loan', reserves, { ...jv, categoryId: { name: reserves, type: 'TRANSFER' } }),
+    tx('2026-01-31', -5000, 'Property Purchase', 'Property Cost b/f', jv),
+    tx('2026-01-31', 300, 'Loan', 'Accruals b/f', jv),
+    tx('2026-01-31', -300, 'Property Purchase', 'Property Cost b/f', jv),
+    tx('2026-02-10', 1200, 'Income', 'Rent'),
+  ];
+  const before = compose(entries('Old Lender'));
+  const list = [...entries('Reserves b/f (not a loan)'), tx('2026-03-01', 50, 'Capital', 'Share issue', { categoryId: equity, subHeadId: equity })];
+  const report = compose(list);
+  assert.ok(isBalanced(report));
+  assert.equal(rowOf(before, 'balance-sheet', 'NET ASSETS (assets less liabilities)')[3], 1300);
+  assert.equal(rowOf(report, 'balance-sheet', 'NET ASSETS (assets less liabilities)')[3], 6350);
+  assert.equal(rowOf(report, 'balance-sheet', 'TOTAL LIABILITIES')[3], 300);
+  const rows = report.tables.find((t) => t.id === 'balance-sheet').rows;
+  const from = rows.findIndex((r) => r.cells[0] === 'CAPITAL AND RESERVES');
+  assert.deepEqual(rows.slice(from + 1).map((r) => r.cells.slice(0, 4)), [
+    ['Share issue', 0, 50, 50], ['Reserves b/f (not a loan)', 5000, 0, 5000], ['Other opening capital', 100, 0, 100],
+    ['Profit for the period (after tax)', 0, 1200, 1200], ['TOTAL CAPITAL AND RESERVES', 5100, 1250, 6350],
+  ]);
+  // In the month of the entry itself it is a movement, and the sheet still agrees.
+  assert.ok(isBalanced(compose(list, { months: ['2026-01', '2026-02'] })));
+  for (const entry of [list[0], list.at(-1)]) assert.equal(classifyTransaction(entry).classification, 'EXCLUDED_EQUITY');
+  assert.equal(classifyTransaction(tx('2026-02-01', -9, 'Admin Expenses', 'Reserve Fund', { categoryId: { name: 'Reserve Fund', type: 'OPERATING_EXPENSE' } })).classification, 'OPERATING_EXPENSE');
+  assert.ok((await monthlyReportExcel(report)).length > 1000);
+  assert.ok((await monthlyReportPdf(report)).length > 1000);
+});
+
 test('REPORT: a mortgage payment is split, and moving money between own accounts is not profit', () => {
   const payment = tx('2026-02-10', -1000, 'Interest Expenses', '', { transactionType: 'MORTGAGE_PAYMENT' });
   const report = compose(

@@ -1,3 +1,4 @@
+import { isCapitalHead } from '../utils/capitalHeads.js';
 import Transaction from '../models/Transaction.js';
 import Property from '../models/Property.js';
 import MortgagePayment from '../models/MortgagePayment.js';
@@ -126,6 +127,18 @@ function classifyEntry(tx, mortgagePaymentMap) {
       isExcluded: true,
       isProfitLoss: false,
       reason: 'Tenant deposit held (owed back to the tenant)',
+      pnlAmount: 0,
+    };
+  }
+
+  // Capital and reserves are the owners' own share, so money put in or taken out is never income or a cost.
+  if (!tx.counterAccountId && isCapitalHead(tx)) {
+    return {
+      classification: 'EXCLUDED_EQUITY',
+      subType: tx.subHead || 'CAPITAL_AND_RESERVES',
+      isExcluded: true,
+      isProfitLoss: false,
+      reason: 'Capital and reserves (Balance Sheet)',
       pnlAmount: 0,
     };
   }

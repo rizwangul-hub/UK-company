@@ -435,6 +435,7 @@ export function HeadSubHeadHierarchyView({ selectedCompany }) {
               <option value="FINANCE_COST">Finance Cost</option>
               <option value="TRANSFER">Loan &amp; Transfer</option>
               <option value="CAPITAL_EXPENDITURE">Capital Expenditure</option>
+                  <option value="OWNER_EQUITY">Capital and Reserves</option>
             </select>
 
             <button
@@ -748,6 +749,7 @@ export function HeadSubHeadHierarchyView({ selectedCompany }) {
                   <option value="FINANCE_COST">Finance Cost (Mortgages)</option>
                   <option value="TRANSFER">Loan &amp; Transfers</option>
                   <option value="CAPITAL_EXPENDITURE">Capital Expenditure</option>
+                  <option value="OWNER_EQUITY">Capital and Reserves</option>
                 </select>
               </div>
 

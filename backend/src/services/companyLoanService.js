@@ -30,6 +30,8 @@ const OWN_NAMES = [
 ];
 const SHARED_HEAD = /^(loans?|int(ra|er)[\s-]*company loans?|)$/i;
 const DIRECTOR = /\bdirector'?s?'?\s+loan\b/i;
+// Sub heads of Loan that are a bank lender, the company's own savings, or only kept there by the accountant.
+const NOT_A_LOAN = /\b(funding circle|capital on ta[bp]|(re)?mortgages?|savings?|reserves?|accruals?|hmrc|creditors?|deposits?|share capital)\b/i;
 const BROUGHT_FORWARD = /\bb\/f\b|\bbrought forward\b|\bopening balance\b/i;
 const LIMITED = /((?:[\w&'.-]+ ){1,5}(?:ltd|limited|plc|llp))\b\.?/i;
 // Words that come before the name: "Loan to", "Opening balance b/f 31/01/2026 -".
@@ -54,7 +56,7 @@ export const partyOf = ({ subHead = '', narration = '' }, companyId) => {
   const sub = String(subHead || '').trim();
   // One account for the director, whoever the money was paid to: its opening balance carries no name.
   if (DIRECTOR.test(sub) || (SHARED_HEAD.test(sub) && DIRECTOR.test(narration))) return { key: 'director', name: 'Director Loan', kind: 'director' };
-  if (!SHARED_HEAD.test(sub)) return find(sub);
+  if (!SHARED_HEAD.test(sub)) return find(sub) || (NOT_A_LOAN.test(sub) ? null : { key: `name:${keyOf(sub)}`, name: sub, kind: 'person' });
   const company = find(narration);
   if (company || !/company/i.test(sub)) return company;
   const name = clean(narration).slice(0, 60);

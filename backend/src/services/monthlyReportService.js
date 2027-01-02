@@ -7,6 +7,7 @@ import TenancyAgreement from '../models/TenancyAgreement.js';
 import Transaction from '../models/Transaction.js';
 import Unit from '../models/Unit.js';
 import { getCompanyById } from '../config/companies.js';
+import { isCapitalHead } from '../utils/capitalHeads.js';
 import { isCard } from '../utils/accountTypes.js';
 import { accountMovement, round2 } from './ledgerService.js';
 import { rentReceiptTransactionIds } from './ledgerScopes.js';
@@ -88,7 +89,7 @@ const loanLine = (subHead, narration) => {
 
 /**
  * Where one entry belongs. Returns [{ section, line, cash }], where cash is money in (+) or out (-).
- * Sections: income, expense, finance, tax (profit and loss); asset, liability (balance sheet).
+ * Sections: income, expense, finance, tax (profit and loss); asset, liability, equity (balance sheet).
  */
 export const linesFor = (tx, { mortgageSplits = new Map(), rentReceiptIds = new Set() } = {}) => {
   // Moving money between the company's own accounts changes nothing it owns or owes.
@@ -107,7 +108,7 @@ export const linesFor = (tx, { mortgageSplits = new Map(), rentReceiptIds = new 
     case 'FINANCE_COST': return one('finance', 'Mortgage interest');
     case 'CAPITAL_EXPENDITURE': return one('asset', 'Property purchases');
     case 'LIABILITY_LOAN': return one('liability', loanLine(subHead, narration));
-    case 'OWNER_EQUITY': return one('liability', 'Owner money in and drawings');
+    case 'OWNER_EQUITY': return one('equity', subHead || 'Owner money in and drawings');
     case 'INTERNAL_TRANSFER':
     case 'EXCLUDED_FROM_PNL': return one('liability', subHead || 'Other balance sheet items');
     case 'NEEDS_REVIEW': return one('liability', NOT_CATEGORISED);
@@ -128,6 +129,8 @@ export const linesFor = (tx, { mortgageSplits = new Map(), rentReceiptIds = new 
 
   // A tenant's deposit is owed back to the tenant, so it is never income or a cost.
   if (/\bdeposits? held\b/i.test(subHead)) return one('liability', subHead);
+  // Reserves belong to the owners: nobody has to be paid back.
+  if (isCapitalHead(tx)) return one('equity', subHead || head || 'Capital and reserves');
   const isRentalHead = (tx.subHeadId || tx.categoryId)?.isRentalHead && (!subHead || !tx.subHeadId || /rent/i.test(subHead));
   if (/^rent$/i.test(subHead) || rentReceiptIds.has(idOf(tx)) || (isRentalHead && !/refund|energy/i.test(subHead))) return one('income', RENT);
   if (/^income$/i.test(head) || type === 'INCOME') {
@@ -141,7 +144,6 @@ export const linesFor = (tx, { mortgageSplits = new Map(), rentReceiptIds = new 
   if (/interest/i.test(names) || type === 'FINANCE_COST' || tx.transactionType === 'MORTGAGE_PAYMENT') return one('finance', 'Mortgage interest');
   if (/cash withdrawal/i.test(names)) return one('liability', 'Cash withdrawals (drawings)');
   if (/\bloans?\b|saving|borrowing/i.test(names) || type === 'LIABILITY_LOAN') return one('liability', loanLine(subHead, narration));
-  if (type === 'OWNER_EQUITY') return one('liability', 'Owner money in and drawings');
   if (/expense/i.test(head) || type === 'OPERATING_EXPENSE') return one('expense', expenseLine(subHead, narration));
   return one('liability', NOT_CATEGORISED);
 };
@@ -163,7 +165,7 @@ export const composeMonthlyReport = ({
   const blank = () => months.map(() => 0);
   const mortgageSplits = new Map(mortgagePayments.filter((p) => p.transactionId).map((p) => [idOf(p.transactionId), p]));
 
-  const sections = Object.fromEntries(['income', 'expense', 'finance', 'tax', 'asset', 'liability'].map((s) => [s, new Map()]));
+  const sections = Object.fromEntries(['income', 'expense', 'finance', 'tax', 'asset', 'liability', 'equity'].map((s) => [s, new Map()]));
   const mapping = new Map();
   const rentRows = [];
   const interestRows = [];
@@ -175,7 +177,7 @@ export const composeMonthlyReport = ({
     const at = position.get(month);
     for (const { section, line, cash } of linesFor(tx, { mortgageSplits, rentReceiptIds })) {
       // Costs and assets are shown as positive figures when money goes out.
-      const amount = ['income', 'liability'].includes(section) ? cash : -cash;
+      const amount = ['income', 'liability', 'equity'].includes(section) ? cash : -cash;
       if (!sections[section].has(line)) sections[section].set(line, { opening: 0, values: blank() });
       const target = sections[section].get(line);
       if (at === undefined) { target.opening += amount; continue; }
@@ -246,6 +248,8 @@ export const composeMonthlyReport = ({
   const owed = linesOf('liability').sort((a, b) => (a.label === NOT_CATEGORISED) - (b.label === NOT_CATEGORISED)
     || (b.label === MORTGAGE_LOANS) - (a.label === MORTGAGE_LOANS) || largestFirst(a, b));
 
+  const reserves = linesOf('equity').sort(largestFirst);
+
   const sheet = [];
   const put = (row) => sheet.push(row) - 1;
   const balanceRow = (label, opening, movement, note = '', extra = {}) =>
@@ -271,15 +275,23 @@ export const composeMonthlyReport = ({
   const totalOwed = balanceBlock(owedRows, 'TOTAL LIABILITIES');
   const netAssets = balanceTotal('NET ASSETS (assets less liabilities)', [[1, totalAssets], [-1, totalOwed]], '', 'grand');
   put(heading('CAPITAL AND RESERVES'));
-  const capital = balanceRow('Opening capital and reserves', sheet[netAssets].cells[1], 0, 'Equal to the opening net assets.');
+  const reserveRows = reserves.map((line) => balanceRow(line.label, line.opening, sum(line.values)));
+  const capital = reserves.length
+    ? balanceRow('Other opening capital', sheet[netAssets].cells[1] - sum(reserves.map((line) => line.opening)), 0, 'The rest of the opening net assets, with the profit made before this period.')
+    : balanceRow('Opening capital and reserves', sheet[netAssets].cells[1], 0, 'Equal to the opening net assets.');
   const profit = balanceRow('Profit for the period (after tax)', 0, figure(afterTax), 'From the Profit and Loss.');
-  const totalCapital = balanceBlock([capital, profit], 'TOTAL CAPITAL AND RESERVES');
+  const totalCapital = balanceBlock([...reserveRows, capital, profit], 'TOTAL CAPITAL AND RESERVES');
 
   const movements = [heading('ASSETS: money paid out')];
   for (const { label, values } of assets) movements.push(monthlyRow(label, values));
   movements.push(heading('LIABILITIES: money received less money paid back'));
   for (const { label, values } of owed) movements.push(monthlyRow(label, values));
   if (cards.length) movements.push(monthlyRow('Credit cards owed', months.map((own) => -movedIn(cards, (month) => month === own) || 0)));
+
+  if (reserves.length) {
+    movements.push(heading('CAPITAL AND RESERVES: money put in less money taken out'));
+    for (const { label, values } of reserves) movements.push(monthlyRow(label, values));
+  }
 
   // --- Rent receipts ---------------------------------------------------------------------------
   const propertyById = new Map(properties.map((p) => [idOf(p), p]));
@@ -420,7 +432,7 @@ export const composeMonthlyReport = ({
 
   const money = (label, key) => ({ label, type: 'money', ...(key ? { key } : {}) });
   const text = (label) => ({ label, type: 'text' });
-  const sectionNames = { income: 'Income', expense: 'Operating expenses', finance: 'Mortgage interest', tax: 'Corporation tax', asset: 'Balance sheet: assets', liability: 'Balance sheet: liabilities' };
+  const sectionNames = { income: 'Income', expense: 'Operating expenses', finance: 'Mortgage interest', tax: 'Corporation tax', asset: 'Balance sheet: assets', liability: 'Balance sheet: liabilities', equity: 'Balance sheet: capital and reserves' };
   const rentColumns = withMonths([text('Property'), text('Unit'), money('Gross rent (pm)'), money('Agent fee'), money('Net rent (pm)'), { label: 'Due day', type: 'number' }]);
   const interestColumns = withMonths([text('Property'), text('Lender')], [money('Average per month paid'), { label: 'Payments', type: 'number' }]);
   const averageColumn = interestColumns.length - 2;
