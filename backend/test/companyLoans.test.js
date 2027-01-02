@@ -48,6 +48,9 @@ before(async () => {
   await tx('old-street', '2026-02-13', 'OUT', 5, 'intra', 'Faster payment to Sample Trading Limited');
   await tx('old-street', '2026-02-14', 'IN', 77, 'intra', 'A Person');
   await tx('old-street', '2026-02-15', 'OUT', 1000, 'director', 'Director Name Ltd');
+  await tx('old-street', '2026-01-31', 'IN', 4000, 'director', "Opening balance b/f 31/01/2026 - Director's account", { ...jv, gvKind: 'OTHER', voucherNo: 'JV-3' });
+  await tx('old-street', '2026-01-10', 'IN', 60, 'intra', 'Settled Trading Ltd');
+  await tx('old-street', '2026-01-20', 'OUT', 60, 'intra', 'Settled Trading Ltd');
   await tx('old-street', '2026-02-16', 'OUT', 1000, 'saving', 'Old Street Holdings Savings');
   await tx('old-street', '2026-02-17', 'OUT', 1000, 'intra', 'Homeward Properties Ltd', { isDeleted: true });
   await tx('old-street', '2026-02-18', 'OUT', 40, 'intra', 'Cash for office', { transactionType: 'TRANSFER', head: 'Transfer', subHead: '', headId: null, subHeadId: null, categoryId: null, counterAccountId: at['old-street'].cash });
@@ -67,7 +70,8 @@ test('NAMES: the company is found however it is written', () => {
   assert.equal(party('Anything', 'Sample Trading Ltd'), 'other:Sample Trading Ltd');
   assert.equal(party('A Person'), 'person:A Person');
   assert.equal(party(''), 'person:No name written');
-  assert.equal(party('Some Lender Ltd', 'Director Loan'), null);
+  assert.equal(party('Some Person', 'Director Loan'), 'director:Director Loan');
+  assert.equal(party('Director loan', 'Loan'), 'director:Director Loan');
   assert.equal(party('', 'Funding Circle'), null);
   assert.equal(party('', 'Old Street Holdings Savings', 'homewards'), null);
 });
@@ -79,9 +83,11 @@ test('BALANCES: opening, received, paid and closing with each company', async ()
   assert.deepEqual(figures(ledgerOf(report, 'Homewards Properties Ltd')), [0, 10, 30, -20]);
   assert.deepEqual(figures(ledgerOf(report, 'Sample Trading Ltd')), [90, 25, 5, 110]);
   assert.equal(ledgerOf(report, 'Sample Trading Ltd').position, 'We owe them £110.00');
-  assert.deepEqual(report.groups.map((g) => [g.name, g.ledgers.length]), [['Our companies', 5], ['Other companies', 1], ['Other names under Intra Company Loan', 1]]);
-  assert.deepEqual(figures(ledgerOf(report, 'Best Standard Properties Ltd')), [0, 0, 0, 0]);
-  assert.equal(report.groups[0].total.amount, -220);
+  assert.deepEqual(report.groups.map((g) => [g.name, g.ledgers.length]), [['All loans', 5]]);
+  // One list: our companies, the director, then the rest. No loan, or one settled before the period, is not listed.
+  assert.deepEqual(report.groups[0].ledgers.map((l) => l.name), ['Global Standard Properties Ltd', 'Homewards Properties Ltd', 'Director Loan', 'A Person', 'Sample Trading Ltd']);
+  assert.deepEqual(figures(ledgerOf(report, 'Director Loan')), [4000, 0, 1000, 3000]);
+  assert.equal(report.groups[0].total.amount, 2967);
 });
 
 test('OPENING: a balance brought forward inside the period is the opening balance, not a loan received', async () => {
@@ -106,8 +112,8 @@ test('CHECK: the other company\'s own records are compared', async () => {
 
 test('ALL: every company in one report, but only those the user may see', async () => {
   const report = await buildCompanyLoans('old-street', { ...period, all: '1' });
-  assert.deepEqual(report.groups.map((g) => g.name), ['Old Street Holdings Ltd: our companies', 'Old Street Holdings Ltd: other companies', 'Old Street Holdings Ltd: other names under Intra Company Loan', 'Homewards Properties Ltd: our companies']);
-  assert.match(report.note, /No company loan is entered yet for: Best Standard Properties Ltd/);
+  assert.deepEqual(report.groups.map((g) => g.name), ['Old Street Holdings Ltd', 'Homewards Properties Ltd']);
+  assert.match(report.note, /No loan is entered in this period for: Best Standard Properties Ltd/);
   const out = {};
   const res = { status(code) { out.status = code; return res; }, json(body) { out.body = body; return res; } };
   await getCompanyLoans({ companyId: 'homewards', query: { ...period, all: '1' }, user: { allowedCompanies: ['homewards'] } }, res);

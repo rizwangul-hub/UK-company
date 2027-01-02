@@ -14,12 +14,11 @@ function Balances({ group, onOpen }) {
   return (
     <section className="space-y-2">
       <h3 className="text-base font-bold text-slate-900 dark:text-white">{group.name}</h3>
-      <p className="text-xs text-slate-600 dark:text-slate-400">{group.note}</p>
       <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700" tabIndex={0} role="region" aria-label={`${group.name}: balances`}>
         <table className="ledger-table w-full text-slate-800 dark:text-slate-200">
           <thead>
             <tr>
-              {['Company', 'Opening balance', 'Received', 'Paid', 'Closing balance', 'Who owes', 'Their own records'].map((label, i) => (
+              {['Name', 'Opening balance', 'Received', 'Paid', 'Closing balance', 'Who owes', 'Their own records'].map((label, i) => (
                 <th key={label} scope="col" className={`${cell} whitespace-nowrap ${i > 0 && i < 5 ? 'text-right' : 'text-left'}`}>{label}</th>
               ))}
             </tr>
@@ -47,7 +46,7 @@ function Balances({ group, onOpen }) {
   );
 }
 
-/** Loans between companies: every balance first, then the full ledger of each company. */
+/** The company's loans: every balance in one list, then the full ledger of each. */
 export default function CompanyLoans({ selectedCompany }) {
   const [report, setReport] = useState(null);
   const [period, setPeriod] = useState(lastTwelveMonths);
@@ -76,8 +75,6 @@ export default function CompanyLoans({ selectedCompany }) {
   }, [selectedCompany?.id]);
 
   const open = (id) => document.getElementById(placeOf(id))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  // A company without a loan has only its line of zeros above.
-  const withEntries = (group) => group.ledgers.filter((ledger) => ledger.count || ledger.start);
 
   return (
     <div className="space-y-5">
@@ -111,13 +108,13 @@ export default function CompanyLoans({ selectedCompany }) {
             <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">{report.note}</p>
           </div>
           {report.groups.map((group) => <Balances key={group.key} group={group} onOpen={open} />)}
-          {report.groups.length === 0 && <p className="text-sm text-slate-700 dark:text-slate-300">No company loan is entered yet.</p>}
+          {report.groups.length === 0 && <p className="text-sm text-slate-700 dark:text-slate-300">No loan is entered in this period.</p>}
 
-          {report.groups.some((group) => withEntries(group).length) && <h2 className="pt-2 text-lg font-bold text-slate-900 dark:text-white">Full ledger of each company</h2>}
-          {report.groups.flatMap((group) => withEntries(group).map((ledger) => (
+          {report.groups.length > 0 && <h2 className="pt-2 text-lg font-bold text-slate-900 dark:text-white">Full ledger of each loan</h2>}
+          {report.groups.flatMap((group) => group.ledgers.map((ledger) => (
             <section key={ledger.id} id={placeOf(ledger.id)} className="scroll-mt-24 rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
               <h3 className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-3 text-sm font-bold text-slate-900 dark:text-white">
-                <span>{report.all ? `${group.name.split(':')[0]} with ${ledger.name}` : ledger.name}</span>
+                <span>{report.all ? `${group.name}: ${ledger.name}` : ledger.name}</span>
                 <span className="tabular-nums">{ledger.position}</span>
               </h3>
               <LedgerTable

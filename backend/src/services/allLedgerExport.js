@@ -42,7 +42,7 @@ export function allLedgersPdf(report) {
   const loanRow = (label, { start, received, paid, amount }, position = '', check = '') => [label, ...[start, received, paid, amount].map((value) => formatGBP(value)), position, check];
   const loans = () => section(report.title, [{
     heading: 'Balances', note: `${report.note} Click a line to open its ledger.`, dense: true, empty: 'No entries.',
-    columns: [text('Company', 185), number('Opening balance', 82), number('Received', 78), number('Paid', 78), number('Closing balance', 82), text('Who owes', 125), text('Their own records', 120)],
+    columns: [text('Name', 185), number('Opening balance', 82), number('Received', 78), number('Paid', 78), number('Closing balance', 82), text('Who owes', 125), text('Their own records', 120)],
     rows: report.groups.flatMap((group) => [
       { style: 'heading', cells: [group.name, '', '', '', '', '', ''] },
       ...group.ledgers.map((ledger, i) => ({ style: 'link', goTo: `${group.key}-${i}`, cells: loanRow(ledger.name, loanFigures(ledger), ledger.position, ledger.check) })),
@@ -185,7 +185,7 @@ export async function allLedgersExcel(report) {
   });
 
   if (report.title) {
-    contents.getRow(5).values = ['Company (click to open its ledger)', 'Opening balance', 'Received', 'Paid', 'Closing balance', 'Who owes', 'Their own records'];
+    contents.getRow(5).values = ['Name (click to open its ledger)', 'Opening balance', 'Received', 'Paid', 'Closing balance', 'Who owes', 'Their own records'];
     styleReportBand(contents, 5, 'header', 7);
     let line = 6;
     groups.forEach((group, g) => {

@@ -8,9 +8,9 @@ import { round2 } from './ledgerService.js';
 import { friendlyText } from './reportPresentation.js';
 
 /**
- * Loans between companies: the opening balance, money received, money paid and closing balance with every
- * other company, and the full ledger of each. An entry belongs to it by its head (Loan) and the company is
- * the sub head's own name ("Camden Cycles Ltd") or, under the shared "Intra Company Loan", the details.
+ * The company's loans: the opening balance, money received, money paid and closing balance with every other
+ * company and the director, and the full ledger of each. An entry belongs to it by its head (Loan) and the
+ * company is the sub head's own name ("Camden Cycles Ltd") or, under the shared "Intra Company Loan", the details.
  * A plus balance is money this company owes, and a minus is money it is owed.
  */
 
@@ -29,6 +29,7 @@ const OWN_NAMES = [
   ['global-standard', /\bglob(al|le|el)\s+stand[ae]r[dt]\b/i],
 ];
 const SHARED_HEAD = /^(loans?|int(ra|er)[\s-]*company loans?|)$/i;
+const DIRECTOR = /\bdirector'?s?'?\s+loan\b/i;
 const BROUGHT_FORWARD = /\bb\/f\b|\bbrought forward\b|\bopening balance\b/i;
 const LIMITED = /((?:[\w&'.-]+ ){1,5}(?:ltd|limited|plc|llp))\b\.?/i;
 // Words that come before the name: "Loan to", "Opening balance b/f 31/01/2026 -".
@@ -41,7 +42,7 @@ const clean = (value) => {
 };
 const keyOf = (name) => name.toLowerCase().replace(/\b(ltd|limited)\b\.?/g, 'ltd').replace(/[^a-z0-9]+/g, ' ').trim();
 
-/** Who a loan entry is with: { key, name, kind }, or null when it is not a loan between companies. kind: own, other or person. */
+/** Who a loan entry is with: { key, name, kind }, or null when it does not belong in this report (a bank lender). kind: own, director, other or person. */
 export const partyOf = ({ subHead = '', narration = '' }, companyId) => {
   const find = (text) => {
     if (/\bsavings?\b/i.test(text)) return null; // the company's own savings account
@@ -51,6 +52,8 @@ export const partyOf = ({ subHead = '', narration = '' }, companyId) => {
     return name && !OWN_NAMES.some(([, pattern]) => pattern.test(name)) ? { key: keyOf(name), name, kind: 'other' } : null;
   };
   const sub = String(subHead || '').trim();
+  // One account for the director, whoever the money was paid to: its opening balance carries no name.
+  if (DIRECTOR.test(sub) || (SHARED_HEAD.test(sub) && DIRECTOR.test(narration))) return { key: 'director', name: 'Director Loan', kind: 'director' };
   if (!SHARED_HEAD.test(sub)) return find(sub);
   const company = find(narration);
   if (company || !/company/i.test(sub)) return company;
@@ -58,20 +61,16 @@ export const partyOf = ({ subHead = '', narration = '' }, companyId) => {
   return { key: `name:${keyOf(name)}`, name: name || 'No name written', kind: 'person' };
 };
 
-const KINDS = [
-  ['own', 'Our companies', 'Loans with the other companies of the group.'],
-  ['other', 'Other companies', 'Limited companies outside the group.'],
-  ['person', 'Other names under Intra Company Loan', 'These entries use the Intra Company Loan head, but the details do not name a limited company.'],
-];
+// Our own companies and the director come first in the list.
+const rank = ({ kind }) => ({ own: 0, director: 1 }[kind] ?? 2);
 
 const { date, voucher, details, head, account, money } = columnsFor;
 const columns = [date, voucher, { ...details, width: 220 }, head, account, money('Received', 'plus'), money('Paid', 'minus'), money('Balance', 'balance', 78)];
 
 /** One company's loans, put together from plain records. entries: its posted loan entries up to the last day, oldest first. */
-export const composeCompanyBook = ({ companyId, from, entries, showAll }) => {
+export const composeCompanyBook = ({ companyId, from, entries }) => {
   const companyName = getCompanyById(companyId).legalName;
   const parties = new Map();
-  if (showAll) for (const one of COMPANIES) if (one.id !== companyId) parties.set(one.id, { key: one.id, name: one.legalName, kind: 'own', list: [] });
   for (const tx of entries) {
     const party = partyOf(tx, companyId);
     if (!party) continue;
@@ -87,7 +86,7 @@ export const composeCompanyBook = ({ companyId, from, entries, showAll }) => {
     const ledger = makeLedger(columns, {
       id: `${companyId}:${key}`, name, figure: 'Closing balance', showStart: true,
       start: sum(list.filter((tx) => earlier(tx) || tx.broughtForward).map(signed)),
-      note: forward.map((tx) => `The opening balance includes ${pounds(tx.amount)} ${tx.direction === 'IN' ? 'owed to' : 'owed by'} ${name}, brought forward on ${new Date(tx.transactionDate).toISOString().slice(0, 10).split('-').reverse().join('/')} (${tx.voucherNo || 'no voucher'}).`).join(' '),
+      note: forward.map((tx) => `The opening balance includes ${pounds(tx.amount)} ${tx.direction === 'IN' ? 'owed to' : 'owed by'} ${kind === 'director' ? 'the director' : name}, brought forward on ${new Date(tx.transactionDate).toISOString().slice(0, 10).split('-').reverse().join('/')} (${tx.voucherNo || 'no voucher'}).`).join(' '),
       rows: rows.map((tx) => ({
         entryId: idOf(tx),
         cells: [tx.transactionDate, tx.voucherNo || '', friendlyText(tx.narration) || tx.reference || '', tx.subHead || 'Loan', tx.accountName || '', tx.direction === 'IN' ? tx.amount : 0, tx.direction === 'IN' ? 0 : tx.amount],
@@ -95,7 +94,8 @@ export const composeCompanyBook = ({ companyId, from, entries, showAll }) => {
     });
     const position = !ledger.end ? 'Nothing owed' : ledger.end > 0 ? `We owe them ${pounds(ledger.end)}` : `They owe us ${pounds(ledger.end)}`;
     return { ...ledger, key, kind, position, check: '' };
-  }).sort(byName);
+  }).filter((ledger) => ledger.count || ledger.start) // nothing owed and nothing moved: not listed
+    .sort((a, b) => rank(a) - rank(b) || byName(a, b));
   return { companyId, companyName, ledgers };
 };
 
@@ -111,24 +111,23 @@ const checkOf = (ledger, book, books) => {
 };
 
 export const composeCompanyLoans = ({ companyId, from, to, all = false, visible, entriesOf }) => {
-  // The chosen company always lists its sister companies, also those without a loan.
-  const books = new Map(visible.map((id) => [id, composeCompanyBook({ companyId: id, from, entries: entriesOf(id), showAll: id === companyId && !all })]));
+  const books = new Map(visible.map((id) => [id, composeCompanyBook({ companyId: id, from, entries: entriesOf(id) })]));
   const shown = (all ? visible : [companyId]).map((id) => books.get(id));
-  const groups = shown.flatMap((book) => KINDS.map(([kind, name, note]) => {
-    const ledgers = book.ledgers.filter((ledger) => ledger.kind === kind).map((ledger) => ({ ...ledger, check: checkOf(ledger, book, books) }));
+  const groups = shown.map((book) => {
+    const ledgers = book.ledgers.map((ledger) => ({ ...ledger, check: checkOf(ledger, book, books) }));
     return {
-      key: `${book.companyId}-${kind}`, companyId: book.companyId, name: all ? `${book.companyName}: ${name.charAt(0).toLowerCase()}${name.slice(1)}` : name, note, columns, ledgers,
+      key: book.companyId, companyId: book.companyId, name: all ? book.companyName : 'All loans', columns, ledgers,
       total: { label: 'Total', amount: sum(ledgers.map((l) => l.end)), start: sum(ledgers.map((l) => l.start)), received: sum(ledgers.map((l) => l.totals[5])), paid: sum(ledgers.map((l) => l.totals[6])) },
     };
-  })).filter((group) => group.ledgers.length);
+  }).filter((group) => group.ledgers.length);
   const empty = all ? shown.filter((book) => !book.ledgers.length).map((book) => book.companyName) : [];
   return {
     companyId, from, to, all, title: 'Intra Company Loans', groups,
     companyName: all ? `${shown.length} companies` : books.get(companyId).companyName,
     note: [
       `A plus balance is money ${all ? 'the company' : books.get(companyId).companyName} owes. A minus balance, or one in brackets, is money it is owed.`,
-      'Director loans, mortgages and bank lenders are not included.',
-      empty.length ? `No company loan is entered yet for: ${empty.join(', ')}.` : '',
+      'Mortgages and bank lenders are not included.',
+      empty.length ? `No loan is entered in this period for: ${empty.join(', ')}.` : '',
     ].filter(Boolean).join(' '),
     count: groups.reduce((total, group) => total + group.ledgers.length, 0),
     entryCount: groups.reduce((total, group) => total + group.ledgers.reduce((n, ledger) => n + ledger.count, 0), 0),
