@@ -84,7 +84,7 @@ export const renderLedgerStatementPdf = (report, logoPath) => {
           ...(isRent ? [] : [{ label: 'Category', width: hasPayee ? 66 : 78, get: (tx) => named(tx.categoryName) }]),
           amount(isAccount ? 'Money Out' : 'Debit', (tx) => money(tx.moneyOut), hasPayee ? 48 : 52),
           amount(isAccount ? 'Money In' : 'Credit', (tx) => money(tx.moneyIn), hasPayee ? 48 : 52),
-          amount(isAccount || isRent ? 'Balance' : 'Running Total', (tx) => pounds(isRent ? -tx.runningBalance : tx.runningBalance), hasPayee ? 60 : 64),
+          amount('Balance', (tx) => pounds(isRent ? -tx.runningBalance : tx.runningBalance), hasPayee ? 60 : 64),
         ]),
   ];
 

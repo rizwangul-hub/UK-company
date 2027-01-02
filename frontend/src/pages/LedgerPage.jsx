@@ -1530,7 +1530,7 @@ export function LedgerPage({ selectedCompany, opensWith = 'REPORT_SUMMARY' }) {
                       <th className="p-3">Cr Account</th>
                       <th className="p-3 text-right">Debit (£)</th>
                       <th className="p-3 text-right">Credit (£)</th>
-                      <th className="p-3 text-right">Running Total (£)</th>
+                      <th className="p-3 text-right">Balance (£)</th>
                       <th className="p-3 text-center">Action</th>
                     </tr>
                   </thead>

@@ -1609,7 +1609,7 @@ export const generateExcelReport = async (reportData) => {
     'Account',
     labels ? `${labels.moneyIn} (£)` : 'Money In (£)',
     labels ? `${labels.moneyOut} (£)` : 'Money Out (£)',
-    reportData.isMortgageDebt ? 'Debt Left (£)' : labels ? `${labels.closing} (£)` : reportData.isLiquidity ? 'Balance (£)' : 'Running Total (£)',
+    reportData.isMortgageDebt ? 'Debt Left (£)' : labels ? `${labels.closing} (£)` : 'Balance (£)',
     'Status',
   ];
 
