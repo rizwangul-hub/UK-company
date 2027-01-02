@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, FileSpreadsheet, FileText, Loader2, Mail, RefreshCw } from 'lucide-react';
+import { AlertCircle, CheckCircle2, FileSpreadsheet, FileText, Loader2, Mail, RefreshCw, Search, X } from 'lucide-react';
 import EmailReportButton from './EmailReportButton.jsx';
 import RentReminderModal from './RentReminderModal.jsx';
 import { reportsAPI } from '../services/api.js';
@@ -67,9 +67,16 @@ function ColumnPicker({ columns, hidden, onChange }) {
   );
 }
 
-function ReportTable({ table, hidden, onOpenLedger, onRemind }) {
+function ReportTable({ table, hidden, searchQuery = '', onOpenLedger, onRemind }) {
   const columns = table.columns.map((column, i) => ({ ...column, i })).filter((column) => !hidden.includes(column.key));
   const note = [table.note, ...columns.map((column) => column.note)].filter(Boolean).join(' ');
+  const q = searchQuery.trim().toLowerCase();
+  const visibleRows = table.rows
+    .filter((row) => !row.needs?.every((key) => hidden.includes(key)))
+    .filter((row) => {
+      if (!q || row.style !== 'line') return true;
+      return row.cells.some((c) => c !== null && c !== undefined && String(c).toLowerCase().includes(q));
+    });
   const cell = '!px-3 !py-2 !text-xs';
   const side = (type) => (type === 'text' ? 'text-left' : 'text-right tabular-nums whitespace-nowrap');
   return (
@@ -86,7 +93,7 @@ function ReportTable({ table, hidden, onOpenLedger, onRemind }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-            {table.rows.filter((row) => !row.needs?.every((key) => hidden.includes(key))).map((row, r) => (
+            {visibleRows.map((row, r) => (
               <tr key={r} className={`no-hover ${ROW_FILL[row.fill] || ROW_STYLE[row.style]}`}>
                 {columns.map(({ i, ...column }) => (
                   <td key={i} className={`${cell} ${side(column.type)} ${i === 0 ? `sticky left-0 z-10 min-w-36 sm:min-w-52 ${ROW_FILL[row.fill] || FIRST_CELL[row.style]}` : ''} ${column.wide ? 'min-w-64' : ''}`}>
@@ -121,6 +128,7 @@ export default function MonthlyReports({ selectedCompany, view = 'Summary', onOp
   const [picked, setPicked] = useState(null); // null: the usual columns
   const [mode, setMode] = useState('month'); // 'month': one month, 'range': from one month to another
   const [period, setPeriod] = useState({ from: thisMonth(), to: thisMonth() });
+  const [tableSearch, setTableSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState('');
   const [error, setError] = useState('');
@@ -254,13 +262,35 @@ export default function MonthlyReports({ selectedCompany, view = 'Summary', onOp
           )}
 
           <div className="executive-card rounded-2xl p-4 sm:p-5 space-y-6">
-            <p className="text-sm text-slate-700 dark:text-slate-300">
-              <strong>{report.companyName}</strong>, {tab.label === 'Balance Sheet' ? `as at ${formatUKDate(report.asAt)}` : report.periodLabel}
-            </p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="text-sm text-slate-700 dark:text-slate-300">
+                <strong>{report.companyName}</strong>, {tab.label === 'Balance Sheet' ? `as at ${formatUKDate(report.asAt)}` : report.periodLabel}
+              </p>
+              <div className="relative w-full sm:w-72 print:hidden">
+                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={tableSearch}
+                  onChange={(e) => setTableSearch(e.target.value)}
+                  placeholder="Search property, head, line..."
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 pl-8 pr-7 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-600"
+                />
+                {tableSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setTableSearch('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
+                    aria-label="Clear report search"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+            </div>
             {tab.tables.map((id) => report.tables.find((table) => table.id === id)).filter(Boolean).map((table) => (
               <React.Fragment key={table.id}>
                 {table.columns.some((column) => column.key) && <ColumnPicker columns={table.columns} hidden={hidden} onChange={setPicked} />}
-                <ReportTable table={table} hidden={hidden} onOpenLedger={onOpenLedger} onRemind={setRemind} />
+                <ReportTable table={table} hidden={hidden} searchQuery={tableSearch} onOpenLedger={onOpenLedger} onRemind={setRemind} />
                 <div role="group" aria-label={`Download only ${table.title}`} className="flex flex-wrap items-center gap-2 print:hidden">
                   <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">Only {table.title}:</span>
                   {fileButtons(table)}

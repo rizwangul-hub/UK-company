@@ -71,6 +71,7 @@ export function ProfitLossPage({ selectedCompany, viewTab = 'STATEMENT', onRepor
   // Drilldown Modal / State
   const [activeDrilldown, setActiveDrilldown] = useState(null); // { title, type, transactions, total }
   const [drilldownSearch, setDrilldownSearch] = useState('');
+  const [statementSearch, setStatementSearch] = useState('');
   const [activeVoucher, setActiveVoucher] = useState(null);
   const [reviewingTx, setReviewingTx] = useState(null);
   const [reclassifying, setReclassifying] = useState(false);
@@ -611,9 +612,14 @@ export function ProfitLossPage({ selectedCompany, viewTab = 'STATEMENT', onRepor
       {/* ===================================================================== */}
       {/* VIEW 1: STRUCTURED PROFIT & LOSS STATEMENT (AUDITED TABLE)            */}
       {/* ===================================================================== */}
-      {viewTab === 'STATEMENT' && (
+      {viewTab === 'STATEMENT' && (() => {
+        const stmtQ = statementSearch.trim().toLowerCase();
+        const matchItem = (item) => !stmtQ || item.category.toLowerCase().includes(stmtQ) || (item.transactions || []).some((t) =>
+          [t.voucherNo, t.narration, t.propertyName].some((v) => String(v || '').toLowerCase().includes(stmtQ))
+        );
+        return (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-sm space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-4 gap-2">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-4 gap-3">
             <div>
               <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
                 Detailed Statement of Profit or Loss
@@ -622,8 +628,30 @@ export function ProfitLossPage({ selectedCompany, viewTab = 'STATEMENT', onRepor
                 Every category total is clickable. Click any row to inspect underlying vouchers and transactions.
               </p>
             </div>
-            <div className="text-xs font-bold px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 self-start sm:self-auto">
-              Accounting Basis: <span className="text-indigo-600 dark:text-indigo-400 font-black">{reportData?.basisLabel}</span>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="relative w-full sm:w-64">
+                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={statementSearch}
+                  onChange={(e) => setStatementSearch(e.target.value)}
+                  placeholder="Search head, sub-head, voucher..."
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-8 pr-7 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                {statementSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setStatementSearch('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
+                    aria-label="Clear statement search"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+              <div className="text-xs font-bold px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                Accounting Basis: <span className="text-indigo-600 dark:text-indigo-400 font-black">{reportData?.basisLabel}</span>
+              </div>
             </div>
           </div>
 
@@ -655,7 +683,7 @@ export function ProfitLossPage({ selectedCompany, viewTab = 'STATEMENT', onRepor
                     </td>
                   </tr>
 
-                  {reportData?.breakdown?.income?.map((item) => (
+                  {reportData?.breakdown?.income?.filter(matchItem).map((item) => (
                     <tr
                       key={item.category}
                       onClick={() => setActiveDrilldown({
@@ -707,7 +735,7 @@ export function ProfitLossPage({ selectedCompany, viewTab = 'STATEMENT', onRepor
                     </td>
                   </tr>
 
-                  {reportData?.breakdown?.operatingExpenses?.map((item) => (
+                  {reportData?.breakdown?.operatingExpenses?.filter(matchItem).map((item) => (
                     <tr
                       key={item.category}
                       onClick={() => setActiveDrilldown({
@@ -759,7 +787,7 @@ export function ProfitLossPage({ selectedCompany, viewTab = 'STATEMENT', onRepor
                     </td>
                   </tr>
 
-                  {reportData?.breakdown?.financeCosts?.map((item) => (
+                  {reportData?.breakdown?.financeCosts?.filter(matchItem).map((item) => (
                     <tr
                       key={item.category}
                       onClick={() => setActiveDrilldown({
@@ -822,7 +850,7 @@ export function ProfitLossPage({ selectedCompany, viewTab = 'STATEMENT', onRepor
                         <td className="p-3.5 text-right tabular-nums font-black">{formatGBP(summary.profitBeforeTax)}</td>
                         <td className="hidden sm:table-cell"></td>
                       </tr>
-                      {reportData.breakdown.corporationTax.map((item) => (
+                      {reportData.breakdown.corporationTax.filter(matchItem).map((item) => (
                         <tr
                           key={item.category}
                           onClick={() => setActiveDrilldown({ title: item.category, type: 'CORPORATION_TAX', transactions: item.transactions, total: item.total })}
@@ -869,7 +897,8 @@ export function ProfitLossPage({ selectedCompany, viewTab = 'STATEMENT', onRepor
             </div>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {/* ===================================================================== */}
       {/* VIEW 2: PROPERTY PROFITABILITY MATRIX                                 */}

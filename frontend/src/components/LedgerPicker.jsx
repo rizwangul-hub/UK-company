@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { ChevronDown, Search } from 'lucide-react';
+import { ChevronDown, Search, X } from 'lucide-react';
 import { MENU_COLUMNS, searchOptions } from '../utils/ledgerOptions.js';
 
 const Dot = ({ on }) => (
@@ -11,37 +11,94 @@ const Dot = ({ on }) => (
 
 /** Every ledger and report, listed under its subject. notes: a figure to show after an item, by its id. */
 export function LedgerMenu({ value, onChange, notes = {} }) {
+  const [menuQuery, setMenuQuery] = useState('');
+  const q = menuQuery.trim().toLowerCase();
+  const matches = MENU_COLUMNS.flat().flatMap((g) => g.items).filter((item) =>
+    !q || item.label.toLowerCase().includes(q)
+  );
+
   return (
-    <nav aria-label="Choose a ledger" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-8 gap-y-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
-      {MENU_COLUMNS.map((column) => (
-        <div key={column[0].title} className="space-y-6">
-          {column.map((group) => (
-            <div key={group.title}>
-              <h2 className="pb-2.5 mb-1.5 border-b border-dashed border-slate-300 dark:border-slate-700 text-lg font-semibold text-slate-900 dark:text-white">{group.title}</h2>
-              <ul>
-                {group.items.map((item) => {
-                  const on = item.id === value;
-                  return (
-                    <li key={item.id}>
-                      <button
-                        type="button"
-                        aria-current={on ? 'true' : undefined}
-                        onClick={() => onChange(item.id)}
-                        className={`flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-sm font-semibold cursor-pointer ${on
-                          ? 'bg-indigo-50 text-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-200'
-                          : 'text-sky-700 hover:bg-slate-100 dark:text-sky-300 dark:hover:bg-slate-800'}`}
-                      >
-                        <Dot on={on} />
-                        <span>{item.label}{notes[item.id] ? ` (${notes[item.id]})` : ''}</span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ))}
+    <nav aria-label="Choose a ledger" className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+        <div className="relative w-full sm:w-96">
+          <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={menuQuery}
+            onChange={(e) => setMenuQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && q && matches.length > 0) {
+                e.preventDefault();
+                onChange(matches[0].id);
+              }
+            }}
+            placeholder="Search any ledger or report (e.g. Mortgages, Balance Sheet, All Ledger)..."
+            className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-9 pr-8 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+          {menuQuery && (
+            <button
+              type="button"
+              onClick={() => setMenuQuery('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
+              aria-label="Clear menu search"
+            >
+              <X size={14} />
+            </button>
+          )}
         </div>
-      ))}
+        {q && (
+          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+            {matches.length} {matches.length === 1 ? 'option' : 'options'} found — click to open
+          </span>
+        )}
+      </div>
+
+      {q && matches.length === 0 ? (
+        <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">
+          No ledger or report matched &ldquo;{menuQuery.trim()}&rdquo;.
+        </p>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-8 gap-y-6">
+          {MENU_COLUMNS.map((column) => {
+            const visibleGroups = column
+              .map((group) => ({
+                ...group,
+                items: q ? group.items.filter((item) => item.label.toLowerCase().includes(q) || group.title.toLowerCase().includes(q)) : group.items,
+              }))
+              .filter((group) => group.items.length > 0);
+            if (!visibleGroups.length) return null;
+            return (
+              <div key={column[0].title} className="space-y-6">
+                {visibleGroups.map((group) => (
+                  <div key={group.title}>
+                    <h2 className="pb-2.5 mb-1.5 border-b border-dashed border-slate-300 dark:border-slate-700 text-lg font-semibold text-slate-900 dark:text-white">{group.title}</h2>
+                    <ul>
+                      {group.items.map((item) => {
+                        const on = item.id === value;
+                        return (
+                          <li key={item.id}>
+                            <button
+                              type="button"
+                              aria-current={on ? 'true' : undefined}
+                              onClick={() => onChange(item.id)}
+                              className={`flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-sm font-semibold cursor-pointer ${on
+                                ? 'bg-indigo-50 text-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-200'
+                                : 'text-sky-700 hover:bg-slate-100 dark:text-sky-300 dark:hover:bg-slate-800'}`}
+                            >
+                              <Dot on={on} />
+                              <span>{item.label}{notes[item.id] ? ` (${notes[item.id]})` : ''}</span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      )}
     </nav>
   );
 }

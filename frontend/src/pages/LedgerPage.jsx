@@ -207,6 +207,7 @@ export function LedgerPage({ selectedCompany, opensWith = 'REPORT_SUMMARY' }) {
   const [drilldownHead, setDrilldownHead] = useState(null);
   const [drilldownSubHead, setDrilldownSubHead] = useState(null);
   const [headSummaryData, setHeadSummaryData] = useState(null);
+  const [headSummarySearch, setHeadSummarySearch] = useState('');
   const [loadingHeadSummary, setLoadingHeadSummary] = useState(false);
   const [expandedHeads, setExpandedHeads] = useState(new Set());
 
@@ -1009,6 +1010,26 @@ export function LedgerPage({ selectedCompany, opensWith = 'REPORT_SUMMARY' }) {
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
+                <div className="relative w-full sm:w-64">
+                  <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={headSummarySearch}
+                    onChange={(e) => setHeadSummarySearch(e.target.value)}
+                    placeholder="Search head or sub head..."
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-8 pr-7 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  {headSummarySearch && (
+                    <button
+                      type="button"
+                      onClick={() => setHeadSummarySearch('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
+                      aria-label="Clear head search"
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={expandAllHeads}
@@ -1063,8 +1084,15 @@ export function LedgerPage({ selectedCompany, opensWith = 'REPORT_SUMMARY' }) {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200 dark:divide-slate-800/80 font-medium text-slate-900 dark:text-slate-100">
-                    {headSummaryData.heads.map((h) => {
-                      const isExpanded = expandedHeads.has(h.head);
+                    {headSummaryData.heads
+                      .filter((h) => {
+                        const q = headSummarySearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return h.head.toLowerCase().includes(q) || (h.subHeads || []).some((s) => s.subHead.toLowerCase().includes(q));
+                      })
+                      .map((h) => {
+                      const q = headSummarySearch.trim().toLowerCase();
+                      const isExpanded = q ? true : expandedHeads.has(h.head);
                       const subCount = (h.subHeads || []).length;
                       return (
                         <React.Fragment key={h.head}>
